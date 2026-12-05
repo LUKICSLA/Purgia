@@ -35,6 +35,19 @@ using (var vol = NtfsVolume.Open(args[0]))
         Report(preview.AsSpan().SequenceEqual(File.ReadAllBytes(target).AsSpan(0, Math.Min(4096, (int)f.Size))), $"preview of {name}");
     }
 
+    var trimmed = files.FirstOrDefault(x => x.Name == "trimmed.bin");
+    Report(trimmed is not null && vol.IsZeroed(trimmed) && vol.CheckIntegrity(trimmed) == IntegrityState.Damaged && trimmed.Note!.Contains("zeros"),
+        "content erased to zeros (like SSD TRIM) is recognized");
+
+    // saved scan: reopen and recover without scanning again
+    var sessionFile = Path.Combine(args[2], "scan" + RecoverySessions.Extension);
+    RecoverySessions.Save(sessionFile, vol, files);
+    var (session, loaded) = RecoverySessions.Load(sessionFile);
+    var fromSession = loaded.First(x => x.Name == "holiday.jpg");
+    Report(RecoverySessions.Mismatch(vol, session) is null && loaded.Count == files.Count
+           && Sha(vol.ReadContent(fromSession, (int)fromSession.Size)) == expected["holiday.jpg"],
+        $"saved scan reopened ({loaded.Count} files, {new FileInfo(sessionFile).Length:N0} B) and a file recovered from it");
+
     var overwritten = files.FirstOrDefault(x => x.Name == "overwritten.docx");
     Report(overwritten is { Chance: RecoveryChance.Overwritten or RecoveryChance.Partial },
         $"overwritten file detected ({overwritten?.OverwrittenShare:P0})");
@@ -87,6 +100,32 @@ if (args.Length >= 5 && args[3] != "-")
 // ---------------------------------------------------------------- 4) other file systems / fragmented files
 for (int i = 5; i + 1 < args.Length; i += 2)
 {
+    if (args[i + 1].EndsWith("lost.sha"))
+    {
+        Console.WriteLine($"== Lost partitions · {Path.GetFileName(args[i])}");
+        var parts = PartitionFinder.Scan(args[i], null, default);
+        Report(parts.Count == 2 && parts.All(p => !p.InTable) && parts[0] is { FileSystem: "NTFS", Offset: 1 << 20 } && parts[1] is { FileSystem: "FAT32", Offset: 80 << 20 },
+            "found: " + string.Join(", ", parts.Select(p => $"{p.FileSystem} at {p.Offset / (1 << 20)} MiB ({p.Size / (1 << 20)} MiB, in table: {p.InTable})")));
+        var expectedLost = ReadSha(args[i + 1]);
+        foreach (var part in parts)
+        {
+            using var pv = RecoveryVolume.Open(part.Source);
+            var pf = pv.Scan(new RecoveryProgress(), default);
+            int renamedBin = pv.ApplyRecycleBinNames(pf);
+            foreach (var (name, hash) in expectedLost)
+            {
+                var f = pf.FirstOrDefault(x => x.Name == name)
+                     ?? pf.FirstOrDefault(x => x.Name.StartsWith("MFT record") && x.Size < 64 << 20 && Sha(pv.ReadContent(x, (int)x.Size)) == hash);
+                if (f is null) continue;
+                bool same = Sha(pv.ReadContent(f, (int)f.Size)) == hash;
+                Report(same, $"{part.FileSystem} partition: {f.FullPath} ({f.Size:N0} B)" + (f.Note is null ? "" : $" · {f.Note}"));
+                expectedLost.Remove(name);
+            }
+            if (part.FileSystem == "FAT32") Report(renamedBin == 1, $"Recycle Bin names restored: {renamedBin}");
+        }
+        foreach (var name in expectedLost.Keys) Report(false, $"{name}: not found in the lost partitions");
+        continue;
+    }
     using var vol = RecoveryVolume.Open(args[i]);
     Console.WriteLine($"== {(args[i + 1].EndsWith("deep.sha") ? "Deep" : "Quick")} scan · {vol.FileSystem} · {Path.GetFileName(args[i])}");
     bool deep = args[i + 1].EndsWith("deep.sha");

@@ -41,7 +41,7 @@ public sealed class TrayMonitor : IDisposable
         _icon.BalloonTipClicked += (_, _) => OnBalloonClicked();
 
         _slowTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(15) };
-        _slowTimer.Tick += (_, _) => { App.ReloadSettings(); CheckLowSpace(); _ = CheckJunkAsync(); _ = CheckAppUpdateAsync(); };
+        _slowTimer.Tick += (_, _) => { App.ReloadSettings(); App.RecordFreeSpace(); CheckLowSpace(); _ = CheckJunkAsync(); _ = CheckAppUpdateAsync(); };
         _slowTimer.Start();
 
         _browserTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };

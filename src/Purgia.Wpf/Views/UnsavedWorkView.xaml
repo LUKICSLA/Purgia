@@ -1,0 +1,65 @@
+<UserControl x:Class="Purgia.Wpf.Views.UnsavedWorkView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Purgia.Wpf">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Search again" Command="{Binding SearchCommand}" VerticalAlignment="Center" />
+            <StackPanel>
+                <TextBlock Text="Unsaved work" Style="{StaticResource PageTitle}" />
+                <TextBlock Style="{StaticResource PageSubtitle}"
+                           Text="Documents lost by a crash or closed without saving: Word, Excel and PowerPoint AutoRecover, never-saved Office files, Windows 11 Notepad tabs, Notepad++, VS Code, LibreOffice, Photoshop and Visual Studio backups." />
+            </StackPanel>
+        </DockPanel>
+
+        <Border Grid.Row="1" Margin="0,14,0,12" Padding="12,8" CornerRadius="8" Background="{StaticResource AccentSoftBrush}">
+            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontWeight="SemiBold" />
+        </Border>
+
+        <DataGrid Grid.Row="2" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}"
+                  local:Behaviors.DoubleClickCommand="{Binding OpenCommand}" local:Behaviors.SpaceTogglesCheck="True">
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Width="36" CanUserSort="False">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Application" Binding="{Binding App}" Width="110" IsReadOnly="True" />
+                <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="115" IsReadOnly="True" />
+                <DataGridTextColumn Header="Document" Binding="{Binding SuggestedName}" Width="2*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Size" Binding="{Binding Size, Converter={StaticResource Bytes}}" SortMemberPath="Size"
+                                    Width="85" IsReadOnly="True" ElementStyle="{StaticResource RightCell}" />
+                <DataGridTextColumn Header="Last change" Binding="{Binding LastWriteUtc, Converter={StaticResource Date}}" SortMemberPath="LastWriteUtc"
+                                    Width="125" IsReadOnly="True" />
+                <DataGridTextColumn Header="Backup file" Binding="{Binding Path}" Width="2*" IsReadOnly="True">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Setter Property="ToolTip" Value="{Binding Path}" />
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="140" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <DockPanel Grid.Row="3" Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Save copies to…" Command="{Binding SaveCommand}" />
+            <Button DockPanel.Dock="Right" Content="Open a copy" Command="{Binding OpenCommand}" Margin="0,0,8,0"
+                    ToolTip="Opens a copy in its application (double-click works too) – the backup itself is never touched" />
+            <Button DockPanel.Dock="Right" Content="Uncheck" Command="{Binding CheckNoneCommand}" Margin="0,0,8,0" />
+            <Button DockPanel.Dock="Right" Content="Check all" Command="{Binding CheckAllCommand}" Margin="0,0,8,0" />
+            <TextBlock Text="Tip: Word opens .asd files via File → Open; Excel AutoRecover files open directly." VerticalAlignment="Center"
+                       Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+        </DockPanel>
+    </Grid>
+</UserControl>

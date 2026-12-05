@@ -29,7 +29,7 @@ public sealed class DeletedFile
 {
     /// <summary>MFT record, FAT cluster or -1 (deep scan)</summary>
     public long RecordNumber { get; init; }
-    public required string Name { get; init; }
+    public required string Name { get; set; }
     public string Folder { get; set; } = "";
     public long Size { get; init; }
     public DateTime ModifiedUtc { get; init; }

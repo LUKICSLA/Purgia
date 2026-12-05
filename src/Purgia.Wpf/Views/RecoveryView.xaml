@@ -16,6 +16,8 @@
                           ToolTip="{Binding Drive}" />
                 <Button Content="Disk image…" Command="{Binding OpenImageCommand}" Margin="0,0,8,0"
                         ToolTip="Search a disk image (.img / .dd / .raw) instead of a drive – e.g. one saved with “Save drive image…”" />
+                <Button Content="Lost partitions…" Command="{Binding FindPartitionsCommand}" Margin="0,0,8,0"
+                        ToolTip="Finds deleted or lost partitions on the physical disks (or in the selected disk image) by their boot sectors – even after the partition table was wiped" />
                 <Button Style="{StaticResource AccentButton}" Command="{Binding ScanCommand}" Padding="18,7" Margin="0,0,8,0"
                         ToolTip="Quick scan: reads the MFT table – finds deleted files including their names and folders">
                     <StackPanel Orientation="Horizontal">
@@ -56,6 +58,12 @@
                 <TextBlock Style="{StaticResource Icon}" Text="&#xE71C;" Margin="0,0,8,0" Foreground="{StaticResource MutedBrush}" />
                 <TextBox Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged, Delay=300}" ToolTip="Filter by name or folder" />
             </DockPanel>
+            <DockPanel Margin="0,8,0,0">
+                <Button DockPanel.Dock="Right" Content="Search content" Command="{Binding SearchContentCommand}" Margin="8,0,0,0"
+                        ToolTip="Reads the shown files (up to 32 MB each) and keeps only those that contain the text – also inside Word, Excel, PowerPoint, OpenDocument and PDF files. Clear the box to show all again." />
+                <TextBlock Text="Contains text" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{StaticResource MutedBrush}" />
+                <TextBox Text="{Binding ContentQuery, UpdateSourceTrigger=PropertyChanged}" ToolTip="Text inside the deleted files, e.g. a name, an invoice number or a phrase" />
+            </DockPanel>
             <WrapPanel Margin="0,10,0,0">
                 <Button Content="Check shown" Command="{Binding CheckVisibleCommand}" Margin="0,0,8,0" />
                 <Button Content="Uncheck" Command="{Binding CheckNoneCommand}" Margin="0,0,16,0" />
@@ -64,6 +72,12 @@
                 <Button Content="Secure overwrite…" Command="{Binding WipeCommand}" Margin="0,0,8,0"
                         ToolTip="Permanently destroys the remaining data of the checked deleted files so that nobody can recover them (live NTFS, FAT32 and exFAT drives, administrator rights)" />
                 <Button Content="Export list" Command="{Binding ExportCommand}" Margin="0,0,8,0" ToolTip="Saves the shown list to a CSV file (Excel)" />
+                <Button Content="Save scan…" Command="{Binding SaveSessionCommand}" Margin="0,0,8,0"
+                        ToolTip="Saves the found files so a long (deep) scan does not have to be repeated" />
+                <Button Content="Open scan…" Command="{Binding OpenSessionCommand}" Margin="0,0,8,0"
+                        ToolTip="Opens a saved scan of the same drive or disk image" />
+                <Button Content="Thumbnail cache…" Command="{Binding ThumbnailsCommand}" Margin="0,0,8,0"
+                        ToolTip="Saves the previews Windows keeps of photos and videos you have viewed – they often survive after the originals were deleted or overwritten" />
                 <Button Content="Save drive image…" Command="{Binding SaveImageCommand}"
                         ToolTip="Copies the whole drive sector by sector into an image file on another drive. Recovering from the image protects a failing disk and lets you try again any time." />
             </WrapPanel>
@@ -170,6 +184,8 @@
 
         <DockPanel Grid.Row="4" Margin="0,12,0,0">
             <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Recover selected…" Command="{Binding RecoverCommand}" />
+            <CheckBox DockPanel.Dock="Right" Content="Repair damaged" IsChecked="{Binding RepairDamaged}" VerticalAlignment="Center" Margin="0,0,14,0"
+                      ToolTip="Cut-off JPEG and PNG photos and damaged DOCX/XLSX/PPTX/ODT/ZIP files get a repaired copy next to the recovered one" />
             <CheckBox DockPanel.Dock="Right" Content="Keep folder structure" IsChecked="{Binding KeepFolders}" VerticalAlignment="Center" Margin="0,0,14,0" />
             <TextBlock Text="{Binding SelectionText}" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
         </DockPanel>

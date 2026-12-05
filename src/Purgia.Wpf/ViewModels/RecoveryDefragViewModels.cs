@@ -122,6 +122,7 @@ public sealed class RecoveryViewModel : PageViewModel
     private string _typeFilter = "All files";
     private bool _hideOverwritten = true;
     private bool _keepFolders = true;
+    private bool _repairDamaged = true;
     private string _summary = "Select a drive (or a disk image) and start searching for deleted files.";
     private string _selectionText = "";
     private readonly RecoveryProgress _progress = new();
@@ -151,6 +152,11 @@ public sealed class RecoveryViewModel : PageViewModel
         ScanCommand = new AsyncCommand(() => ScanAsync(deep: false), () => IsIdle && Drive.Length >= 2);
         DeepScanCommand = new AsyncCommand(() => ScanAsync(deep: true), () => IsIdle && Drive.Length >= 2);
         OpenImageCommand = new RelayCommand(OpenImage, () => IsIdle);
+        FindPartitionsCommand = new AsyncCommand(FindPartitionsAsync, () => IsIdle);
+        SearchContentCommand = new AsyncCommand(SearchContentAsync, () => IsIdle && _volume is not null && ContentQuery.Trim().Length > 0);
+        ThumbnailsCommand = new AsyncCommand(ExtractThumbnailsAsync, () => IsIdle);
+        SaveSessionCommand = new RelayCommand(SaveSession, () => IsIdle && _volume is not null && Rows.Count > 0);
+        OpenSessionCommand = new AsyncCommand(OpenSessionAsync, () => IsIdle);
         SaveImageCommand = new AsyncCommand(SaveImageAsync, () => IsIdle && IsDrive(Drive));
         RecoverCommand = new AsyncCommand(RecoverAsync, () => IsIdle && Rows.Any(r => r.IsChecked));
         CheckVisibleCommand = new RelayCommand(() => { foreach (var r in View.Cast<RecoveryRowVm>()) r.SetCheckedSilently(true); UpdateSelection(); }, () => IsIdle && Rows.Count > 0);
@@ -182,10 +188,102 @@ public sealed class RecoveryViewModel : PageViewModel
     public string TypeFilter { get => _typeFilter; set { if (SetProperty(ref _typeFilter, value)) Refilter(); } }
     public bool HideOverwritten { get => _hideOverwritten; set { if (SetProperty(ref _hideOverwritten, value)) Refilter(); } }
     public bool KeepFolders { get => _keepFolders; set => SetProperty(ref _keepFolders, value); }
+    /// <summary>Damaged photos and documents also get a repaired copy</summary>
+    public bool RepairDamaged { get => _repairDamaged; set => SetProperty(ref _repairDamaged, value); }
 
     public ICommand ScanCommand { get; }
     public ICommand DeepScanCommand { get; }
     public ICommand OpenImageCommand { get; }
+    public ICommand FindPartitionsCommand { get; }
+    public ICommand SearchContentCommand { get; }
+    public ICommand ThumbnailsCommand { get; }
+    public ICommand SaveSessionCommand { get; }
+    public ICommand OpenSessionCommand { get; }
+
+    /// <summary>Saves the results so a long scan does not have to be repeated</summary>
+    private void SaveSession()
+    {
+        if (_volume is not { } vol) return;
+        var name = $"Purgia scan {System.IO.Path.GetFileName(vol.Source.TrimEnd('\\', ':'))} {DateTime.Now:yyyy-MM-dd HHmm}{RecoverySessions.Extension}";
+        if (Dialogs.SaveFile(name, $"Purgia scan (*{RecoverySessions.Extension})|*{RecoverySessions.Extension}") is not { } path) return;
+        try
+        {
+            RecoverySessions.Save(path, vol, Rows.Select(r => r.File));
+            StatusText = $"Scan saved: {path}";
+            LiveLog.Done($"Scan saved · {Rows.Count:N0} files · {path}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Dialogs.Error(ex.Message); }
+    }
+
+    private async Task OpenSessionAsync()
+    {
+        if (Dialogs.OpenFile($"Purgia scan (*{RecoverySessions.Extension})|*{RecoverySessions.Extension}", "Open a saved scan") is not { } path) return;
+        RecoverySession session;
+        List<DeletedFile> files;
+        try { (session, files) = RecoverySessions.Load(path); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException) { Dialogs.Error("The scan cannot be read: " + ex.Message); return; }
+
+        var source = session.Source;
+        bool needsAdmin = IsDrive(source) || source.StartsWith(@"\\.\");
+        if (needsAdmin && !Admin.IsElevated)
+        {
+            if (Dialogs.Confirm("Opening this scan reads the disk directly and needs administrator rights.\n\nRestart Purgia as administrator?"))
+                if (Admin.RestartElevated()) Application.Current.Shutdown();
+            return;
+        }
+        await RunBusyAsync("Opening the saved scan…", async ct =>
+        {
+            var vol = await Task.Run(() => RecoveryVolume.Open(source), ct);
+            if (RecoverySessions.Mismatch(vol, session) is { } why)
+            {
+                vol.Dispose();
+                Dialogs.Error(why);
+                return;
+            }
+            Rows.Clear();
+            _contentHits = null;
+            SelectedRow = null;
+            _volume?.Dispose();
+            if (!Drives.Contains(source)) Drives.Add(source);
+            _drive = source;
+            OnPropertyChanged(nameof(Drive));
+            UpdateSourceInfo();
+            _volume = vol;
+            _scannedSource = source;
+            _sourceIsImage = !IsDrive(source);
+            _mftFiles = files.Where(f => !f.IsCarved).ToList();
+            using (new GroupingSuspender(View))
+                foreach (var f in files.OrderByDescending(f => f.ModifiedUtc)) Rows.Add(new RecoveryRowVm(f, UpdateSelection));
+            Summary = $"Saved scan from {session.CreatedUtc.ToLocalTime():g}: {files.Count:N0} files on {source}. " +
+                      "Files written to the drive since then may have overwritten some of them – “Check integrity” shows the current state.";
+            Refilter();
+            StatusText = "Scan opened.";
+        });
+    }
+
+    /// <summary>Saves the previews Windows keeps of viewed photos and videos - also of deleted ones</summary>
+    private async Task ExtractThumbnailsAsync()
+    {
+        var caches = ThumbCache.CacheFiles(ThumbCache.DefaultFolder);
+        if (caches.Count == 0) { Dialogs.Info("No Windows thumbnail cache was found for this user."); return; }
+        if (Dialogs.PickFolder(null, "Where to save the thumbnails") is not { } target) return;
+        target = System.IO.Path.Combine(target, $"Purgia thumbnails {DateTime.Now:yyyy-MM-dd HHmm}");
+        int saved = 0;
+        await RunBusyAsync("Reading the thumbnail cache…", async ct =>
+        {
+            saved = await Task.Run(() => ThumbCache.ExtractAll(ThumbCache.DefaultFolder, target, new SyncStringProgress(p => _contentStatus = p), ct), ct);
+            StatusText = $"Saved {saved:N0} thumbnails.";
+        }, () => _contentStatus);
+        if (saved == 0) { Dialogs.Info("The thumbnail cache is empty."); return; }
+        Dialogs.Info($"Saved {saved:N0} thumbnails to\n{target}\n\nWindows keeps previews of photos and videos you have seen in Explorer – also of files that were deleted long ago or overwritten. " +
+                     "They are small (up to the largest preview size Windows made), but often the only trace of a lost photo.");
+        Dialogs.OpenFolder(target);
+    }
+
+    private sealed class SyncStringProgress(Action<string> report) : IProgress<string>
+    {
+        public void Report(string value) => report(value);
+    }
     public ICommand SaveImageCommand { get; }
     public ICommand RecoverCommand { get; }
     public ICommand CheckVisibleCommand { get; }
@@ -196,6 +294,7 @@ public sealed class RecoveryViewModel : PageViewModel
 
     private void UpdateSourceInfo()
     {
+        if (_sourceLabels.TryGetValue(_drive, out var label)) { SourceInfo = label; return; }
         if (!IsDrive(_drive)) { SourceInfo = "Disk image · " + System.IO.Path.GetFileName(_drive); return; }
         try
         {
@@ -349,6 +448,7 @@ public sealed class RecoveryViewModel : PageViewModel
     private bool Matches(RecoveryRowVm r)
     {
         if (_hideOverwritten && !r.CanRecover) return false;
+        if (_contentHits is not null && !_contentHits.Contains(r)) return false;
         if (_typeFilter == "Deep scan only" && !r.File.IsCarved) return false;
         if (DateFilters.TryGetValue(_dateFilter, out var age) && age is { } a &&
             (r.ModifiedUtc <= DateTime.MinValue.AddDays(1) || r.ModifiedUtc < DateTime.UtcNow - a)) return false;
@@ -357,6 +457,53 @@ public sealed class RecoveryViewModel : PageViewModel
             !r.Name.Contains(_filterText, StringComparison.CurrentCultureIgnoreCase) &&
             !r.Folder.Contains(_filterText, StringComparison.CurrentCultureIgnoreCase)) return false;
         return true;
+    }
+
+    private HashSet<RecoveryRowVm>? _contentHits;
+    private string _contentQuery = "";
+    private volatile string _contentStatus = "";
+
+    /// <summary>Text the deleted files must contain; empty = no content filter</summary>
+    public string ContentQuery
+    {
+        get => _contentQuery;
+        set
+        {
+            if (!SetProperty(ref _contentQuery, value ?? "")) return;
+            if (_contentQuery.Length == 0 && _contentHits is not null) { _contentHits = null; Refilter(); }
+        }
+    }
+
+    /// <summary>Reads the shown files and keeps those that contain the text</summary>
+    private async Task SearchContentAsync()
+    {
+        if (_volume is not { } vol || ContentQuery.Trim().Length == 0) return;
+        var query = ContentQuery.Trim();
+        _contentHits = null;
+        View.Refresh();
+        var rows = View.Cast<RecoveryRowVm>().Where(r => r.CanRecover && r.Size is > 0 and <= ContentSearch.MaxBytes).ToList();
+        var hits = new HashSet<RecoveryRowVm>();
+        await RunBusyAsync($"Searching the content of {rows.Count:N0} files…", async ct =>
+        {
+            await Task.Run(() =>
+            {
+                int i = 0;
+                foreach (var r in rows)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    _contentStatus = $"{++i:N0} / {rows.Count:N0} · {r.Name}";
+                    try
+                    {
+                        if (ContentSearch.Contains(vol.ReadContent(r.File, (int)r.Size), query)) hits.Add(r);
+                    }
+                    catch (Exception ex) when (ex is IOException or InvalidDataException) { }
+                }
+            }, ct);
+            StatusText = $"“{query}” found in {hits.Count:N0} of {rows.Count:N0} files.";
+            LiveLog.Done(StatusText);
+        }, () => _contentStatus);
+        _contentHits = hits;
+        Refilter();
     }
 
     private void Refilter()
@@ -377,6 +524,66 @@ public sealed class RecoveryViewModel : PageViewModel
 
     private static bool IsDrive(string source) => source.Length == 2 && source[1] == ':';
 
+    private readonly Dictionary<string, string> _sourceLabels = new();
+    private volatile string _partitionStatus = "";
+
+    /// <summary>Lost or deleted partitions on the physical disks (or inside the selected image) become sources</summary>
+    private async Task FindPartitionsAsync()
+    {
+        var (imagePath, _) = RecoveryVolume.ParseSource(Drive);
+        bool image = !IsDrive(Drive) && !imagePath.StartsWith(@"\\.\") && File.Exists(imagePath);
+        if (!image && !Admin.IsElevated)
+        {
+            if (Dialogs.Confirm("Searching the physical disks for lost partitions needs administrator rights.\n\nRestart Purgia as administrator?"))
+                if (Admin.RestartElevated()) Application.Current.Shutdown();
+            return;
+        }
+        var found = new List<(FoundPartition Partition, string Disk)>();
+        await RunBusyAsync("Searching for lost partitions…", async ct =>
+        {
+            var targets = new List<(string Path, string Name)>();
+            if (image) targets.Add((imagePath, System.IO.Path.GetFileName(imagePath)));
+            else foreach (var d in await PartitionFinder.ListDisksAsync(ct)) targets.Add((d.Path, $"Disk {d.Number} ({d.Name})"));
+            foreach (var (path, name) in targets)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    var parts = await Task.Run(() => PartitionFinder.Scan(path, new PctProgress(p => _partitionStatus = $"{name} · {p:P0}"), ct), ct);
+                    found.AddRange(parts.Select(p => (p, name)));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+                {
+                    LiveLog.Warn($"{name}: {ex.Message}");
+                }
+            }
+            StatusText = $"Partitions found: {found.Count}, lost: {found.Count(f => !f.Partition.InTable)}";
+        }, () => _partitionStatus);
+
+        var lost = found.Where(f => !f.Partition.InTable).ToList();
+        foreach (var (p, disk) in lost)
+        {
+            _sourceLabels[p.Source] = $"Lost {p.FileSystem} partition · {disk} · at {ByteSize.Format(p.Offset)} · {ByteSize.Format(p.Size)}";
+            if (!Drives.Contains(p.Source)) Drives.Add(p.Source);
+        }
+        if (lost.Count == 0)
+        {
+            Dialogs.Info(found.Count == 0
+                ? "No file systems were found."
+                : $"Found {found.Count} partitions, all of them are in the partition table – nothing is lost.\n\nIf a partition was formatted, scan it normally or run the deep scan.");
+            return;
+        }
+        Dialogs.Info($"Found {lost.Count} lost or deleted {(lost.Count == 1 ? "partition" : "partitions")}:\n\n" +
+                     string.Join("\n", lost.Select(l => _sourceLabels[l.Partition.Source])) +
+                     "\n\nThey were added to the source list – the first one is selected. Run “Search for deleted files” to see its files; recover them to another disk.");
+        Drive = lost[0].Partition.Source;
+    }
+
+    private sealed class PctProgress(Action<double> report) : IProgress<double>
+    {
+        public void Report(double value) => report(value);
+    }
+
     private void OpenImage()
     {
         var path = Dialogs.OpenFile("Disk images (*.img;*.dd;*.raw;*.bin;*.ima)|*.img;*.dd;*.raw;*.bin;*.ima|All files|*.*",
@@ -390,7 +597,7 @@ public sealed class RecoveryViewModel : PageViewModel
     {
         var source = Drive;
         bool isImage = !IsDrive(source);
-        if (!isImage && !Admin.IsElevated)
+        if ((!isImage || source.StartsWith(@"\\.\")) && !Admin.IsElevated)
         {
             if (Dialogs.Confirm("Searching for deleted files reads the disk directly and needs administrator rights.\n\nRestart Purgia as administrator?"))
                 if (Admin.RestartElevated()) Application.Current.Shutdown();
@@ -402,6 +609,7 @@ public sealed class RecoveryViewModel : PageViewModel
         if (!reuse)
         {
             Rows.Clear();
+            _contentHits = null;
             SelectedRow = null;
             _volume?.Dispose();
             _volume = null;
@@ -430,7 +638,13 @@ public sealed class RecoveryViewModel : PageViewModel
                     StatusText = "Use the deep scan.";
                     return;
                 }
-                var files = await Task.Run(() => vol.Scan(_progress, ct), ct);
+                var files = await Task.Run(() =>
+                {
+                    var list = vol.Scan(_progress, ct);
+                    int renamed = vol.ApplyRecycleBinNames(list);
+                    if (renamed > 0) LiveLog.Done($"Recycle Bin: original names restored for {renamed:N0} files");
+                    return list;
+                }, ct);
                 _volume = vol;
                 _scannedSource = source;
                 _sourceIsImage = isImage;
@@ -455,6 +669,9 @@ public sealed class RecoveryViewModel : PageViewModel
             Summary = $"{fs}: found {_mftFiles.Count:N0} deleted files on {label} – {good:N0} with an excellent chance of recovery." +
                       (deep ? $" Deep scan found another {carvedCount:N0} files in free space (original names are unknown)." :
                               " Missing a file? Try the deep scan.");
+            if (IsDrive(source) && Purgia.Core.Defrag.Defragmenter.IsSsd(source) == true)
+                Summary += " This is an SSD: Windows tells it to erase deleted data (TRIM), often within minutes, so older files may contain only zeros – " +
+                           "“Check integrity” shows which still have content. Previous versions, Deletion history and the thumbnail cache can still help.";
             Refilter();
             StatusText = deep ? "Deep scan finished." : "Search finished.";
         },
@@ -543,10 +760,10 @@ public sealed class RecoveryViewModel : PageViewModel
             if (!Dialogs.Confirm(msg, "Purgia – recover to the same drive?")) return;
         }
 
-        int ok = 0, fail = 0;
+        int ok = 0, fail = 0, repaired = 0;
         var errors = new List<string>();
         var vol = _volume;
-        bool keepFolders = KeepFolders;
+        bool keepFolders = KeepFolders, repair = RepairDamaged;
         await RunBusyAsync("Recovering files…", async ct =>
         {
             await Task.Run(() =>
@@ -584,6 +801,18 @@ public sealed class RecoveryViewModel : PageViewModel
                             try { System.IO.File.SetLastWriteTimeUtc(path, r.File.ModifiedUtc); } catch { }
                         LiveLog.Done($"Recovered · {r.File.FullPath} → {path}");
                         ok++;
+                        if (repair && r.File.Integrity != IntegrityState.Valid && FileRepair.CanRepair(System.IO.Path.GetExtension(path)))
+                        {
+                            try
+                            {
+                                if (FileRepair.TryRepairFile(path) is { } fixedFile)
+                                {
+                                    repaired++;
+                                    LiveLog.Done($"Repaired · {fixedFile.Message} → {fixedFile.Path}");
+                                }
+                            }
+                            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { LiveLog.Warn($"Repair failed · {r.Name}: {ex.Message}"); }
+                        }
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
@@ -597,6 +826,8 @@ public sealed class RecoveryViewModel : PageViewModel
         });
 
         var report = $"Recovered files: {ok}\nSaved to: {target}";
+        if (repaired > 0)
+            report += $"\n\n{repaired} damaged {(repaired == 1 ? "file was" : "files were")} repaired – the repaired copy is saved next to the original as “… (repaired)”.";
         if (rows.Any(r => r.File.Chance == RecoveryChance.Partial))
             report += "\n\nFiles with a partial chance may be damaged (another file overwrote part of the content).";
         if (rows.Any(r => r.File.IsCarved))
@@ -754,7 +985,111 @@ public sealed class DefragViewModel : PageViewModel
         DefragSelectedCommand = new AsyncCommand(DefragSelectedAsync, () => IsIdle && Files.Any(f => f.IsChecked));
         OptimizeDriveCommand = new AsyncCommand(() => RunDefragExeAsync("/O /U /V", "Drive optimization"), () => IsIdle);
         AnalyzeDriveCommand = new AsyncCommand(() => RunDefragExeAsync("/A /U /V", "Drive analysis (Windows)"), () => IsIdle);
+        DefragDriveCommand = new AsyncCommand(DefragDriveAsync, () => IsIdle);
         UpdateMedia();
+        LastScheduledText = App.Settings.LastDefragText is { } t ? "Last run: " + t : "";
+        _ = LoadScheduleAsync();
+    }
+
+    private bool _scheduleEnabled;
+    private bool _scheduleLoading = true;
+    private int _modeIndex;
+
+    public List<string> Modes { get; } = new()
+    {
+        "Quick - badly fragmented files",
+        "Full - all files + free space",
+        "Consolidate free space only",
+    };
+    public int ModeIndex { get => _modeIndex; set => SetProperty(ref _modeIndex, value); }
+    public ICommand DefragDriveCommand { get; }
+    public string LastScheduledText { get; }
+
+    /// <summary>Weekly quick defragmentation of HDDs while idle</summary>
+    public bool ScheduleEnabled
+    {
+        get => _scheduleEnabled;
+        set
+        {
+            if (_scheduleLoading || value == _scheduleEnabled) return;
+            if (!EnsureAdmin("Scheduled defragmentation")) { OnPropertyChanged(); return; }
+            try
+            {
+                if (value)
+                {
+                    var exe = Environment.ProcessPath ?? throw new InvalidOperationException("The application path is unknown.");
+                    ScheduledDefrag.Schedule(exe);
+                }
+                else ScheduledDefrag.Remove();
+                SetProperty(ref _scheduleEnabled, value);
+                StatusText = value ? "Weekly defragmentation of hard drives scheduled (runs only while the PC is idle)." : "Scheduled defragmentation removed.";
+            }
+            catch (Exception ex)
+            {
+                Dialogs.Error(ex.Message);
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    private async Task LoadScheduleAsync()
+    {
+        bool exists = await Task.Run(ScheduledDefrag.Exists);
+        _scheduleEnabled = exists;
+        _scheduleLoading = false;
+        OnPropertyChanged(nameof(ScheduleEnabled));
+    }
+
+    private async Task DefragDriveAsync()
+    {
+        int mode = ModeIndex;
+        if (_isSsd == true)
+        {
+            Dialogs.Info("This is an SSD. Defragmentation does not help it and only wears it out – use “Optimize drive” (TRIM) instead.");
+            return;
+        }
+        if (!EnsureAdmin("Drive defragmentation")) return;
+        var what = mode switch
+        {
+            0 => "defragment badly fragmented files (5+ fragments, up to 1 GB)",
+            1 => "defragment all fragmented files and then pack files towards the start of the drive to merge free space",
+            _ => "pack files towards the start of the drive to merge free space",
+        };
+        if (!Dialogs.Confirm($"Purgia will {what} on {_drive}.\n\nIt may take a long time; the PC can be used meanwhile and the operation can be cancelled at any time. Files opened exclusively by running programs are skipped.\n\nContinue?", "Defragment drive"))
+            return;
+
+        DefragRunResult? result = null;
+        int moved = 0;
+        Files.Clear();
+        await RunBusyAsync($"Defragmenting {_drive}…", async ct =>
+        {
+            var progress = new SyncProgress(p => _live = p);
+            if (mode == 2)
+            {
+                var (bits, clusters) = await Task.Run(() => Defragmenter.ReadVolumeBitmap(_drive), ct);
+                long before = Defragmenter.LargestFreeRun(bits, clusters);
+                moved = await Task.Run(() => Defragmenter.ConsolidateFreeSpace(_drive, new DefragOptions().MaxConsolidateFileSize, progress, ct), ct);
+                (bits, clusters) = await Task.Run(() => Defragmenter.ReadVolumeBitmap(_drive), ct);
+                long after = Defragmenter.LargestFreeRun(bits, clusters);
+                int cs = Defragmenter.GetClusterSize(_drive, clusters);
+                Summary = $"Moved {moved:N0} files · largest free block {ByteSize.Format(before * cs)} → {ByteSize.Format(after * cs)}";
+            }
+            else
+            {
+                var options = mode == 0 ? DefragOptions.Quick : DefragOptions.Full;
+                result = await Task.Run(() => Defragmenter.DefragmentDrive(_drive, options, progress, ct), ct);
+                Summary = $"Defragmented {result.Defragmented:N0} of {result.Candidates:N0} files · fragments {result.FragmentsBefore:N0} → {result.FragmentsAfter:N0}" +
+                          (options.ConsolidateFreeSpace ? $" · moved {result.MovedForFreeSpace:N0} files" : "") +
+                          $" · largest free block {ByteSize.Format(result.LargestFreeBefore * result.ClusterSize)} → {ByteSize.Format(result.LargestFreeAfter * result.ClusterSize)}";
+            }
+            StatusText = "Defragmentation finished.";
+        }, () => _live);
+
+        if (result is { Failed: > 0 } r)
+            Dialogs.Info($"Not moved: {r.Failed:N0} files.\n\n" + string.Join("\n", r.Errors.Take(8)) +
+                         (r.Failed > 8 ? $"\n… and {r.Failed - 8:N0} more" : "") +
+                         "\n\nFiles opened by running programs (with an exclusive lock) cannot be moved – close the program and try again.");
+        if (_map is not null && LoadMapCommand.CanExecute(null)) LoadMapCommand.Execute(null);
     }
 
     public override string Title => "Defragmentation";

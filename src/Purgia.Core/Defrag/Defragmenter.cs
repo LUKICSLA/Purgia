@@ -24,6 +24,37 @@ public sealed class FragmentationReport
     public long TotalFragments { get; init; }
 }
 
+/// <summary>Whole-drive defragmentation settings</summary>
+public sealed class DefragOptions
+{
+    /// <summary>Files with fewer fragments are left alone</summary>
+    public int MinFragments { get; init; } = 2;
+    public long MaxFileSize { get; init; } = long.MaxValue;
+    public bool ConsolidateFreeSpace { get; init; }
+    /// <summary>Larger files stay where they are during consolidation</summary>
+    public long MaxConsolidateFileSize { get; init; } = 1L << 30;
+
+    /// <summary>Badly fragmented files up to 1 GB</summary>
+    public static DefragOptions Quick => new() { MinFragments = 5, MaxFileSize = 1L << 30 };
+    /// <summary>All fragmented files + free space consolidation</summary>
+    public static DefragOptions Full => new() { ConsolidateFreeSpace = true };
+}
+
+public sealed class DefragRunResult
+{
+    public int Candidates { get; set; }
+    public int Defragmented { get; set; }
+    public int Failed { get; set; }
+    public long FragmentsBefore { get; set; }
+    public long FragmentsAfter { get; set; }
+    public int MovedForFreeSpace { get; set; }
+    /// <summary>Largest free block in clusters</summary>
+    public long LargestFreeBefore { get; set; }
+    public long LargestFreeAfter { get; set; }
+    public int ClusterSize { get; set; }
+    public List<string> Errors { get; } = new();
+}
+
 /// <summary>Volume allocation bitmap condensed into map cells</summary>
 public sealed class VolumeMap
 {
@@ -250,23 +281,8 @@ public static class Defragmenter
             if (target < 0 && searchFrom > 0) target = FindFreeRun(masked, clusters, needed, 0);
             if (target < 0) throw new IOException($"There is no contiguous free space of {needed:N0} clusters on the drive for this file.");
 
-            bool ok = true;
-            long offset = 0;
-            foreach (var e in extents)
-            {
-                var move = new Native.MOVE_FILE_DATA
-                {
-                    FileHandle = file.DangerousGetHandle(), StartingVcn = e.Vcn,
-                    StartingLcn = target + offset, ClusterCount = (uint)e.Length,
-                };
-                if (!Native.DeviceIoControl(vol, Native.FSCTL_MOVE_FILE, ref move, Marshal.SizeOf(move), IntPtr.Zero, 0, out _, IntPtr.Zero))
-                {
-                    lastError = Marshal.GetLastWin32Error();
-                    ok = false;
-                    break;
-                }
-                offset += e.Length;
-            }
+            bool ok = MoveExtentsTo(vol, file, extents, target, out int err);
+            if (!ok) lastError = err;
             extents = GetExtents(file).Where(e => e.Lcn >= 0).ToList();
             if (ok || CountFragments(extents) < 2) break;
 
@@ -280,6 +296,28 @@ public static class Defragmenter
         if (after > 1 && lastError != 0)
             throw new IOException($"Windows refused to move the file: {new Win32Exception(lastError).Message} (code {lastError}).");
         return after;
+    }
+
+    /// <summary>Moves all extents contiguously to <paramref name="target"/></summary>
+    private static bool MoveExtentsTo(SafeFileHandle vol, SafeFileHandle file, List<Extent> extents, long target, out int error)
+    {
+        error = 0;
+        long offset = 0;
+        foreach (var e in extents)
+        {
+            var move = new Native.MOVE_FILE_DATA
+            {
+                FileHandle = file.DangerousGetHandle(), StartingVcn = e.Vcn,
+                StartingLcn = target + offset, ClusterCount = (uint)e.Length,
+            };
+            if (!Native.DeviceIoControl(vol, Native.FSCTL_MOVE_FILE, ref move, Marshal.SizeOf(move), IntPtr.Zero, 0, out _, IntPtr.Zero))
+            {
+                error = Marshal.GetLastWin32Error();
+                return false;
+            }
+            offset += e.Length;
+        }
+        return true;
     }
 
     /// <summary>NTFS MFT zone, or null</summary>
@@ -465,6 +503,192 @@ public static class Defragmenter
             if (++run >= needed) return start;
         }
         return -1;
+    }
+
+    // ------------------------------------------------------------------ whole drive
+
+    /// <summary>Free runs (start, length) in ascending order</summary>
+    public static List<(long Start, long Length)> FreeRuns(byte[] bits, long clusters)
+    {
+        var runs = new List<(long, long)>();
+        long start = -1;
+        for (long l = 0; l < clusters; l++)
+        {
+            if ((l & 7) == 0 && l + 8 <= clusters)
+            {
+                byte b = bits[l >> 3];
+                if (b == 0xFF)
+                {
+                    if (start >= 0) { runs.Add((start, l - start)); start = -1; }
+                    l += 7;
+                    continue;
+                }
+                if (b == 0 && start >= 0) { l += 7; continue; }
+            }
+            bool used = (bits[l >> 3] & (1 << (int)(l & 7))) != 0;
+            if (used) { if (start >= 0) { runs.Add((start, l - start)); start = -1; } }
+            else if (start < 0) start = l;
+        }
+        if (start >= 0) runs.Add((start, clusters - start));
+        return runs;
+    }
+
+    /// <summary>Largest free run in clusters</summary>
+    public static long LargestFreeRun(byte[] bits, long clusters)
+    {
+        long best = 0;
+        foreach (var r in FreeRuns(bits, clusters)) best = Math.Max(best, r.Length);
+        return best;
+    }
+
+    /// <summary>File placement used by the free space planner</summary>
+    public readonly record struct PlacedFile(int Id, long Start, long Clusters);
+
+    /// <summary>Plans moves that pack files towards the start of the drive (first fit, farthest file first)</summary>
+    public static List<(int Id, long Target)> PlanConsolidation(byte[] bits, long clusters, IEnumerable<PlacedFile> files,
+        (long Start, long End)? reserved = null)
+    {
+        var masked = (byte[])bits.Clone();
+        if (reserved is { } z) MarkUsed(masked, clusters, z.Start, z.End - z.Start);
+        var runs = FreeRuns(masked, clusters);
+        var plan = new List<(int, long)>();
+        int first = 0;
+        foreach (var f in files.Where(f => f.Clusters > 0).OrderByDescending(f => f.Start))
+        {
+            while (first < runs.Count && runs[first].Length == 0) first++;
+            for (int i = first; i < runs.Count; i++)
+            {
+                var (start, len) = runs[i];
+                // only move down and never onto its own clusters
+                if (start + f.Clusters > f.Start) break;
+                if (len < f.Clusters) continue;
+                plan.Add((f.Id, start));
+                runs[i] = (start + f.Clusters, len - f.Clusters);
+                break;
+            }
+        }
+        return plan;
+    }
+
+    private static void MarkUsed(byte[] bits, long clusters, long from, long count)
+    {
+        for (long c = Math.Max(0, from); c < Math.Min(clusters, from + count); c++) bits[c >> 3] |= (byte)(1 << (int)(c & 7));
+    }
+
+    /// <summary>Packs files towards the start so free space forms one large block (admin)</summary>
+    public static int ConsolidateFreeSpace(string drive, long maxFileBytes, IProgress<string>? progress, CancellationToken ct)
+    {
+        drive = drive[..2];
+        LiveLog.Section($"Consolidating free space on {drive}");
+        EnableManageVolumePrivilege();
+        using var vol = OpenVolume(drive, Native.GENERIC_READ);
+        var zone = GetMftZone(vol);
+        var (bits, clusters) = ReadVolumeBitmap(drive);
+        long firstFree = FindFreeRun(bits, clusters, 1);
+        int clusterSize = GetClusterSize(drive, clusters);
+
+        // files placed after the first gap are candidates
+        var paths = new List<string>();
+        var files = new List<PlacedFile>();
+        const FileAttributes skip = FileAttributes.Compressed | FileAttributes.SparseFile | FileAttributes.Encrypted;
+        foreach (var f in SafeWalker.EnumerateFiles(drive + "\\", "*", true, ct, d => progress?.Report(d)))
+        {
+            if ((f.Attributes & skip) != 0 || f.Length < clusterSize || f.Length > maxFileBytes) continue;
+            List<Extent> ext;
+            try { ext = GetExtents(f.Path); } catch { continue; }
+            var real = ext.Where(e => e.Lcn >= 0).ToList();
+            if (real.Count == 0) continue;
+            long start = real.Min(e => e.Lcn);
+            if (firstFree < 0 || start < firstFree) continue;
+            files.Add(new PlacedFile(paths.Count, start, real.Sum(e => e.Length)));
+            paths.Add(f.Path);
+        }
+        LiveLog.Info($"Files after the first gap: {files.Count:N0}");
+
+        int moved = 0;
+        for (int pass = 0; pass < 3; pass++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (pass > 0) (bits, clusters) = ReadVolumeBitmap(drive); // freed clusters become usable
+            var plan = PlanConsolidation(bits, clusters, files, zone);
+            if (plan.Count == 0) break;
+            int movedInPass = 0;
+            foreach (var (id, target) in plan)
+            {
+                ct.ThrowIfCancellationRequested();
+                progress?.Report(paths[id]);
+                try
+                {
+                    using var file = Native.CreateFile(paths[id], Native.FILE_READ_ATTRIBUTES | Native.SYNCHRONIZE, 7, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                    if (file.IsInvalid) continue;
+                    var ext = GetExtents(file).Where(e => e.Lcn >= 0).ToList();
+                    // skip files that changed since the plan
+                    if (ext.Count == 0 || ext.Min(e => e.Lcn) != files[id].Start || ext.Sum(e => e.Length) != files[id].Clusters) continue;
+                    if (!MoveExtentsTo(vol, file, ext, target, out _)) continue;
+                    ext = GetExtents(file).Where(e => e.Lcn >= 0).ToList();
+                    files[id] = files[id] with { Start = ext.Count > 0 ? ext.Min(e => e.Lcn) : target };
+                    movedInPass++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception) { }
+            }
+            moved += movedInPass;
+            LiveLog.Info($"Pass {pass + 1}: moved {movedInPass:N0} files");
+            if (movedInPass == 0) break;
+        }
+        Log.Write($"CONSOLIDATE {drive}: moved {moved} files");
+        LiveLog.Done($"Moved {moved:N0} files towards the start of the drive");
+        return moved;
+    }
+
+    public static int GetClusterSize(string drive, long clusters)
+    {
+        try { return clusters > 0 ? (int)Math.Max(512, new DriveInfo(drive).TotalSize / clusters) : 4096; }
+        catch { return 4096; }
+    }
+
+    /// <summary>Defragments every fragmented file on the drive, optionally consolidates free space (admin)</summary>
+    public static DefragRunResult DefragmentDrive(string drive, DefragOptions options, IProgress<string>? progress, CancellationToken ct)
+    {
+        drive = drive[..2];
+        var result = new DefragRunResult();
+        var (bits, clusters) = ReadVolumeBitmap(drive);
+        result.ClusterSize = GetClusterSize(drive, clusters);
+        result.LargestFreeBefore = LargestFreeRun(bits, clusters);
+
+        var report = Analyze(drive + "\\", 0, int.MaxValue, progress, ct);
+        var todo = report.Files
+            .Where(f => f.Fragments >= options.MinFragments && f.Size <= options.MaxFileSize)
+            .OrderBy(f => f.Size) // small first - more files fit into the free gaps
+            .ToList();
+        result.Candidates = todo.Count;
+        LiveLog.Section($"Defragmenting {todo.Count:N0} files on {drive}");
+        foreach (var f in todo)
+        {
+            ct.ThrowIfCancellationRequested();
+            progress?.Report(f.Path);
+            result.FragmentsBefore += f.Fragments;
+            try
+            {
+                int after = DefragmentFile(f.Path, ct);
+                result.FragmentsAfter += after;
+                if (after < f.Fragments) result.Defragmented++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                result.FragmentsAfter += f.Fragments;
+                result.Failed++;
+                if (result.Errors.Count < 50) result.Errors.Add($"{System.IO.Path.GetFileName(f.Path)}: {ex.Message}");
+            }
+        }
+
+        if (options.ConsolidateFreeSpace)
+            result.MovedForFreeSpace = ConsolidateFreeSpace(drive, options.MaxConsolidateFileSize, progress, ct);
+
+        (bits, clusters) = ReadVolumeBitmap(drive);
+        result.LargestFreeAfter = LargestFreeRun(bits, clusters);
+        Log.Write($"DEFRAG DRIVE {drive}: {result.Defragmented}/{result.Candidates} files, {result.FragmentsBefore} -> {result.FragmentsAfter} fragments");
+        LiveLog.Done($"Defragmented {result.Defragmented:N0} of {result.Candidates:N0} files");
+        return result;
     }
 
     // ------------------------------------------------------------------ P/Invoke

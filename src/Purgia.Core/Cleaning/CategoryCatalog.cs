@@ -167,7 +167,7 @@ public static class CategoryCatalog
         });
         all.Add(new CleanCategory
         {
-            Id = "win.d3dcache", Group = CleanGroup.Windows, Name = "Cache shaderov DirectX",
+            Id = "win.d3dcache", Group = CleanGroup.Windows, Name = "DirectX shader cache",
             Description = "D3DSCache – games and applications recompile their shaders.",
             Targets = { T(L("D3DSCache")) },
         });
@@ -226,11 +226,36 @@ public static class CategoryCatalog
             Id = "app.onedrive", Group = CleanGroup.Apps, Name = "OneDrive – logs",
             Targets = { T(L("Microsoft", "OneDrive", "logs")) }, UseAgeFilter = true,
         });
+        all.Add(new CleanCategory
+        {
+            Id = "app.zoom", Group = CleanGroup.Apps, Name = "Zoom – logs",
+            Targets = { T(R("Zoom", "logs")) }, ProcessNames = new[] { "Zoom" },
+        });
+        {
+            var epic = new CleanCategory
+            {
+                Id = "app.epic", Group = CleanGroup.Apps, Name = "Epic Games Launcher – cache and logs",
+                Description = "Web cache of the launcher and its logs. Installed games are not touched.",
+                ProcessNames = new[] { "EpicGamesLauncher", "EpicWebHelper" },
+            };
+            var saved = L("EpicGamesLauncher", "Saved");
+            foreach (var d in SafeDirs(saved).Where(d => Path.GetFileName(d).StartsWith("webcache", StringComparison.OrdinalIgnoreCase)))
+                epic.Targets.Add(T(d));
+            epic.Targets.Add(T(Path.Combine(saved, "Logs")));
+            all.Add(epic);
+        }
+        all.Add(new CleanCategory
+        {
+            Id = "app.adobe", Group = CleanGroup.Apps, Name = "Adobe – media cache",
+            Description = "Conformed audio and preview files of Premiere Pro, After Effects and Media Encoder. They are rebuilt when needed.",
+            Targets = { T(R("Adobe", "Common", "Media Cache Files")), T(R("Adobe", "Common", "Media Cache")), T(R("Adobe", "Common", "Peak Files")) },
+            ProcessNames = new[] { "Adobe Premiere Pro", "AfterFX", "Adobe Media Encoder", "Audition" },
+        });
         if (k.SteamPath is { } steam)
         {
             all.Add(new CleanCategory
             {
-                Id = "app.steam", Group = CleanGroup.Apps, Name = "Steam – cache a logy",
+                Id = "app.steam", Group = CleanGroup.Apps, Name = "Steam – cache and logs",
                 Description = "Client web cache, logs and crash dumps.",
                 Targets =
                 {
@@ -243,7 +268,7 @@ public static class CategoryCatalog
             });
             all.Add(new CleanCategory
             {
-                Id = "app.steamshader", Group = CleanGroup.Graphics, Name = "Steam – cache shaderov hier",
+                Id = "app.steamshader", Group = CleanGroup.Graphics, Name = "Steam – game shader cache",
                 Description = "Precompiled game shaders. Steam downloads/compiles them again.",
                 Warning = "The first launch of games may be slower.",
                 Targets = { T(Path.Combine(steam, "steamapps", "shadercache")) },
@@ -254,7 +279,7 @@ public static class CategoryCatalog
         // ------------------------------------------------------------------ Graphics
         all.Add(new CleanCategory
         {
-            Id = "gfx.nvidia", Group = CleanGroup.Graphics, Name = "NVIDIA – cache shaderov",
+            Id = "gfx.nvidia", Group = CleanGroup.Graphics, Name = "NVIDIA – shader cache",
             Targets =
             {
                 T(L("NVIDIA", "DXCache")), T(L("NVIDIA", "GLCache")), T(L("NVIDIA", "OptixCache")),
@@ -264,12 +289,12 @@ public static class CategoryCatalog
         });
         all.Add(new CleanCategory
         {
-            Id = "gfx.amd", Group = CleanGroup.Graphics, Name = "AMD – cache shaderov",
+            Id = "gfx.amd", Group = CleanGroup.Graphics, Name = "AMD – shader cache",
             Targets = { T(L("AMD", "DxCache")), T(L("AMD", "DxcCache")), T(L("AMD", "GLCache")), T(L("AMD", "VkCache")), T(L("AMD", "OglCache")) },
         });
         all.Add(new CleanCategory
         {
-            Id = "gfx.intel", Group = CleanGroup.Graphics, Name = "Intel – cache shaderov",
+            Id = "gfx.intel", Group = CleanGroup.Graphics, Name = "Intel – shader cache",
             Targets = { T(LL("Intel", "ShaderCache")), T(L("Intel", "ShaderCache")) },
         });
         all.Add(new CleanCategory
@@ -294,7 +319,7 @@ public static class CategoryCatalog
         });
         all.Add(new CleanCategory
         {
-            Id = "dev.vs", Group = CleanGroup.Developer, Name = "Visual Studio – cache komponentov",
+            Id = "dev.vs", Group = CleanGroup.Developer, Name = "Visual Studio – component cache",
             Description = "ComponentModelCache – also fixes “broken” MEF errors in VS.",
             Targets = VsComponentCaches(L("Microsoft", "VisualStudio")), ProcessNames = new[] { "devenv" },
         });
@@ -343,7 +368,7 @@ public static class CategoryCatalog
         });
         all.Add(new CleanCategory
         {
-            Id = "dev.jetbrains", Group = CleanGroup.Developer, Name = "JetBrains IDE – cache a logy",
+            Id = "dev.jetbrains", Group = CleanGroup.Developer, Name = "JetBrains IDE – cache and logs",
             Warning = "The IDE will re-index the project the next time it is opened.",
             Targets = JetBrainsCaches(L("JetBrains")), DefaultEnabled = false,
             ProcessNames = new[] { "rider64", "idea64", "pycharm64", "webstorm64", "clion64", "goland64" },
@@ -352,6 +377,14 @@ public static class CategoryCatalog
         {
             Id = "dev.playwright", Group = CleanGroup.Developer, Name = "Playwright – downloaded browsers",
             Targets = { T(L("ms-playwright")) }, DefaultEnabled = false,
+        });
+        all.Add(new CleanCategory
+        {
+            Id = "dev.unity", Group = CleanGroup.Developer, Name = "Unity – package and asset cache",
+            Description = "Downloaded packages of Unity Package Manager and the Asset Store. Unity downloads them again.",
+            Warning = "Downloaded Asset Store packages must be downloaded again.",
+            Targets = { T(L("Unity", "cache")), T(R("Unity", "Asset Store-5.x")) }, DefaultEnabled = false,
+            ProcessNames = new[] { "Unity", "Unity Hub" },
         });
 
         // ------------------------------------------------------------------ Privacy

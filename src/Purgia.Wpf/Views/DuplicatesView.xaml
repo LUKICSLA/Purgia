@@ -73,6 +73,8 @@
 
         <DockPanel Grid.Row="3" Margin="0,12,0,0">
             <Button DockPanel.Dock="Right" Style="{StaticResource DangerButton}" Command="{Binding DeleteCheckedCommand}" Content="{Binding DeleteButtonText}" />
+            <Button DockPanel.Dock="Right" Content="Replace with hard links" Command="{Binding LinkCheckedCommand}" Margin="0,0,8,0"
+                    ToolTip="Frees the space of the checked copies without deleting them: each becomes a hard link to the unchecked copy, so every path keeps working (NTFS, same drive). Linked copies share content." />
             <Button DockPanel.Dock="Right" Content="Export CSV" Command="{Binding ExportCsvCommand}" Margin="0,0,8,0" ToolTip="Save the list to a CSV file (Excel)" />
             <Button DockPanel.Dock="Right" Content="Uncheck" Command="{Binding CheckNoneCommand}" Margin="0,0,8,0" />
             <Button DockPanel.Dock="Right" Content="Keep largest" Command="{Binding KeepLargestCommand}" Margin="0,0,8,0"

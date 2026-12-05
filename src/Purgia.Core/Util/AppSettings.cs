@@ -65,6 +65,7 @@ public sealed class AppSettings
     public int StatsRuns { get; set; }
     public DateTime? StatsLastRunUtc { get; set; }
     public string? LastAutoCleanText { get; set; }
+    public string? LastDefragText { get; set; }
 
     public void AddStats(long bytes, long files)
     {
@@ -80,6 +81,8 @@ public sealed class AppSettings
 
     /// <summary>Custom cleanup rules</summary>
     public List<Cleaning.CustomCleanRule> CustomRules { get; set; } = new();
+    /// <summary>Daily free space of fixed drives (disk-full forecast)</summary>
+    public List<Analysis.FreeSpaceSample> FreeSpaceHistory { get; set; } = new();
 
     /// <summary>Remembered category selection</summary>
     public Dictionary<string, bool> CategorySelection { get; set; } = new();

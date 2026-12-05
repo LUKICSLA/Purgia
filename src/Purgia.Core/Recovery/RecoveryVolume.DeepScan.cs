@@ -165,47 +165,19 @@ public abstract partial class RecoveryVolume
         }
     }
 
-    /// <summary>Sector copy of the volume; unreadable sectors become zeros</summary>
+    /// <summary>Sector copy of the volume; unreadable sectors become zeros and are listed in "*.badsectors.txt"</summary>
     public void CreateImage(string targetPath, ImageProgress progress, CancellationToken ct)
     {
         int sector = Math.Max(512, BytesPerSector);
         long total = ImageLength;
-        if (IsImageFile) total = Math.Min(total, RandomAccess.GetLength(Handle));
-        progress.BytesTotal = total;
-        progress.BytesDone = 0;
-        progress.BadSectors = 0;
+        if (IsImageFile) total = Math.Min(total, RandomAccess.GetLength(Handle) - BaseOffset);
         LiveLog.Section($"Drive image: {Source} → {targetPath} ({ByteSize.Format(total)})");
-
-        const int chunk = 4 << 20;
-        var buf = new byte[chunk];
-        using var output = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20);
-        long lastLog = 0;
-        for (long pos = 0; pos < total; pos += chunk)
-        {
-            ct.ThrowIfCancellationRequested();
-            int n = (int)Math.Min(chunk, total - pos);
-            int got = TryReadFully(pos, buf.AsSpan(0, n));
-            if (got < 0)
-            {
-                // a bad area - fall back to sector-by-sector reading
-                for (int s = 0; s < n; s += sector)
-                {
-                    var span = buf.AsSpan(s, Math.Min(sector, n - s));
-                    if (TryReadFully(pos + s, span) < 0) { span.Clear(); progress.BadSectors++; }
-                }
-                got = n;
-            }
-            if (got < n) buf.AsSpan(got, n - got).Clear();
-            output.Write(buf, 0, n);
-            progress.BytesDone = pos + n;
-            if (pos - lastLog >= total / 50 + 1)
-            {
-                lastLog = pos;
-                LiveLog.Scan($"Drive image: {(double)(pos + n) / total:P0}" + (progress.BadSectors > 0 ? $" · {progress.BadSectors:N0} unreadable sectors" : ""));
-            }
-        }
+        List<(long Offset, long Length)> bad;
+        using (var output = new FileStream(targetPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 20))
+            bad = ImageRescue.Copy(TryReadFully, total, sector, output, progress, ct);
+        if (bad.Count > 0) ImageRescue.WriteMap(targetPath, bad, sector);
         Log.Write($"IMAGE {Source} -> {targetPath} ({total} B, bad sectors {progress.BadSectors})");
-        LiveLog.Done($"Drive image saved: {targetPath}" + (progress.BadSectors > 0 ? $" · {progress.BadSectors:N0} unreadable sectors filled with zeros" : ""));
+        LiveLog.Done($"Drive image saved: {targetPath}" + (progress.BadSectors > 0 ? $" · {progress.BadSectors:N0} unreadable sectors filled with zeros (list in .badsectors.txt)" : ""));
     }
 
     /// <summary>Reads the span; -1 on I/O error</summary>
@@ -216,7 +188,7 @@ public abstract partial class RecoveryVolume
             int read = 0;
             while (read < dst.Length)
             {
-                int n = RandomAccess.Read(Handle, dst[read..], offset + read);
+                int n = RandomAccess.Read(Handle, dst[read..], BaseOffset + offset + read);
                 if (n <= 0) break;
                 read += n;
             }

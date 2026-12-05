@@ -23,6 +23,9 @@ public sealed class DriveVm
     public string Title => string.IsNullOrWhiteSpace(Label) ? Name : $"{Label} ({Name.TrimEnd('\\')})";
     public string UsageText => $"Free {ByteSize.Format(Free)} of {ByteSize.Format(Total)}";
     public string PercentText => $"{UsedShare:P0} used";
+    /// <summary>"Full in about 40 days at the current pace", empty when stable or unknown</summary>
+    public string ForecastText { get; init; } = "";
+    public bool HasForecast => ForecastText.Length > 0;
 }
 
 public sealed class QuickFindingVm
@@ -254,6 +257,16 @@ public sealed class DashboardViewModel : PageViewModel
         }
     }
 
+    private static string Forecast(string drive, long free)
+    {
+        var history = App.Settings.FreeSpaceHistory;
+        var now = DateTime.UtcNow;
+        if (DiskForecast.DaysUntilFull(history, drive, free, now) is not { } days) return "";
+        double perDay = -(DiskForecast.BytesPerDay(history, drive, now) ?? 0);
+        var when = days < 1.5 ? "about a day" : days < 60 ? $"about {days:0} days" : $"about {days / 30:0} months";
+        return $"At the current pace (−{ByteSize.Format((long)perDay)} a day) it will be full in {when}.";
+    }
+
     private void Refresh()
     {
         Drives.Clear();
@@ -271,6 +284,7 @@ public sealed class DashboardViewModel : PageViewModel
                     TypeText = d.DriveType == DriveType.Removable ? "Removable" : "Local disk",
                     Total = d.TotalSize,
                     Free = d.AvailableFreeSpace,
+                    ForecastText = Forecast(d.Name[..2], d.AvailableFreeSpace),
                 };
                 Drives.Add(vm);
                 total += vm.Total;

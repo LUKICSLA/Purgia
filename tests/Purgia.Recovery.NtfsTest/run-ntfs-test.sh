@@ -6,6 +6,8 @@
 #   4) a heavily fragmented NTFS file ($ATTRIBUTE_LIST with data runs and name in extension records)
 #   5) FAT32 (incl. Windows-style cleared high word) and exFAT: names, deleted folders, fragmented files;
 #      a fragmented video whose directory entry is destroyed is reassembled by the deep scan
+#   6) a disk without a partition table: lost NTFS and FAT32 partitions are found and scanned; an emptied
+#      Recycle Bin file gets its original name back from its $I file
 # Requires Linux, root, ntfs-3g (mkntfs), FUSE, loop devices, python3 + Pillow, ffmpeg, mtools, dosfstools,
 # exfatprogs and exfat-fuse.
 set -euo pipefail
@@ -21,6 +23,7 @@ mkdir -p "$W/mnt/Documents/Projects" "$W/mnt/Photos"
 printf 'A small file stored directly in the MFT.\n' > "$W/mnt/Documents/note.txt"
 head -c 3500000 /dev/urandom > "$W/mnt/Photos/holiday.jpg"
 head -c 777777  /dev/urandom > "$W/mnt/Documents/Projects/sheet.xlsx"
+head -c 200000  /dev/zero    > "$W/mnt/trimmed.bin"
 printf 'x' > "$W/mnt/dummy.txt"
 head -c 200000 /dev/urandom > "$W/mnt/overwritten.docx"
 sync
@@ -29,7 +32,7 @@ sync
 rm "$W/mnt/dummy.txt" "$W/mnt/overwritten.docx"; sync
 dd if=/dev/zero of="$W/mnt/filler.dat" bs=1M status=none 2>/dev/null || true; sync
 # delete the files we want to recover (nothing is written afterwards)
-rm "$W/mnt/Documents/note.txt" "$W/mnt/Photos/holiday.jpg" "$W/mnt/Documents/Projects/sheet.xlsx"
+rm "$W/mnt/Documents/note.txt" "$W/mnt/Photos/holiday.jpg" "$W/mnt/Documents/Projects/sheet.xlsx" "$W/mnt/trimmed.bin"
 sync
 umount "$W/mnt"
 
@@ -38,6 +41,7 @@ python3 make-samples.py "$W/samples"
 ffmpeg -loglevel error -y -f lavfi -i testsrc=duration=2:size=320x240:rate=15 -pix_fmt yuv420p "$W/samples/clip.mp4"
 ffmpeg -loglevel error -y -f lavfi -i sine=frequency=440:duration=1 "$W/samples/tone.wav"
 ffmpeg -loglevel error -y -f lavfi -i testsrc=duration=1:size=160x120:rate=10 -c:v libvpx -b:v 200k "$W/samples/clip.webm"
+ffmpeg -loglevel error -y -f lavfi -i sine=frequency=330:duration=2 -metadata title=Song -id3v2_version 3 -b:a 128k "$W/samples/song.mp3"
 (cd "$W/samples" && sha256sum *) > "$W/carve.sha"
 
 truncate -s 64M "$W/carve.img"
@@ -77,6 +81,31 @@ umount "$W/mnt"
 # ---------------------------------------------------------------- images 4–5: FAT32 and exFAT
 bash ./fat-test.sh "$W"
 
+# ---------------------------------------------------------------- image 6: lost partitions (no partition table) + emptied Recycle Bin
+truncate -s 64M "$W/lostntfs.img"
+mkntfs -F -f -q -L LOSTNTFS "$W/lostntfs.img" >/dev/null 2>&1
+ntfs-3g "$W/lostntfs.img" "$W/mnt"
+head -c 300000 /dev/urandom > "$W/mnt/lost-data.bin"; sync
+(cd "$W/mnt" && sha256sum lost-data.bin) > "$W/lost.sha"
+rm "$W/mnt/lost-data.bin"; sync
+umount "$W/mnt"
+truncate -s 40M "$W/lostfat.img"
+mkfs.vfat -F 32 -s 1 -n LOSTFAT "$W/lostfat.img" >/dev/null
+python3 -c '
+import struct, sys
+p = "C:\\Users\\me\\Documents\\Budget 2026.xlsx\0"
+open(sys.argv[1], "wb").write(struct.pack("<qqqi", 2, 30472, 134090000000000000, len(p)) + p.encode("utf-16-le"))' "$W/ifile.bin"
+F="-i $W/lostfat.img"
+mmd $F '::/$Recycle.Bin' '::/$Recycle.Bin/S-1-5-21-1'
+mcopy $F "$W/ifile.bin" '::/$Recycle.Bin/S-1-5-21-1/$IAB12CD.xlsx'
+mcopy $F "$W/samples/report.docx" '::/$Recycle.Bin/S-1-5-21-1/$RAB12CD.xlsx'
+(cd "$W/samples" && sha256sum report.docx) | sed 's#  report.docx#  Budget 2026.xlsx#' >> "$W/lost.sha"
+mdel $F '::/$Recycle.Bin/S-1-5-21-1/$IAB12CD.xlsx' '::/$Recycle.Bin/S-1-5-21-1/$RAB12CD.xlsx'
+truncate -s 128M "$W/lost.img"
+dd if="$W/lostntfs.img" of="$W/lost.img" bs=1M seek=1 conv=notrunc status=none
+dd if="$W/lostfat.img" of="$W/lost.img" bs=1M seek=80 conv=notrunc status=none
+
 dotnet run -c Release -- "$W/disk.img" "$W/expected.sha" "$W/out" "$W/carve.img" "$W/carve.sha" \
   "$W/frag.img" "$W/frag.sha" \
-  "$W/fat32.img" "$W/fat32.sha" "$W/fat32.img" "$W/fat32.deep.sha" "$W/exfat.img" "$W/exfat.sha"
+  "$W/fat32.img" "$W/fat32.sha" "$W/fat32.img" "$W/fat32.deep.sha" "$W/exfat.img" "$W/exfat.sha" \
+  "$W/lost.img" "$W/lost.sha"

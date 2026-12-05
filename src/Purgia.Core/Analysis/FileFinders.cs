@@ -91,6 +91,9 @@ public static class DuplicateFinder
         }
 
         var candidates = bySize.Values.Where(l => l.Count > 1).ToList();
+        // hard links to the same data are one file, not duplicates
+        if (OperatingSystem.IsWindows())
+            candidates = candidates.Select(CollapseHardLinks).Where(l => l.Count > 1).ToList();
         var parallel = ScanTuning.Parallel(ct);
 
         // 2) partial fingerprint
@@ -147,6 +150,15 @@ public static class DuplicateFinder
         var ordered = result.OrderByDescending(g => g.WastedBytes).ToList();
         LiveLog.Done($"Done: {ordered.Count:N0} duplicate groups, {ByteSize.Format(ordered.Sum(g => g.WastedBytes))} wasted");
         return ordered;
+    }
+
+    private static List<FsEntry> CollapseHardLinks(List<FsEntry> files)
+    {
+        var seen = new HashSet<(uint, ulong)>();
+        var list = new List<FsEntry>();
+        foreach (var f in files)
+            if (HardLinks.FileId(f.Path) is not { } id || seen.Add((id.Volume, id.Index))) list.Add(f);
+        return list;
     }
 
     private static FileStream Open(string path) =>

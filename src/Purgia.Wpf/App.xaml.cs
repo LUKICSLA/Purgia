@@ -72,12 +72,20 @@ public partial class App : Application
             return;
         }
 
+        if (args.Any(a => a.Equals("--defrag", StringComparison.OrdinalIgnoreCase)))
+        {
+            RunScheduledDefrag();
+            Shutdown();
+            return;
+        }
+
         if (args.Any(a => a.Equals("--tray", StringComparison.OrdinalIgnoreCase)))
         {
             StartTray();
             return;
         }
 
+        RecordFreeSpace();
         var window = new MainWindow();
         MainWindow = window;
         window.Show();
@@ -184,6 +192,33 @@ public partial class App : Application
         {
             Log.Write("ERROR automatic cleanup: " + ex);
             Settings.LastAutoCleanText = $"{DateTime.Now:d MMM yyyy HH:mm} – error: {ex.Message}";
+        }
+        SettingsStore.Save(Settings);
+        Log.Flush();
+    }
+
+    /// <summary>Daily free space sample for the disk-full forecast</summary>
+    internal static void RecordFreeSpace()
+    {
+        try
+        {
+            Purgia.Core.Analysis.DiskForecast.RecordAll(Settings.FreeSpaceHistory, DateTime.UtcNow);
+            SettingsStore.Save(Settings);
+        }
+        catch (Exception ex) { Log.Write("free space sample failed: " + ex.Message); }
+    }
+
+    private static void RunScheduledDefrag()
+    {
+        try
+        {
+            var text = Task.Run(() => Purgia.Core.Defrag.ScheduledDefrag.RunNow(CancellationToken.None)).GetAwaiter().GetResult();
+            Settings.LastDefragText = $"{DateTime.Now:d MMM yyyy HH:mm} - {text}";
+        }
+        catch (Exception ex)
+        {
+            Log.Write("ERROR scheduled defrag: " + ex);
+            Settings.LastDefragText = $"{DateTime.Now:d MMM yyyy HH:mm} - error: {ex.Message}";
         }
         SettingsStore.Save(Settings);
         Log.Flush();

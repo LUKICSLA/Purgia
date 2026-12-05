@@ -13,6 +13,16 @@ public sealed class DeleteResult
     public long DirsDeleted;
     public long BytesFreed;
     public List<string> Errors { get; } = new();
+    /// <summary>Files skipped because another program had them open</summary>
+    public List<string> LockedPaths { get; } = new();
+
+    public void AddLocked(string path)
+    {
+        lock (LockedPaths)
+        {
+            if (LockedPaths.Count < 2000) LockedPaths.Add(path);
+        }
+    }
 
     public void AddError(string message)
     {
@@ -29,6 +39,7 @@ public sealed class DeleteResult
         DirsDeleted += other.DirsDeleted;
         BytesFreed += other.BytesFreed;
         foreach (var e in other.Errors) AddError(e);
+        foreach (var p in other.LockedPaths) AddLocked(p);
     }
 }
 
@@ -73,6 +84,7 @@ public static class Deleter
             if (!File.Exists(path)) return false; // already deleted by someone else
             result.FilesFailed++;
             result.AddError($"In use: {path}");
+            result.AddLocked(path);
             LiveLog.Warn($"In use, skipped  {path}");
             return false;
         }

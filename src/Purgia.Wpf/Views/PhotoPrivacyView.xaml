@@ -1,0 +1,71 @@
+<UserControl x:Class="Purgia.Wpf.Views.PhotoPrivacyView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Purgia.Wpf">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="Photo privacy" Style="{StaticResource PageTitle}" />
+            <TextBlock Style="{StaticResource PageSubtitle}"
+                       Text="Photos that reveal where they were taken (GPS) – e.g. your home – before you share them. Location or all metadata is removed without re-encoding the picture. JPEG photos." />
+        </StackPanel>
+
+        <DockPanel Grid.Row="1" Margin="0,16,0,12" IsEnabled="{Binding IsIdle}">
+            <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding SearchCommand}" Content="Search" Margin="8,0,0,0" />
+            <CheckBox DockPanel.Dock="Right" Content="Only photos with location" IsChecked="{Binding OnlyWithLocation}" VerticalAlignment="Center" Margin="12,0,0,0" />
+            <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" />
+            <TextBox Text="{Binding Folder, UpdateSourceTrigger=PropertyChanged}" />
+        </DockPanel>
+
+        <DataGrid Grid.Row="2" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}"
+                  local:Behaviors.DoubleClickCommand="{Binding ShowInExplorerCommand}" local:Behaviors.SpaceTogglesCheck="True">
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Width="36" CanUserSort="False">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTemplateColumn Width="60" CanUserSort="False">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <Image Source="{Binding Path, Converter={StaticResource Thumbnail}, IsAsync=True}" Height="36" Stretch="Uniform" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Location" Binding="{Binding LocationText}" Width="150" IsReadOnly="True" />
+                <DataGridTextColumn Header="Camera" Binding="{Binding Camera}" Width="150" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Taken" Binding="{Binding TakenText}" Width="125" IsReadOnly="True" />
+                <DataGridTextColumn Header="Folder" Binding="{Binding Folder}" Width="2*" IsReadOnly="True">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Setter Property="ToolTip" Value="{Binding Path}" />
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="150" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <DockPanel Grid.Row="3" Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Remove location" Command="{Binding RemoveLocationCommand}"
+                    ToolTip="Removes GPS coordinates; camera, date and the picture stay untouched" />
+            <Button DockPanel.Dock="Right" Content="Remove all metadata" Command="{Binding RemoveAllCommand}" Margin="0,0,8,0"
+                    ToolTip="Removes location, camera, date taken, author and comments; orientation and color profile are kept" />
+            <Button DockPanel.Dock="Right" Content="Show on map" Command="{Binding ShowOnMapCommand}" Margin="0,0,8,0"
+                    ToolTip="Opens the place of the selected photo on OpenStreetMap" />
+            <Button DockPanel.Dock="Right" Content="Uncheck" Command="{Binding CheckNoneCommand}" Margin="0,0,8,0" />
+            <Button DockPanel.Dock="Right" Content="Check all" Command="{Binding CheckAllCommand}" Margin="0,0,8,0" />
+            <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+        </DockPanel>
+    </Grid>
+</UserControl>

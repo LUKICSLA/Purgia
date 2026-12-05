@@ -197,6 +197,10 @@
                                     <TextBlock DockPanel.Dock="Right" Text="{Binding PercentText}" Foreground="{StaticResource MutedBrush}" FontSize="12" />
                                     <TextBlock Text="{Binding UsageText}" FontSize="12" />
                                 </DockPanel>
+                                <TextBlock Text="{Binding ForecastText}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap" FontWeight="SemiBold"
+                                           Foreground="{StaticResource DangerBrush}"
+                                           Visibility="{Binding HasForecast, Converter={StaticResource BoolToVis}}"
+                                           ToolTip="Trend of the daily free space over the last 30 days" />
                                 <Button Content="Analyze usage" Margin="0,12,0,0" HorizontalAlignment="Left" Padding="12,5"
                                         Command="{Binding DataContext.GoAnalyzerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}" />

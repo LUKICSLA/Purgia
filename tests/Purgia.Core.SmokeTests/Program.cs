@@ -268,6 +268,26 @@ try
     Check(Defragmenter.FindFreeRun(bmp, 64, 6) == 40, "free run of 6 clusters");
     Check(Defragmenter.FindFreeRun(bmp, 64, 9) == -1, "not enough contiguous space");
     Check(Defragmenter.CountUsed(bmp, 0, 64) == 64 - 4 - 8 && Defragmenter.CountUsed(bmp, 17, 23) == 2, "counting allocated clusters");
+    Check(Defragmenter.FreeRuns(bmp, 64).SequenceEqual(new (long, long)[] { (18, 4), (40, 8) }) && Defragmenter.LargestFreeRun(bmp, 64) == 8,
+          "free runs and the largest free block");
+    var tail = new byte[3];
+    Array.Fill(tail, (byte)0xFF);
+    tail[2] = 0b0000_0011; // clusters 18-19 free, volume has 20 clusters
+    Check(Defragmenter.FreeRuns(tail, 20).SequenceEqual(new (long, long)[] { (18, 2) }), "free run at the unaligned end of the volume");
+    // 64 clusters: 0-9 free, A at 50 (4), B at 30 (8), C at 12 (3), the rest used
+    var cbits = new byte[8];
+    Array.Fill(cbits, (byte)0xFF);
+    for (int c = 0; c < 10; c++) cbits[c >> 3] &= (byte)~(1 << (c & 7));
+    var placed = new[] { new Defragmenter.PlacedFile(0, 50, 4), new Defragmenter.PlacedFile(1, 30, 8), new Defragmenter.PlacedFile(2, 12, 3) };
+    Check(Defragmenter.PlanConsolidation(cbits, 64, placed).SequenceEqual(new (int, long)[] { (0, 0), (2, 4) }),
+          "free space plan: farthest file first, first fit, too big ones stay");
+    Check(Defragmenter.PlanConsolidation(cbits, 64, placed, (0, 3)).SequenceEqual(new (int, long)[] { (0, 3), (2, 7) }),
+          "free space plan avoids the MFT zone");
+    Check(Defragmenter.PlanConsolidation(cbits, 64, new[] { new Defragmenter.PlacedFile(0, 8, 4) }).SequenceEqual(new (int, long)[] { (0, 0) })
+          && Defragmenter.PlanConsolidation(cbits, 64, new[] { new Defragmenter.PlacedFile(0, 5, 6) }).Count == 0,
+          "free space plan only moves files down and never onto their own clusters");
+    Check(DefragOptions.Quick.MinFragments == 5 && !DefragOptions.Quick.ConsolidateFreeSpace && DefragOptions.Full.ConsolidateFreeSpace,
+          "defragmentation presets");
     Mk(P("shred", "secret.txt"), 5000, fill: 42);
     Check(SecureDelete.OverwriteAndDelete(P("shred", "secret.txt"), 1, default, out var shredErr) && !File.Exists(P("shred", "secret.txt"))
           && Directory.GetFiles(P("shred")).Length == 0, "secure delete (overwrite, rename, delete) " + shredErr);
@@ -377,6 +397,102 @@ try
         "catalog adds only valid rules");
 
     // ------------------------------------------------------------ file carving (deep scan)
+    Console.WriteLine("Shadow copies:");
+    var t0 = new DateTime(2026, 11, 1, 12, 0, 0, DateTimeKind.Utc);
+    Mk(P("snap", "Docs", "deleted.txt"), 100, t0);
+    Mk(P("snap", "Docs", "same.txt"), 50, t0);
+    Mk(P("snap", "Docs", "edited.txt"), 70, t0);
+    Mk(P("snap", "Docs", "Sub", "gone.jpg"), 300, t0);
+    Mk(P("live", "Docs", "same.txt"), 50, t0);
+    Mk(P("live", "Docs", "edited.txt"), 90, t0.AddDays(3));
+    var snapCreated = new DateTime(2026, 11, 2, 8, 0, 0, DateTimeKind.Utc);
+    var onlyDeleted = Purgia.Core.Recovery.ShadowCopies.Compare(P("snap", "Docs"), P("live", "Docs"), snapCreated, false, default).ToList();
+    Check(onlyDeleted.Select(f => f.RelativePath.Replace('\\', '/')).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(new[] { "Sub/gone.jpg", "deleted.txt" })
+          && onlyDeleted.All(f => f.State == Purgia.Core.Recovery.SnapshotFileState.Deleted), "snapshot compare: deleted files (also in subfolders)");
+    var withOlder = Purgia.Core.Recovery.ShadowCopies.Compare(P("snap", "Docs"), P("live", "Docs"), snapCreated, true, default).ToList();
+    Check(withOlder.Count == 3 && withOlder.Single(f => f.State == Purgia.Core.Recovery.SnapshotFileState.OlderVersion).RelativePath == "edited.txt",
+          "snapshot compare: older version of a changed file, unchanged files are skipped");
+    var restoredDeleted = Purgia.Core.Recovery.ShadowCopies.Restore(onlyDeleted.First(f => f.RelativePath == "deleted.txt"), null);
+    var restoredOlder = Purgia.Core.Recovery.ShadowCopies.Restore(withOlder.First(f => f.RelativePath == "edited.txt"), null);
+    Check(restoredDeleted == P("live", "Docs", "deleted.txt") && new FileInfo(restoredDeleted).Length == 100
+          && File.GetLastWriteTimeUtc(restoredDeleted) == t0, "restore to the original place keeps the date");
+    Check(restoredOlder != P("live", "Docs", "edited.txt") && new FileInfo(restoredOlder).Length == 70 && new FileInfo(P("live", "Docs", "edited.txt")).Length == 90,
+          "restore never overwrites - the older version gets a dated name");
+    var copies = Purgia.Core.Recovery.ShadowCopies.Parse("""
+        [{"Id":"{a}","Device":"\\\\?\\GLOBALROOT\\Device\\HarddiskVolumeShadowCopy1","Created":"2026-11-01T10:00:00.0000000Z","Drive":"C:"},
+         {"Id":"{b}","Device":"\\\\?\\GLOBALROOT\\Device\\HarddiskVolumeShadowCopy2","Created":"2026-11-20T10:00:00.0000000Z","Drive":"C:"}]
+        """);
+    Check(copies.Count == 2 && copies[0].Id == "{b}" && copies[0].Device == @"\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy2"
+          && Purgia.Core.Recovery.ShadowCopies.MapToSnapshot(copies[0], @"C:\Users\me") == @"\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy2\Users\me"
+          || !OperatingSystem.IsWindows() && copies.Count == 2 && copies[0].Id == "{b}", "shadow copy list parsing and path mapping");
+
+    Console.WriteLine("Hard links, deletion history, disk forecast:");
+    Mk(P("links", "keep.bin"), 70_000, fill: 9);
+    Mk(P("links", "Sub", "copy.bin"), 70_000, fill: 9);
+    Mk(P("links", "other.bin"), 70_000, fill: 8);
+    long linked = Purgia.Core.IO.HardLinks.ReplaceWithLink(P("links", "keep.bin"), P("links", "Sub", "copy.bin"));
+    File.AppendAllText(P("links", "keep.bin"), "x");
+    Check(linked == 70_000 && new FileInfo(P("links", "Sub", "copy.bin")).Length == 70_001
+          && Directory.GetFiles(P("links"), "*.purgia-*", SearchOption.AllDirectories).Length == 0,
+          "duplicate replaced by a hard link (shared content, no leftovers)");
+    bool refused = false;
+    try { Purgia.Core.IO.HardLinks.ReplaceWithLink(P("links", "keep.bin"), P("links", "other.bin")); } catch (IOException) { refused = true; }
+    Check(refused && File.ReadAllBytes(P("links", "other.bin")).All(b => b == 8), "different content is never linked and stays untouched");
+
+    static byte[] UsnV2(ulong frn, ulong parent, long usn, DateTime t, uint reason, uint attrs, string name)
+    {
+        var nameBytes = System.Text.Encoding.Unicode.GetBytes(name);
+        int len = (60 + nameBytes.Length + 7) & ~7;
+        var b = new byte[len];
+        BitConverter.GetBytes(len).CopyTo(b, 0);
+        BitConverter.GetBytes((ushort)2).CopyTo(b, 4);
+        BitConverter.GetBytes(frn).CopyTo(b, 8);
+        BitConverter.GetBytes(parent).CopyTo(b, 16);
+        BitConverter.GetBytes(usn).CopyTo(b, 24);
+        BitConverter.GetBytes(t.ToFileTimeUtc()).CopyTo(b, 32);
+        BitConverter.GetBytes(reason).CopyTo(b, 40);
+        BitConverter.GetBytes(attrs).CopyTo(b, 52);
+        BitConverter.GetBytes((ushort)nameBytes.Length).CopyTo(b, 56);
+        BitConverter.GetBytes((ushort)60).CopyTo(b, 58);
+        nameBytes.CopyTo(b, 60);
+        return b;
+    }
+    const uint Del = 0x200, Old = 0x1000, New = 0x2000, Close = 0x80000000, Create = 0x100;
+    var tu = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+    var journal = Cat(
+        UsnV2(100, 5, 1, tu.AddMinutes(1), Create | Close, 0x10, "Photos"),
+        UsnV2(300, 100, 2, tu.AddMinutes(2), Del | Close, 0x20, "a.jpg"),
+        UsnV2(400, 100, 3, tu.AddMinutes(3), Old, 0x20, "b.docx"),
+        UsnV2(400, 200, 4, tu.AddMinutes(4), New, 0x20, "$RX1.docx"),
+        UsnV2(400, 200, 5, tu.AddMinutes(5), Old | New | Close, 0x20, "$RX1.docx"),
+        UsnV2(400, 200, 6, tu.AddMinutes(6), Del | Close, 0x20, "$RX1.docx"),
+        UsnV2(500, 200, 7, tu.AddMinutes(7), Del | Close, 0x20, "$IX1.docx"),
+        UsnV2(100, 5, 8, tu.AddMinutes(8), Del | Close, 0x10, "Photos"));
+    var usnRecords = Purgia.Core.Recovery.UsnJournal.ParseRecords(journal);
+    var binDir = Path.Combine("R", "$Recycle.Bin", "S-1-5");
+    var usnEvents = Purgia.Core.Recovery.UsnJournal.Build(usnRecords, frn => frn switch { 5 => "R", 200 => binDir, _ => null });
+    Check(usnRecords.Count == 8 && usnRecords[1].Name == "a.jpg" && usnRecords[1].TimeUtc == tu.AddMinutes(2), "change journal records parsed (V2)");
+    Check(usnEvents.Count == 4
+          && usnEvents[0] is { Action: Purgia.Core.Recovery.UsnAction.Deleted, Name: "Photos", IsDirectory: true, Folder: "R" }
+          && usnEvents[1] is { Action: Purgia.Core.Recovery.UsnAction.EmptiedFromRecycleBin, Name: "b.docx" } && usnEvents[1].Folder == Path.Combine("R", "Photos")
+          && usnEvents[2] is { Action: Purgia.Core.Recovery.UsnAction.MovedToRecycleBin, Name: "b.docx" }
+          && usnEvents[3] is { Action: Purgia.Core.Recovery.UsnAction.Deleted, Name: "a.jpg" } && usnEvents[3].Folder == Path.Combine("R", "Photos"),
+          "deletion history: deleted, moved to and emptied from the Recycle Bin with the original name, path of a deleted folder");
+    Check(Purgia.Core.Recovery.UsnJournal.IsNoise(new Purgia.Core.Recovery.UsnEvent(tu, Purgia.Core.Recovery.UsnAction.Deleted, "x.dat", @"C:\Users\me\AppData\Local\App", false, 1))
+          && !Purgia.Core.Recovery.UsnJournal.IsNoise(new Purgia.Core.Recovery.UsnEvent(tu, Purgia.Core.Recovery.UsnAction.Deleted, "thesis.docx", @"C:\Users\me\Documents", false, 1)),
+          "deletion history hides app data churn, keeps documents");
+
+    var fh = new List<Purgia.Core.Analysis.FreeSpaceSample>();
+    var today = new DateTime(2026, 12, 5, 0, 0, 0, DateTimeKind.Utc);
+    for (int d = 10; d >= 0; d--) Purgia.Core.Analysis.DiskForecast.Add(fh, "C:", (40L << 30) - (10 - d) * (1L << 30), 500L << 30, today.AddDays(-d));
+    for (int d = 10; d >= 0; d--) Purgia.Core.Analysis.DiskForecast.Add(fh, "D:", 100L << 30, 500L << 30, today.AddDays(-d));
+    Purgia.Core.Analysis.DiskForecast.Add(fh, "C:", 30L << 30, 500L << 30, today.AddHours(15)); // same day replaces
+    var daysFull = Purgia.Core.Analysis.DiskForecast.DaysUntilFull(fh, "C:", 30L << 30, today);
+    Check(fh.Count(x => x.Drive == "C:") == 11 && daysFull is > 29 and < 31
+          && Purgia.Core.Analysis.DiskForecast.DaysUntilFull(fh, "D:", 100L << 30, today) is null
+          && Purgia.Core.Analysis.DiskForecast.DaysUntilFull(fh.Take(3), "C:", 30L << 30, today) is null,
+          $"disk-full forecast: 1 GB a day -> ~30 days, stable drive and too little data -> none (got {daysFull:0.0})");
+
     Console.WriteLine("File carving:");
     static byte[] Be32(long v) => new[] { (byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v };
     static byte[] Le32(long v) => new[] { (byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24) };
@@ -427,6 +543,13 @@ try
             foreach (var n in names) { using var w = new StreamWriter(z.CreateEntry(n).Open()); w.Write("content of " + n); }
         return ms.ToArray();
     }
+    byte[] MakeZipWith(params (string Name, string Text)[] parts)
+    {
+        using var ms = new MemoryStream();
+        using (var z = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+            foreach (var (n, t) in parts) { using var w = new StreamWriter(z.CreateEntry(n).Open()); w.Write(t); }
+        return ms.ToArray();
+    }
     Carve("DOCX", MakeZip("[Content_Types].xml", "word/document.xml"), "docx");
     Carve("XLSX", MakeZip("[Content_Types].xml", "xl/workbook.xml"), "xlsx");
     Carve("ZIP", MakeZip("a.txt", "b/c.txt"), "zip");
@@ -437,6 +560,268 @@ try
     var mp4 = Cat(Be32(24), Ascii("ftypisom"), new byte[4], Ascii("isomiso2"),
         Be32(16), Ascii("moov"), new byte[8], Be32(208), Ascii("mdat"), new byte[200]);
     Carve("MP4 (ftyp + moov + mdat)", mp4, "mp4");
+
+    // MP3: ID3v2.3 tag, 10 MPEG1 Layer III frames (128 kbps, 44.1 kHz = 417 B) and an ID3v1 tag
+    var frame = Cat(new byte[] { 0xFF, 0xFB, 0x90, 0x00 }, new byte[413]);
+    Carve("MP3 (ID3v2 + frames + ID3v1)", Cat(Ascii("ID3"), new byte[] { 3, 0, 0, 0, 0, 0, 20 }, new byte[20],
+        Cat(Enumerable.Repeat(frame, 10).ToArray()), Ascii("TAG"), new byte[125]), "mp3");
+    Check(Purgia.Core.Recovery.CarveFormats.TryCarve(Purgia.Core.Recovery.CarveReader.FromBytes(Cat(Ascii("ID3"), new byte[] { 3, 0, 0, 0, 0, 0, 0 }, frame, frame, junk))) is null,
+        "MP3 with too few frames is rejected");
+
+    byte[] RarBlock(byte[] header, byte[]? data = null)
+    {
+        var size = new[] { (byte)header.Length }; // < 128 - one byte vint
+        return Cat(Le32(Crc(Cat(size, header))), size, header, data ?? Array.Empty<byte>());
+    }
+    Carve("RAR5", Cat(new byte[] { 0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00 },
+        RarBlock(new byte[] { 1, 0, 0 }), RarBlock(new byte[] { 2, 2, 50, 0, 0, 0, 0, 0 }, new byte[50]), RarBlock(new byte[] { 5, 0, 0 })), "rar");
+
+    byte[] Rar4Block(byte type, ushort flags, byte[] rest, byte[]? data = null)
+    {
+        var body = Cat(new[] { type, (byte)flags, (byte)(flags >> 8) }, new[] { (byte)(rest.Length + 7), (byte)((rest.Length + 7) >> 8) }, rest);
+        uint c = Crc(body) & 0xFFFF;
+        return Cat(new[] { (byte)c, (byte)(c >> 8) }, body, data ?? Array.Empty<byte>());
+    }
+    var rar4File = Cat(Le32(20), Le32(20), new byte[] { 2 }, new byte[8], new byte[] { 29, 0x30 }, new byte[] { 4, 0 }, new byte[4], Ascii("a.tx"));
+    Carve("RAR4", Cat(new byte[] { 0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00 }, Rar4Block(0x73, 0, new byte[6]),
+        Rar4Block(0x74, 0x8000, rar4File, new byte[20]), new byte[] { 0xC4, 0x3D, 0x7B, 0x00, 0x40, 0x07, 0x00 }), "rar");
+
+    byte[] SqliteDb(int counter, int validFor)
+    {
+        var db = new byte[1536];
+        Ascii("SQLite format 3\0").CopyTo(db, 0);
+        db[16] = 2; db[17] = 0; // 512 B pages
+        Be32(counter).CopyTo(db, 24);
+        Be32(3).CopyTo(db, 28);
+        Be32(validFor).CopyTo(db, 92);
+        return db;
+    }
+    Carve("SQLite (page count from the header)", SqliteDb(5, 5), "sqlite");
+    Check(Purgia.Core.Recovery.CarveFormats.TryCarve(Purgia.Core.Recovery.CarveReader.FromBytes(Cat(SqliteDb(5, 4), junk))) is null,
+        "SQLite with a stale page count is not guessed");
+
+    var psd = Cat(Ascii("8BPS"), new byte[] { 0, 1 }, new byte[6], new byte[] { 0, 3 }, Be32(2), Be32(3), new byte[] { 0, 8, 0, 3 },
+        Be32(0), Be32(4), new byte[4], Be32(0), new byte[] { 0, 1 }, Cat(Enumerable.Repeat(new byte[] { 0, 3 }, 6).ToArray()), new byte[18]);
+    Carve("PSD (RLE image data)", psd, "psd");
+
+    static byte[] Le16(int v) => new[] { (byte)v, (byte)(v >> 8) };
+    byte[] TiffEntry(int tag, int type, long count, long value) => Cat(Le16(tag), Le16(type), Le32(count), Le32(value));
+    byte[] MakeTiff(bool withMake) => withMake
+        ? Cat(Ascii("II"), Le16(42), Le32(8), Le16(5),
+            TiffEntry(0x0100, 3, 1, 4), TiffEntry(0x0101, 3, 1, 4), TiffEntry(0x010F, 2, 6, 74),
+            TiffEntry(0x0111, 4, 1, 80), TiffEntry(0x0117, 4, 1, 64), Le32(0), Ascii("NIKON\0"), new byte[64])
+        : Cat(Ascii("II"), Le16(42), Le32(8), Le16(4),
+            TiffEntry(0x0100, 3, 1, 4), TiffEntry(0x0101, 3, 1, 4), TiffEntry(0x0111, 4, 1, 62), TiffEntry(0x0117, 4, 1, 64), Le32(0), new byte[64]);
+    Carve("NEF (TIFF with Make NIKON)", MakeTiff(true), "nef");
+    Carve("TIFF (strips)", MakeTiff(false), "tif");
+
+    Console.WriteLine("Unsaved work, rescue imaging:");
+    string R(params string[] p) => Path.Combine(new[] { root, "uw", "roaming" }.Concat(p).ToArray());
+    string Lc(params string[] p) => Path.Combine(new[] { root, "uw", "local" }.Concat(p).ToArray());
+    Mk(R("Microsoft", "Word", "AutoRecovery save of Thesis.asd"), 3000);
+    Mk(R("Microsoft", "Excel", "Budget12345", "Budget((Autosaved-1)).xlsb"), 2000);
+    Mk(R("Microsoft", "Excel", "XLSTART", "PERSONAL.XLSB"), 2000);
+    var tabDir = Lc("Packages", "Microsoft.WindowsNotepad_8wekyb3d8bbwe", "LocalState", "TabState");
+    Directory.CreateDirectory(tabDir);
+    File.WriteAllBytes(Path.Combine(tabDir, "a1b2.bin"), Cat(Ascii("NP"), new byte[] { 0, 1, 5, 0x83, 0x1A }, System.Text.Encoding.Unicode.GetBytes("Shopping list\r\nmilk\r\nbread"), new byte[] { 1, 0, 0, 0, 0x9A, 0x11 }));
+    File.WriteAllBytes(Path.Combine(tabDir, "a1b2.0.bin"), Cat(Ascii("NP"), new byte[20]));
+    Directory.CreateDirectory(R("Code", "Backups", "123", "untitled"));
+    File.WriteAllText(R("Code", "Backups", "123", "untitled", "-7f3a"), "untitled:Untitled-1 {\"typeId\":\"\"}\nconsole.log('rescued');");
+    var unsaved = Purgia.Core.Recovery.UnsavedWork.Find(Path.Combine(root, "uw", "roaming"), Path.Combine(root, "uw", "local"), Path.Combine(root, "uw", "docs"), default);
+    var tab = unsaved.FirstOrDefault(u => u.IsNotepadTab);
+    var code = unsaved.FirstOrDefault(u => u.App == "VS Code");
+    Check(unsaved.Count == 4 && unsaved.Any(u => u.App == "Word") && unsaved.Any(u => u.App == "Excel" && u.Path.EndsWith(".xlsb"))
+          && !unsaved.Any(u => u.Path.Contains("XLSTART")) && tab is { SuggestedName: "Shopping list.txt" } && code is { SuggestedName: "Untitled-1.txt" },
+          $"unsaved work: Office AutoRecover, Notepad tab, VS Code backup, macro workbook skipped (got {string.Join(", ", unsaved.Select(u => u.App + ":" + u.SuggestedName))})");
+    var outDir = P("uw", "out");
+    var tabFile = tab is null ? "" : Purgia.Core.Recovery.UnsavedWork.Restore(tab, outDir);
+    var codeFile = code is null ? "" : Purgia.Core.Recovery.UnsavedWork.Restore(code, outDir);
+    Check(File.Exists(tabFile) && File.ReadAllText(tabFile).Replace("\r", "") == "Shopping list\nmilk\nbread" && File.ReadAllText(codeFile) == "console.log('rescued');",
+          "unsaved work restored: Notepad text extracted, editor header removed");
+
+    var source = new byte[20 << 20];
+    new Random(7).NextBytes(source);
+    var badStart = 5L << 20;
+    int flakyHits = 0;
+    int SimRead(long off, Span<byte> dst)
+    {
+        long end = off + dst.Length;
+        if (off < badStart + 3 * 512 && end > badStart) return -1;                    // 3 dead sectors
+        if (off <= (12L << 20) && end > (12L << 20) && dst.Length > 512) return -1;      // a slow area that reads one sector at a time
+        if (off == (12L << 20) && flakyHits++ == 0) return -1;                          // fails once, then reads
+        int n = (int)Math.Min(dst.Length, source.Length - off);
+        source.AsSpan((int)off, n).CopyTo(dst);
+        return n;
+    }
+    using var rescued = new MemoryStream();
+    var ipr = new Purgia.Core.Recovery.ImageProgress();
+    var badRanges = Purgia.Core.Recovery.ImageRescue.Copy(SimRead, source.Length, 512, rescued, ipr, default);
+    var img = rescued.ToArray();
+    var expectedImg = (byte[])source.Clone();
+    Array.Clear(expectedImg, (int)badStart, 3 * 512);
+    Check(badRanges.Count == 1 && badRanges[0] == (badStart, 3 * 512) && ipr.BadSectors == 3 && img.AsSpan().SequenceEqual(expectedImg),
+          "rescue imaging: bad area skipped then read sector by sector, flaky sector retried, only dead sectors zeroed");
+
+    Console.WriteLine("Driver updates:");
+    var drvUpdates = Purgia.Core.SystemTools.DriverUpdates.ParseUpdates("""
+        [{"Id":"6f1a","Title":"Intel - Display - 31.0.101.5590","Manufacturer":"Intel","Model":"Intel(R) Iris(R) Xe","Class":"Display","Date":"2024-06-12T00:00:00.0000000","Size":512000000}]
+        """);
+    var single = Purgia.Core.SystemTools.DriverUpdates.ParseUpdates("""{"Id":"aa","Title":"Realtek - Net","Manufacturer":"Realtek","Model":"","Class":"Net","Date":"","Size":1000}""");
+    var drvInstalled = Purgia.Core.SystemTools.DriverUpdates.ParseInstalled("""
+        [{"Device":"Old Scanner","Class":"Image","Manufacturer":"Acme","Version":"1.0","Date":"2015-03-01T00:00:00.0000000Z","Signed":false,"Inf":"oem5.inf"},
+         {"Device":"Wi-Fi","Class":"Net","Manufacturer":"Intel","Version":"23.0","Date":"2026-05-01T00:00:00.0000000Z","Signed":true,"Inf":"oem9.inf"}]
+        """);
+    var (drvResults, drvReboot) = Purgia.Core.SystemTools.DriverUpdates.ParseInstallResult("Downloading 2 driver(s)...\nInstalling...\n{\"Results\":[{\"Id\":\"6f1a\",\"Code\":2},{\"Id\":\"aa\",\"Code\":4}],\"Reboot\":true}");
+    Check(drvUpdates is [{ Class: "Display", Size: 512000000, Date.Year: 2024 }] && single is [{ Date: null }]
+          && drvInstalled.Count == 2 && drvInstalled.First(d => d.Device == "Old Scanner") is { Signed: false, AgeYears: > 10 }
+          && drvResults.Count == 2 && drvResults[0].Succeeded && !drvResults[1].Succeeded && drvReboot,
+          "Windows Update driver list, installed drivers and install results parsed");
+
+    Console.WriteLine("File repair, downloads tidy, photo privacy:");
+    var longJpeg = Cat(jpeg[..^2], Enumerable.Range(0, 200).Select(i => (byte)(i % 200 + 1)).ToArray(), new byte[] { 0xFF, 0xD9 });
+    var fixedJpeg = Purgia.Core.Recovery.FileRepair.Repair(longJpeg[..^60]); // cut inside the image data
+    Check(Purgia.Core.Recovery.FileRepair.Repair(longJpeg) is null && fixedJpeg is { } fj && fj.Data[^2] == 0xFF && fj.Data[^1] == 0xD9
+          && Purgia.Core.Recovery.CarveFormats.TryCarve(Purgia.Core.Recovery.CarveReader.FromBytes(fj.Data)) is { Extension: "jpg" },
+          "cut-off JPEG gets a proper end, a complete one is left alone");
+
+    byte[] MakePng(int w, int h)
+    {
+        var raw = new byte[h * (1 + w * 3)];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w * 3; x++) raw[y * (1 + w * 3) + 1 + x] = (byte)((x * 7 + y * 13) ^ (x * x * y % 251));
+        using var zs = new MemoryStream();
+        using (var z = new System.IO.Compression.ZLibStream(zs, System.IO.Compression.CompressionLevel.Optimal, true)) z.Write(raw);
+        var ihdr = Cat(Be32(w), Be32(h), new byte[] { 8, 2, 0, 0, 0 });
+        return Cat(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }, PngChunk("IHDR", ihdr), PngChunk("IDAT", zs.ToArray()), PngChunk("IEND", Array.Empty<byte>()));
+    }
+    var fullPng = MakePng(64, 64);
+    var fixedPng = Purgia.Core.Recovery.FileRepair.Repair(fullPng[..(fullPng.Length / 2)]);
+    Check(Purgia.Core.Recovery.FileRepair.Repair(fullPng) is null && fixedPng is { } fp
+          && Purgia.Core.Recovery.CarveFormats.TryCarve(Purgia.Core.Recovery.CarveReader.FromBytes(fp.Data)) is { Extension: "png" } && fp.Message.Contains("of 64 rows"),
+          "cut-off PNG is re-encoded with the surviving rows " + fixedPng?.Message);
+
+    var docx = MakeZip("[Content_Types].xml", "word/document.xml", "word/styles.xml", "docProps/core.xml");
+    var fixedZip = Purgia.Core.Recovery.FileRepair.Repair(docx[..(docx.Length - 60)]); // central directory gone
+    int rebuiltEntries = -1;
+    if (fixedZip is { } fz) using (var za = new System.IO.Compression.ZipArchive(new MemoryStream(fz.Data))) rebuiltEntries = za.Entries.Count;
+    Check(Purgia.Core.Recovery.FileRepair.Repair(docx) is null && rebuiltEntries == 4, "document without its central directory is rebuilt from intact parts");
+
+    Check(Purgia.Core.Analysis.DownloadsTidy.Words("VSCodeUserSetup-x64-1.95.2").SetEquals(new[] { "vs", "code" })
+          && Purgia.Core.Analysis.DownloadsTidy.MatchInstalled(new[] { "Microsoft Visual Studio Code" },
+              new[] { ("Microsoft Visual C++ 2015 Redistributable", Purgia.Core.Analysis.DownloadsTidy.Words("Microsoft Visual C++ 2015 Redistributable")),
+                      ("Microsoft Visual Studio Code (User)", Purgia.Core.Analysis.DownloadsTidy.Words("Microsoft Visual Studio Code (User)")) }) == "Microsoft Visual Studio Code (User)",
+          "installer name matching (all words must match)");
+    var dl = P("dl");
+    var dlOld = DateTime.UtcNow.AddDays(-5);
+    Mk(Path.Combine(dl, "DiscordSetup.exe"), 3000, dlOld);
+    Mk(Path.Combine(dl, "UnknownToolSetup.exe"), 3000, dlOld);
+    Mk(Path.Combine(dl, "movie.mp4.crdownload"), 5000, dlOld);
+    Mk(Path.Combine(dl, "report.pdf"), 4000, fill: 5);
+    Mk(Path.Combine(dl, "report (1).pdf"), 4000, fill: 5);
+    Mk(Path.Combine(dl, "notes (2).txt"), 100, fill: 1);
+    File.WriteAllBytes(Path.Combine(dl, "photos.zip"), MakeZip("a.txt", "sub/b.txt"));
+    foreach (var e in new[] { "a.txt", Path.Combine("sub", "b.txt") })
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dl, "photos", e))!);
+        File.WriteAllText(Path.Combine(dl, "photos", e), "content of " + e.Replace('\\', '/'));
+    }
+    var tidy = Purgia.Core.Analysis.DownloadsTidy.Find(dl, new[] { "Discord", "Google Chrome" }, default);
+    string? Why(string name) => tidy.FirstOrDefault(t => Path.GetFileName(t.Path) == name)?.Reason.ToString();
+    Check(tidy.Count == 4 && Why("DiscordSetup.exe") == "InstallerOfInstalledApp" && Why("photos.zip") == "AlreadyExtracted"
+          && Why("report (1).pdf") == "DownloadedTwice" && Why("movie.mp4.crdownload") == "UnfinishedDownload",
+          $"downloads tidy: installer, extracted archive, downloaded twice, unfinished (got {string.Join(", ", tidy.Select(t => Path.GetFileName(t.Path) + "=" + t.Reason))})");
+
+    static byte[] Le16b(int v) => new[] { (byte)v, (byte)(v >> 8) };
+    byte[] Ifd(int tag, int type, int count, int value) => Cat(Le16b(tag), Le16b(type), Le32(count), Le32(value));
+    var tiffExif = Cat(Ascii("II"), Le16b(42), Le32(8),
+        Le16b(2), Ifd(0x010F, 2, 6, 38), Ifd(0x8825, 4, 1, 44), Le32(0), Ascii("Canon\0"),
+        Le16b(4), Ifd(1, 2, 2, 'N'), Ifd(2, 5, 3, 98), Ifd(3, 2, 2, 'E'), Ifd(4, 5, 3, 122), Le32(0),
+        Le32(48), Le32(1), Le32(9), Le32(1), Le32(0), Le32(1),
+        Le32(17), Le32(1), Le32(6), Le32(1), Le32(36), Le32(1));
+    var app1 = Cat(new byte[] { 0xFF, 0xE1 }, new[] { (byte)((tiffExif.Length + 8) >> 8), (byte)(tiffExif.Length + 8) }, Ascii("Exif\0\0"), tiffExif);
+    var scan = Cat(new byte[] { 0xFF, 0xDA, 0, 8 }, new byte[6], new byte[] { 1, 2, 3, 0xFF, 0x00, 4 }, new byte[] { 0xFF, 0xD9 });
+    var photo = Cat(new byte[] { 0xFF, 0xD8 }, app1, new byte[] { 0xFF, 0xC0, 0, 11 }, new byte[9], scan);
+    var pi = Purgia.Core.Analysis.PhotoMetadata.Inspect(photo, "x.jpg", photo.Length, DateTime.UtcNow);
+    var noLoc = Purgia.Core.Analysis.PhotoMetadata.RemoveLocation(photo);
+    var noAll = Purgia.Core.Analysis.PhotoMetadata.RemoveAll(photo);
+    var piLoc = noLoc is null ? null : Purgia.Core.Analysis.PhotoMetadata.Inspect(noLoc, "x.jpg", noLoc.Length, DateTime.UtcNow);
+    var piAll = noAll is null ? null : Purgia.Core.Analysis.PhotoMetadata.Inspect(noAll, "x.jpg", noAll.Length, DateTime.UtcNow);
+    Check(pi is { HasLocation: true, Camera: "Canon" } && Math.Abs(pi.Latitude!.Value - 48.15) < 1e-9 && Math.Abs(pi.Longitude!.Value - 17.11) < 1e-9,
+          "photo GPS location and camera are read");
+    Check(piLoc is { HasLocation: false, Camera: "Canon" } && noLoc!.Length == photo.Length && noLoc.AsSpan(noLoc.Length - scan.Length).SequenceEqual(scan)
+          && Purgia.Core.Analysis.PhotoMetadata.RemoveLocation(noLoc) is null, "location removed in place, camera and picture untouched");
+    Check(piAll is { HasLocation: false, Camera: "", HasMetadata: false } && noAll!.AsSpan(noAll.Length - scan.Length).SequenceEqual(scan),
+          "all metadata removed losslessly");
+
+    Console.WriteLine("Recycle Bin names, lost partitions, thumbnail cache, content search:");
+    byte[] IFileV2(string path, long size)
+    {
+        var name = System.Text.Encoding.Unicode.GetBytes(path + "\0");
+        return Cat(BitConverter.GetBytes(2L), BitConverter.GetBytes(size), BitConverter.GetBytes(new DateTime(2026, 11, 30, 9, 0, 0, DateTimeKind.Utc).ToFileTimeUtc()),
+            BitConverter.GetBytes(name.Length / 2), name);
+    }
+    byte[] IFileV1(string path, long size)
+    {
+        var name = new byte[520];
+        System.Text.Encoding.Unicode.GetBytes(path).CopyTo(name, 0);
+        return Cat(BitConverter.GetBytes(1L), BitConverter.GetBytes(size), BitConverter.GetBytes(0L), name);
+    }
+    var bin = @"\$Recycle.Bin\S-1-5-21-1";
+    var binFiles = new List<Purgia.Core.Recovery.DeletedFile>
+    {
+        new() { Name = "$IAB12CD.xlsx", Folder = bin, Size = IFileV2(@"C:\Users\me\Documents\Budget 2026.xlsx", 5000).Length },
+        new() { Name = "$RAB12CD.xlsx", Folder = bin, Size = 5000 },
+        new() { Name = "$IXY99ZZ", Folder = bin, Size = 544 },
+        new() { Name = "photo.jpg", Folder = bin + @"\$RXY99ZZ\2025", Size = 7000 },
+        new() { Name = "$RQQ11QQ.txt", Folder = bin, Size = 10 },
+        new() { Name = "normal.docx", Folder = @"\Users\me", Size = 10 },
+    };
+    var binData = new Dictionary<string, byte[]>
+    {
+        ["$IAB12CD.xlsx"] = IFileV2(@"C:\Users\me\Documents\Budget 2026.xlsx", 5000),
+        ["$IXY99ZZ"] = IFileV1(@"D:\Photos\Holiday", 0),
+    };
+    int renamedBin = Purgia.Core.Recovery.RecycleBinNames.Apply(binFiles, f => binData.TryGetValue(f.Name, out var b) ? b : Array.Empty<byte>());
+    Check(renamedBin == 2 && binFiles.Count == 4
+          && binFiles.Any(f => f.Name == "Budget 2026.xlsx" && f.Folder == @"\Users\me\Documents" && f.Note!.Contains("Recycle Bin"))
+          && binFiles.Any(f => f.Name == "photo.jpg" && f.Folder == @"\Photos\Holiday\2025")
+          && binFiles.Any(f => f.Name == "$RQQ11QQ.txt"),
+          "emptied Recycle Bin: original names and folders restored from $I files (v1 and v2)");
+
+    var disk = new byte[6 << 20];
+    disk[510] = 0x55; disk[511] = 0xAA;
+    disk[446 + 4] = 0x07; BitConverter.GetBytes(2048u).CopyTo(disk, 446 + 8); // MBR entry: NTFS at 1 MiB
+    void Boot(int at, Action<byte[]> fill) { var b = new byte[512]; fill(b); b[510] = 0x55; b[511] = 0xAA; b.CopyTo(disk, at); }
+    Boot(1 << 20, b => { b[0] = 0xEB; Ascii("NTFS    ").CopyTo(b, 3); BitConverter.GetBytes((ushort)512).CopyTo(b, 11); b[13] = 8;
+        BitConverter.GetBytes(2048L).CopyTo(b, 40); BitConverter.GetBytes(4L).CopyTo(b, 48); });
+    Ascii("FILE").CopyTo(disk, (1 << 20) + 4 * 4096);
+    Boot(3 << 20, b => { b[0] = 0xEB; Ascii("MSDOS5.0").CopyTo(b, 3); BitConverter.GetBytes((ushort)512).CopyTo(b, 11); b[13] = 8;
+        BitConverter.GetBytes((ushort)32).CopyTo(b, 14); b[16] = 2; BitConverter.GetBytes(4096u).CopyTo(b, 32); Ascii("FAT32   ").CopyTo(b, 82); });
+    var diskPath = P("disk.img");
+    File.WriteAllBytes(diskPath, disk);
+    var parts = Purgia.Core.Recovery.PartitionFinder.Scan(diskPath, null, default);
+    Check(parts.Count == 2 && parts[0] is { FileSystem: "NTFS", Offset: 1 << 20, InTable: true, Size: 1 << 20 }
+          && parts[1] is { FileSystem: "FAT32", Offset: 3 << 20, InTable: false } && parts[1].Source == diskPath + "@3145728"
+          && Purgia.Core.Recovery.RecoveryVolume.ParseSource(parts[1].Source) == (diskPath, 3L << 20),
+          $"lost partition finder: listed NTFS and a lost FAT32 (got {string.Join(", ", parts.Select(p => $"{p.FileSystem}@{p.Offset}/{p.InTable}"))})");
+
+    var smallPng = MakePng(8, 8);
+    var cache = Cat(Ascii("CMMM"), new byte[60], smallPng, Ascii("BM"), new byte[40], Ascii("CMMM"), new byte[52], longJpeg, junk);
+    var thumbs = Purgia.Core.Recovery.ThumbCache.Find("thumbcache_96.db", cache);
+    Check(thumbs.Count == 2 && thumbs[0] is { Extension: "png", Offset: 64 } && thumbs[0].Length == smallPng.Length
+          && thumbs[1].Extension == "jpg" && thumbs[1].Length == longJpeg.Length,
+          "thumbnail cache: embedded PNG and JPEG previews extracted, junk skipped");
+
+    var docXml = MakeZipWith(("word/document.xml", "<w:p><w:r><w:t>Faktúra č. </w:t></w:r><w:r><w:t>INV</w:t></w:r><w:r><w:t>-2026</w:t></w:r></w:p>"));
+    using var pdfStream = new MemoryStream();
+    using (var z = new System.IO.Compression.ZLibStream(pdfStream, System.IO.Compression.CompressionLevel.Optimal, true))
+        z.Write(Ascii("BT /F1 12 Tf [(Con)-20(fidential)] TJ ET"));
+    var pdfDoc = Cat(Ascii("%PDF-1.4\n1 0 obj << /Filter /FlateDecode >>\nstream\n"), pdfStream.ToArray(), Ascii("\nendstream\nendobj\n%%EOF"));
+    Check(Purgia.Core.Recovery.ContentSearch.Contains(System.Text.Encoding.Unicode.GetBytes("Hello password list"), "PASSWORD")
+          && Purgia.Core.Recovery.ContentSearch.Contains(docXml, "inv-2026") && Purgia.Core.Recovery.ContentSearch.Contains(docXml, "faktúra")
+          && Purgia.Core.Recovery.ContentSearch.Contains(pdfDoc, "confidential")
+          && !Purgia.Core.Recovery.ContentSearch.Contains(docXml, "salary"),
+          "content search: UTF-16 text, Word with split runs and accents, compressed PDF text");
+
 
     var mkv = Cat(new byte[] { 0x1A, 0x45, 0xDF, 0xA3, 0x80 | 8 }, new byte[] { 0x42, 0x82, 0x84 }, Ascii("webm"), new byte[1],
         new byte[] { 0x18, 0x53, 0x80, 0x67, 0x40, 100 }, new byte[100]);

@@ -21,6 +21,8 @@
         <DataTemplate DataType="{x:Type vm:AnalyzerViewModel}"><views:AnalyzerView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:LargeFilesViewModel}"><views:LargeFilesView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:DuplicatesViewModel}"><views:DuplicatesView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:DownloadsTidyViewModel}"><views:DownloadsTidyView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:PhotoPrivacyViewModel}"><views:PhotoPrivacyView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:EmptyFoldersViewModel}"><views:EmptyFoldersView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:ProjectsViewModel}"><views:ProjectsView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:ToolsViewModel}"><views:ToolsView /></DataTemplate>
@@ -29,7 +31,11 @@
         <DataTemplate DataType="{x:Type vm:AppsViewModel}"><views:AppsView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:HealthViewModel}"><views:HealthView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:UpdatesViewModel}"><views:UpdatesView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:DriversViewModel}"><views:DriversView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:RecoveryViewModel}"><views:RecoveryView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:PreviousVersionsViewModel}"><views:PreviousVersionsView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:DeletionHistoryViewModel}"><views:DeletionHistoryView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:UnsavedWorkViewModel}"><views:UnsavedWorkView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:DefragViewModel}"><views:DefragView /></DataTemplate>
     </Window.Resources>
 

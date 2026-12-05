@@ -284,9 +284,23 @@ public sealed class CleanerViewModel : PageViewModel
             return;
         }
 
+        var running = items.SelectMany(i => i.Scan!.RunningProcesses).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (running.Count > 0 &&
+            Dialogs.Confirm($"These applications are running: {string.Join(", ", running)}.\n\nTheir open files cannot be deleted. Close them now?\n\nPurgia asks them to close like clicking X - nothing is killed and the apps can still ask you to save your work.",
+                "Close running applications"))
+        {
+            bool closed = false;
+            await RunBusyAsync("Closing applications…", async ct =>
+            {
+                running = await Task.Run(() => AppCloser.CloseGracefully(running, TimeSpan.FromSeconds(10), ct), ct);
+                StatusText = running.Count == 0 ? "Applications closed." : "Still running: " + string.Join(", ", running);
+                closed = true;
+            });
+            if (!closed) return; // cancelled
+        }
+
         if (App.Settings.ConfirmBeforeDelete)
         {
-            var running = items.SelectMany(i => i.Scan!.RunningProcesses).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var msg = $"Permanently delete {files:N0} {Plural(files, "file", "files", "files")} ({ByteSize.Format(bytes)}) from {items.Count} categories?";
             if (running.Count > 0)
                 msg += $"\n\nThese applications are running: {string.Join(", ", running)}.\nTheir open files will be skipped – close them for a full cleanup.";
@@ -313,8 +327,14 @@ public sealed class CleanerViewModel : PageViewModel
             }
             App.Settings.AddStats(total.BytesFreed, total.FilesDeleted);
             App.SaveSettings();
+            string lockers = "";
+            if (total.LockedPaths.Count > 0)
+            {
+                var apps = await Task.Run(() => FileLocks.WhoLocks(total.LockedPaths), ct);
+                if (apps.Count > 0) lockers = " Held open by: " + FileLocks.Describe(apps) + ".";
+            }
             Summary = $"Done – freed {ByteSize.Format(total.BytesFreed)} ({total.FilesDeleted:N0} files)." +
-                      (total.FilesFailed > 0 ? $" {total.FilesFailed:N0} files are in use and were skipped." : "");
+                      (total.FilesFailed > 0 ? $" {total.FilesFailed:N0} files are in use and were skipped." + lockers : "");
             StatusText = "Cleanup finished.";
         }, () => _livePath, () => _liveProgress);
         _liveProgress = double.NaN;

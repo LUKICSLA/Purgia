@@ -125,7 +125,7 @@ public sealed class CarveReader
 }
 
 /// <summary>File carving: header + exact length from the structure (few false positives)</summary>
-public static class CarveFormats
+public static partial class CarveFormats
 {
     public const long MaxImage = 256L << 20;
     public const long MaxDocument = 1L << 30;
@@ -135,7 +135,8 @@ public static class CarveFormats
     public static readonly string[] SupportedNames =
     {
         "JPEG", "PNG", "GIF", "BMP", "PDF", "ZIP / DOCX / XLSX / PPTX / ODT / EPUB", "DOC / XLS / PPT / MSG",
-        "WAV / AVI / WEBP", "MP4 / MOV / M4A / HEIC / 3GP", "MKV / WebM", "7Z",
+        "WAV / AVI / WEBP", "MP4 / MOV / M4A / HEIC / 3GP", "MKV / WebM", "7Z", "RAR", "MP3",
+        "TIFF / CR2 / NEF / ARW / DNG / PEF", "PSD / PSB", "SQLite",
     };
 
     /// <summary>Fast header test - the first bytes of a cluster</summary>
@@ -152,7 +153,13 @@ public static class CarveFormats
             || (b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F')
             || (b[4] == 'f' && b[5] == 't' && b[6] == 'y' && b[7] == 'p')
             || (b[0] == 0x1A && b[1] == 0x45 && b[2] == 0xDF && b[3] == 0xA3)
-            || (b[0] == '7' && b[1] == 'z' && b[2] == 0xBC && b[3] == 0xAF);
+            || (b[0] == '7' && b[1] == 'z' && b[2] == 0xBC && b[3] == 0xAF)
+            || (b[0] == 'R' && b[1] == 'a' && b[2] == 'r' && b[3] == '!' && b[4] == 0x1A)
+            || (b[0] == 'I' && b[1] == 'D' && b[2] == '3' && b[3] is >= 2 and <= 4)
+            || (b[0] == 'I' && b[1] == 'I' && b[2] == 42 && b[3] == 0)
+            || (b[0] == 'M' && b[1] == 'M' && b[2] == 0 && b[3] == 42)
+            || (b[0] == '8' && b[1] == 'B' && b[2] == 'P' && b[3] == 'S')
+            || (b[0] == 'S' && b[1] == 'Q' && b[2] == 'L' && b[3] == 'i' && b[4] == 't' && b[5] == 'e');
     }
 
     /// <summary>Parser family of an extension, null if not verifiable</summary>
@@ -169,6 +176,11 @@ public static class CarveFormats
         "mp4" or "m4v" or "mov" or "m4a" or "m4b" or "3gp" or "3g2" or "heic" or "heif" or "avif" => "iso",
         "mkv" or "webm" or "mka" => "mkv",
         "7z" => "7z",
+        "rar" => "rar",
+        "mp3" => "mp3",
+        "tif" or "tiff" or "cr2" or "nef" or "nrw" or "arw" or "dng" or "pef" => "tiff",
+        "psd" or "psb" => "psd",
+        "sqlite" or "sqlite3" or "db3" => "sqlite",
         _ => null,
     };
 
@@ -181,7 +193,7 @@ public static class CarveFormats
     {
         var family = Family(ext);
         if (family is null) return IntegrityState.Unknown;
-        long max = family switch { "jpeg" or "png" or "gif" or "bmp" => MaxImage, "riff" or "iso" or "mkv" => MaxMedia, _ => MaxDocument };
+        long max = family switch { "jpeg" or "png" or "gif" or "bmp" => MaxImage, "riff" or "iso" or "mkv" or "mp3" or "rar" => MaxMedia, _ => MaxDocument };
         if (size > max) return IntegrityState.Unknown;
         var hit = TryCarve(r);
         if (hit is not { } h || Family(h.Extension) != family || h.Length > size) return IntegrityState.Damaged;
@@ -204,6 +216,11 @@ public static class CarveFormats
             if (r.Ascii(4, 4) == "ftyp") return IsoMedia(r);
             if (b0 == 0x1A && b1 == 0x45) return Matroska(r);
             if (b0 == '7' && b1 == 'z') return SevenZip(r);
+            if (b0 == 'R' && b1 == 'a') return Rar(r);
+            if (b0 == 'I' && b1 == 'D') return Mp3(r);
+            if ((b0 == 'I' && b1 == 'I') || (b0 == 'M' && b1 == 'M')) return Tiff(r);
+            if (b0 == '8' && b1 == 'B') return Psd(r);
+            if (b0 == 'S' && b1 == 'Q') return Sqlite(r);
         }
         catch (Exception)
         {

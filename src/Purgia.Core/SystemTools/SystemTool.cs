@@ -149,6 +149,24 @@ public static class SystemToolCatalog
             },
             new()
             {
+                Id = "repair.file", Name = "Repair a damaged photo or document",
+                Description = "Cut-off JPEG and PNG photos (e.g. from a broken memory card) and DOCX, XLSX, PPTX, ODT or ZIP files that no longer open. The repaired copy is saved next to the original.",
+                Action = ToolAction.RunCommand,
+            },
+            new()
+            {
+                Id = "locks.file", Name = "Which app is locking a file?",
+                Description = "Shows the programs that keep a file open – the cause of “file in use” errors when deleting, moving or renaming – and can close them politely.",
+                Action = ToolAction.RunCommand,
+            },
+            new()
+            {
+                Id = "locks.folder", Name = "Which apps are locking files in a folder?",
+                Description = "The same for every file in a folder (up to 5,000 files) – e.g. when a folder or USB drive cannot be deleted or ejected.",
+                Action = ToolAction.RunCommand,
+            },
+            new()
+            {
                 Id = "dns.flush", Name = "Flush DNS cache",
                 Description = "Fixes pages not loading after a DNS change.",
                 Action = ToolAction.RunCommand,

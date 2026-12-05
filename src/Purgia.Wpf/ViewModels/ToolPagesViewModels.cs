@@ -383,6 +383,55 @@ public sealed class DuplicatesViewModel : FinderPageViewModel<DupRowVm>
         KeepOldestCommand = new RelayCommand(() => AutoSelect(keepNewest: false), () => IsIdle && Rows.Count > 0);
         KeepNewestCommand = new RelayCommand(() => AutoSelect(keepNewest: true), () => IsIdle && Rows.Count > 0);
         KeepLargestCommand = new RelayCommand(KeepLargest, () => IsIdle && Rows.Count > 0);
+        LinkCheckedCommand = new AsyncCommand(LinkCheckedAsync, () => IsIdle && !IsSimilarMode && Rows.Any(r => r.IsChecked));
+    }
+
+    public ICommand LinkCheckedCommand { get; }
+
+    /// <summary>Checked copies become hard links to the unchecked copy of their group - space is freed, every path keeps working</summary>
+    private async Task LinkCheckedAsync()
+    {
+        var rows = Rows.Where(r => r.IsChecked).ToList();
+        if (rows.Count == 0 || !ValidateDeletion(rows)) return;
+        long bytes = rows.Sum(r => r.Size);
+        if (!Dialogs.Confirm($"Replace {rows.Count:N0} checked copies ({ByteSize.Format(bytes)}) with hard links to the unchecked copy in each group?\n\n" +
+                             "Every file stays where it is and opens normally, but the data is stored only once, so the space is freed.\n\n" +
+                             "Linked copies share their content: editing one changes all of them. Best for photos, music, videos, installers and game files – not for documents you edit. Works on NTFS drives within one drive.",
+                "Replace with hard links"))
+            return;
+
+        int ok = 0;
+        long freed = 0;
+        var errors = new List<string>();
+        await RunBusyAsync("Creating hard links…", async ct =>
+        {
+            foreach (var g in rows.GroupBy(r => r.Group))
+            {
+                var keep = Rows.First(r => r.Group == g.Key && !r.IsChecked);
+                foreach (var r in g)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    try
+                    {
+                        freed += await Task.Run(() => HardLinks.ReplaceWithLink(keep.Path, r.Path, ct), ct);
+                        ok++;
+                        Rows.Remove(r);
+                        LiveLog.Add(LiveKind.Delete, $"Hard link · {r.Path} → {keep.Path}");
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        errors.Add($"{System.IO.Path.GetFileName(r.Path)}: {ex.Message}");
+                    }
+                }
+            }
+            AfterDelete(new HashSet<string>());
+            App.Settings.AddStats(freed, 0);
+            App.SaveSettings();
+            UpdateSelection();
+            StatusText = $"Linked {ok:N0} copies, freed {ByteSize.Format(freed)}" + (errors.Count > 0 ? $", failed {errors.Count}" : "");
+        });
+        if (errors.Count > 0)
+            Dialogs.Info($"Linked {ok:N0} of {rows.Count:N0} copies.\n\nFailed:\n" + string.Join("\n", errors.Take(8)) + (errors.Count > 8 ? $"\n… and {errors.Count - 8} more" : ""));
     }
 
     public override string Title => "Duplicates";
@@ -504,4 +553,48 @@ public sealed class DuplicatesViewModel : FinderPageViewModel<DupRowVm>
         foreach (var g in Rows.GroupBy(r => r.Group).Where(g => g.Count() < 2).ToList())
             foreach (var r in g.ToList()) Rows.Remove(r);
     }
+}
+
+// ======================================================================== Downloads tidy
+
+public sealed class TidyRowVm : CheckRowVm
+{
+    public TidyRowVm(TidyItem item, Action onChanged) : base(item.Path, false, item.Size, item.LastWriteUtc, onChanged)
+    {
+        Item = item;
+        SetCheckedSilently(true);
+    }
+
+    public TidyItem Item { get; }
+    public string ReasonText => Item.Reason switch
+    {
+        TidyReason.InstallerOfInstalledApp => "Installer",
+        TidyReason.AlreadyExtracted => "Extracted archive",
+        TidyReason.DownloadedTwice => "Downloaded twice",
+        _ => "Unfinished",
+    };
+    public string Detail => Item.Detail;
+}
+
+/// <summary>Downloads that are no longer needed</summary>
+public sealed class DownloadsTidyViewModel : FinderPageViewModel<TidyRowVm>
+{
+    public DownloadsTidyViewModel() : base(DownloadsTidy.DefaultFolder) { }
+
+    public override string Title => "Downloads tidy";
+    public override string Glyph => "";
+
+    protected override string[] CsvHeader => new[] { "Reason", "Detail", "Path", "Size (B)", "Size", "Modified" };
+    protected override string[] CsvRow(TidyRowVm r) => new[]
+    {
+        r.ReasonText, r.Detail, r.Path, r.Size.ToString(), ByteSize.Format(r.Size), r.LastWriteUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
+    };
+
+    protected override Task<List<TidyRowVm>> SearchAsync(string root, CancellationToken ct) => Task.Run(() =>
+    {
+        var apps = Purgia.Core.SystemTools.InstalledApps.List().Select(a => a.Name).ToList();
+        return DownloadsTidy.Find(root, apps, ct, p => Progress.CurrentPath = p)
+            .OrderBy(i => i.Reason).ThenByDescending(i => i.Size)
+            .Select(i => new TidyRowVm(i, UpdateSelection)).ToList();
+    }, ct);
 }

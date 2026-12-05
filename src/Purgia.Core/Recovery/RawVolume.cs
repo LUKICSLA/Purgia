@@ -16,7 +16,7 @@ public sealed class RawVolume : RecoveryVolume
 
     protected override void Init()
     {
-        long length = IsImageFile ? RandomAccess.GetLength(Handle) : DeviceLength();
+        long length = (IsImageFile ? RandomAccess.GetLength(Handle) : DeviceLength()) - BaseOffset;
         BytesPerSector = 512;
         ClusterSize = 512; // files may start at any sector when the cluster size is unknown
         TotalSectors = length / BytesPerSector;

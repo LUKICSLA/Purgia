@@ -32,6 +32,9 @@ public abstract partial class RecoveryVolume : IDisposable
     public long TotalClusters { get; protected set; }
     /// <summary>Size of the whole volume in sectors</summary>
     public long TotalSectors { get; protected set; }
+    /// <summary>Where the volume starts on the disk or image (a partition found by <see cref="PartitionFinder"/>)</summary>
+    public long BaseOffset { get; private set; }
+
     /// <summary>Byte offset of cluster 0 of the data area</summary>
     public long DataOffset { get; protected set; }
 
@@ -48,12 +51,24 @@ public abstract partial class RecoveryVolume : IDisposable
 
     // ------------------------------------------------------------------ opening
 
-    /// <summary>Opens a drive (admin) or an image</summary>
+    /// <summary>Source of a partition inside a disk or image: "path@offset"</summary>
+    public static string PartitionSource(string diskOrImage, long offset) => $"{diskOrImage}@{offset}";
+
+    /// <summary>Splits "path@offset"; offset 0 when there is none</summary>
+    public static (string Path, long Offset) ParseSource(string source)
+    {
+        int at = source.LastIndexOf('@');
+        if (at > 0 && long.TryParse(source.AsSpan(at + 1), out long off) && off >= 0) return (source[..at], off);
+        return (source, 0);
+    }
+
+    /// <summary>Opens a drive (admin), a physical disk partition ("\\.\PhysicalDrive1@offset") or an image</summary>
     public static RecoveryVolume Open(string driveOrImage)
     {
-        string path = driveOrImage;
-        bool isDrive = driveOrImage.Length is 2 or 3 && driveOrImage[1] == ':';
-        if (isDrive) path = @"\\.\" + driveOrImage[..2];
+        var (path, baseOffset) = ParseSource(driveOrImage);
+        bool isDrive = path.Length is 2 or 3 && path[1] == ':';
+        if (isDrive) path = @"\\.\" + path[..2];
+        bool isImage = !isDrive && !path.StartsWith(@"\\.\");
 
         SafeFileHandle h;
         try
@@ -71,7 +86,7 @@ public abstract partial class RecoveryVolume : IDisposable
             int n = 0;
             while (n < 512)
             {
-                int r = RandomAccess.Read(h, boot.AsSpan(n), n);
+                int r = RandomAccess.Read(h, boot.AsSpan(n), baseOffset + n);
                 if (r <= 0) break;
                 n += r;
             }
@@ -79,16 +94,17 @@ public abstract partial class RecoveryVolume : IDisposable
 
             RecoveryVolume v;
             var oem = Encoding.ASCII.GetString(boot, 3, 8);
-            if (oem == "NTFS    ") v = new NtfsVolume(h, driveOrImage, true, !isDrive);
-            else if (oem == "EXFAT   ") v = new FatVolume(h, driveOrImage, true, !isDrive, boot);
-            else if (FatVolume.LooksLikeFat(boot)) v = new FatVolume(h, driveOrImage, true, !isDrive, boot);
-            else v = new RawVolume(h, driveOrImage, true, !isDrive);
+            if (oem == "NTFS    ") v = new NtfsVolume(h, driveOrImage, true, isImage);
+            else if (oem == "EXFAT   ") v = new FatVolume(h, driveOrImage, true, isImage, boot);
+            else if (FatVolume.LooksLikeFat(boot)) v = new FatVolume(h, driveOrImage, true, isImage, boot);
+            else v = new RawVolume(h, driveOrImage, true, isImage);
+            v.BaseOffset = baseOffset;
             try { v.Init(); }
             catch (Exception ex) when (v is not RawVolume && ex is InvalidDataException)
             {
                 // known boot sector but damaged structures -> RAW
                 LiveLog.Warn($"{v.FileSystem} structures are damaged ({ex.Message}) – only the deep scan is possible.");
-                v = new RawVolume(h, driveOrImage, true, !isDrive);
+                v = new RawVolume(h, driveOrImage, true, isImage) { BaseOffset = baseOffset };
                 v.Init();
             }
             return v;
@@ -115,7 +131,7 @@ public abstract partial class RecoveryVolume : IDisposable
         int read = 0;
         while (read < alignedLen)
         {
-            int n = RandomAccess.Read(Handle, buf.AsSpan(read), alignedStart + read);
+            int n = RandomAccess.Read(Handle, buf.AsSpan(read), BaseOffset + alignedStart + read);
             if (n <= 0) break;
             read += n;
         }
@@ -201,6 +217,9 @@ public abstract partial class RecoveryVolume : IDisposable
     }
 
     /// <summary>Start of a file (preview)</summary>
+    /// <summary>Gives emptied Recycle Bin files ($Rxxxxxx) their original names and folders</summary>
+    public int ApplyRecycleBinNames(List<DeletedFile> files) => RecycleBinNames.Apply(files, f => ReadContent(f, (int)f.Size));
+
     public byte[] ReadContent(DeletedFile file, int maxBytes)
     {
         if (file.Chance == RecoveryChance.Unsupported) return Array.Empty<byte>();
@@ -230,8 +249,27 @@ public abstract partial class RecoveryVolume : IDisposable
     {
         if (file.Chance is RecoveryChance.Unsupported or RecoveryChance.Overwritten) return file.Integrity = IntegrityState.Damaged;
         if (file.IsCarved && file.Chance == RecoveryChance.Excellent) return file.Integrity = IntegrityState.Valid;
+        if (IsZeroed(file))
+        {
+            const string note = "The content is all zeros - the data was erased (on an SSD by TRIM)";
+            if (file.Note?.Contains(note) != true) file.Note = file.Note is null ? note : file.Note + " · " + note;
+            return file.Integrity = IntegrityState.Damaged;
+        }
         var reader = new CarveReader((off, n) => ReadFileRange(file, off, n), 0, file.Size);
         return file.Integrity = CarveFormats.Verify(reader, file.Extension, file.Size);
+    }
+
+    /// <summary>Start, middle and end of the content are zeros - typical for files an SSD erased after deletion (TRIM)</summary>
+    public bool IsZeroed(DeletedFile file)
+    {
+        if (file.IsResident || file.Size < 4096 || file.Chance == RecoveryChance.Unsupported) return false;
+        int block = (int)Math.Min(65536, file.Size);
+        foreach (long at in new[] { 0, file.Size / 2 / 4096 * 4096, Math.Max(0, file.Size - block) / 4096 * 4096 })
+        {
+            var data = ReadFileRange(file, at, (int)Math.Min(block, file.Size - at));
+            if (data.Length == 0 || data.AsSpan().IndexOfAnyExcept((byte)0) >= 0) return false;
+        }
+        return true;
     }
 
     // ------------------------------------------------------------------ secure overwrite

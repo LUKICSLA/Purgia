@@ -19,6 +19,8 @@ public sealed class MainViewModel : ObservableObject
         Analyzer = new AnalyzerViewModel();
         LargeFiles = new LargeFilesViewModel();
         Duplicates = new DuplicatesViewModel();
+        DownloadsTidy = new DownloadsTidyViewModel();
+        PhotoPrivacy = new PhotoPrivacyViewModel();
         EmptyFolders = new EmptyFoldersViewModel();
         Projects = new ProjectsViewModel();
         Registry = new RegistryViewModel();
@@ -26,13 +28,17 @@ public sealed class MainViewModel : ObservableObject
         Apps = new AppsViewModel();
         Health = new HealthViewModel();
         Updates = new UpdatesViewModel();
+        Drivers = new DriversViewModel();
         Recovery = new RecoveryViewModel();
+        PreviousVersions = new PreviousVersionsViewModel();
+        DeletionHistory = new DeletionHistoryViewModel(OpenInRecovery);
+        UnsavedWork = new UnsavedWorkViewModel();
         Defrag = new DefragViewModel();
         Tools = new ToolsViewModel();
 
         Pages = new ObservableCollection<PageViewModel>
         {
-            Dashboard, Cleaner, Registry, Startup, Apps, Updates, Analyzer, LargeFiles, Duplicates, EmptyFolders, Projects, Recovery, Defrag, Health, Tools,
+            Dashboard, Cleaner, Registry, Startup, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, Health, Tools,
         };
         _currentPage = Dashboard;
 
@@ -48,6 +54,8 @@ public sealed class MainViewModel : ObservableObject
     public AnalyzerViewModel Analyzer { get; }
     public LargeFilesViewModel LargeFiles { get; }
     public DuplicatesViewModel Duplicates { get; }
+    public DownloadsTidyViewModel DownloadsTidy { get; }
+    public PhotoPrivacyViewModel PhotoPrivacy { get; }
     public EmptyFoldersViewModel EmptyFolders { get; }
     public ProjectsViewModel Projects { get; }
     public RegistryViewModel Registry { get; }
@@ -55,7 +63,11 @@ public sealed class MainViewModel : ObservableObject
     public AppsViewModel Apps { get; }
     public HealthViewModel Health { get; }
     public UpdatesViewModel Updates { get; }
+    public DriversViewModel Drivers { get; }
     public RecoveryViewModel Recovery { get; }
+    public PreviousVersionsViewModel PreviousVersions { get; }
+    public DeletionHistoryViewModel DeletionHistory { get; }
+    public UnsavedWorkViewModel UnsavedWork { get; }
     public DefragViewModel Defrag { get; }
     public ToolsViewModel Tools { get; }
 
@@ -129,6 +141,16 @@ public sealed class MainViewModel : ObservableObject
     public void Navigate(PageViewModel page) => CurrentPage = page;
 
     /// <summary>--analyze from the context menu</summary>
+    /// <summary>Opens File recovery filtered to a name from the deletion history</summary>
+    private void OpenInRecovery(string drive, string name)
+    {
+        var match = Recovery.Drives.FirstOrDefault(d => d.StartsWith(drive, StringComparison.OrdinalIgnoreCase));
+        if (match is not null) Recovery.Drive = match;
+        Recovery.FilterText = name;
+        Navigate(Recovery);
+        if (Recovery.Rows.Count == 0 && Recovery.ScanCommand.CanExecute(null)) Recovery.ScanCommand.Execute(null);
+    }
+
     public void AnalyzeFromCommandLine(string path)
     {
         Analyzer.RootPath = path;

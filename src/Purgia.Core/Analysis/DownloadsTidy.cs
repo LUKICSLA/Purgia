@@ -1,0 +1,153 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using Purgia.Core.IO;
+using Purgia.Core.Util;
+
+namespace Purgia.Core.Analysis;
+
+public enum TidyReason { InstallerOfInstalledApp, AlreadyExtracted, DownloadedTwice, UnfinishedDownload }
+
+/// <summary>A download that is safe to remove, with the reason</summary>
+public sealed record TidyItem(string Path, long Size, DateTime LastWriteUtc, TidyReason Reason, string Detail);
+
+/// <summary>Finds downloads that are no longer needed: installers of programs already installed, archives already extracted, files downloaded twice, unfinished downloads</summary>
+public static partial class DownloadsTidy
+{
+    private static readonly HashSet<string> Stop = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "setup", "installer", "install", "x64", "x86", "amd64", "arm64", "win", "win32", "win64", "windows", "bit", "full", "offline",
+        "web", "latest", "release", "stable", "user", "system", "the", "for", "and", "inc", "corporation", "corp", "ltd", "llc", "gmbh",
+        "version", "update", "exe", "msi", "portable", "edition", "x86_64", "online", "client", "app", "desktop", "installation",
+    };
+
+    public static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+
+    [GeneratedRegex(@"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")]
+    private static partial Regex CamelCase();
+
+    [GeneratedRegex(@"^(?<name>.+?) ?\((?<n>\d{1,3})\)(?<ext>\.[^.]+)?$")]
+    private static partial Regex CopySuffix();
+
+    /// <summary>Significant words of a product or file name ("VSCodeUserSetup-x64-1.95" -> vs, code)</summary>
+    public static HashSet<string> Words(string text)
+    {
+        var split = CamelCase().Replace(text, " ");
+        return split.Split(new[] { ' ', '-', '_', '.', '(', ')', '[', ']', ',', '+', '/', '\\' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => w.ToLowerInvariant())
+            .Where(w => w.Length >= 2 && !w.All(char.IsDigit) && !(w[0] == 'v' && w.Skip(1).All(char.IsDigit)) && !Stop.Contains(w))
+            .ToHashSet();
+    }
+
+    /// <summary>Installed app whose name contains every significant word of the installer, or null</summary>
+    public static string? MatchInstalled(IEnumerable<string> productNames, IReadOnlyList<(string Name, HashSet<string> Words)> installed)
+    {
+        foreach (var product in productNames)
+        {
+            var w = Words(product);
+            if (w.Count == 0 || w.Sum(x => x.Length) < 4) continue;
+            foreach (var app in installed)
+                if (w.IsSubsetOf(app.Words)) return app.Name;
+        }
+        return null;
+    }
+
+    public static List<TidyItem> Find(string folder, IEnumerable<string> installedApps, CancellationToken ct, Action<string>? onFile = null)
+    {
+        var installed = installedApps.Distinct(StringComparer.OrdinalIgnoreCase).Select(n => (n, Words(n))).Where(a => a.Item2.Count > 0).ToList();
+        var result = new List<TidyItem>();
+        var files = SafeWalker.EnumerateFiles(folder, "*", true, ct).ToList();
+        var now = DateTime.UtcNow;
+        LiveLog.Section($"Downloads tidy: {folder}");
+
+        foreach (var f in files)
+        {
+            ct.ThrowIfCancellationRequested();
+            onFile?.Invoke(f.Path);
+            var ext = Path.GetExtension(f.Name).ToLowerInvariant();
+
+            if (ext is ".crdownload" or ".part" or ".partial" or ".download" or ".opdownload" && now - f.LastWriteUtc > TimeSpan.FromDays(2))
+            {
+                result.Add(new TidyItem(f.Path, f.Length, f.LastWriteUtc, TidyReason.UnfinishedDownload, "Unfinished download, not touched for days"));
+                continue;
+            }
+
+            if (ext is ".exe" or ".msi" or ".msix" or ".msixbundle" or ".appx" && now - f.LastWriteUtc > TimeSpan.FromDays(1))
+            {
+                var names = new List<string>();
+                try
+                {
+                    var vi = FileVersionInfo.GetVersionInfo(f.Path);
+                    if (!string.IsNullOrWhiteSpace(vi.ProductName)) names.Add(vi.ProductName);
+                    if (!string.IsNullOrWhiteSpace(vi.FileDescription)) names.Add(vi.FileDescription);
+                }
+                catch { /* no version resource */ }
+                names.Add(Path.GetFileNameWithoutExtension(f.Name));
+                if (MatchInstalled(names, installed) is { } app)
+                {
+                    result.Add(new TidyItem(f.Path, f.Length, f.LastWriteUtc, TidyReason.InstallerOfInstalledApp, $"Installer of “{app}”, which is already installed"));
+                    continue;
+                }
+            }
+
+            if (ext == ".zip" && ExtractedTo(f.Path) is { } dir)
+                result.Add(new TidyItem(f.Path, f.Length, f.LastWriteUtc, TidyReason.AlreadyExtracted, $"Already extracted to “{Path.GetFileName(dir)}”"));
+        }
+
+        // "report (1).pdf" identical to "report.pdf" next to it
+        var byPath = files.ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
+        foreach (var f in files)
+        {
+            ct.ThrowIfCancellationRequested();
+            var m = CopySuffix().Match(f.Name);
+            if (!m.Success) continue;
+            var original = Path.Combine(Path.GetDirectoryName(f.Path)!, m.Groups["name"].Value.TrimEnd() + m.Groups["ext"].Value);
+            if (!byPath.TryGetValue(original, out var o) || o.Length != f.Length || result.Any(r => r.Path == f.Path)) continue;
+            if (SameContent(o.Path, f.Path))
+                result.Add(new TidyItem(f.Path, f.Length, f.LastWriteUtc, TidyReason.DownloadedTwice, $"Same as “{o.Name}”"));
+        }
+
+        LiveLog.Done($"Downloads tidy: {result.Count:N0} items, {ByteSize.Format(result.Sum(r => r.Size))}");
+        return result;
+    }
+
+    /// <summary>Folder next to the archive that already holds all of its files with the same sizes, or null</summary>
+    public static string? ExtractedTo(string zipPath)
+    {
+        var dir = Path.GetDirectoryName(zipPath)!;
+        var baseName = Path.GetFileNameWithoutExtension(zipPath);
+        var candidate = Path.Combine(dir, baseName);
+        if (!Directory.Exists(candidate)) return null;
+        try
+        {
+            using var zip = ZipFile.OpenRead(zipPath);
+            var entries = zip.Entries.Where(e => !string.IsNullOrEmpty(e.Name)).Take(5000).ToList();
+            if (entries.Count == 0) return null;
+            // archives often hold a single top folder with the same name
+            foreach (var root in new[] { candidate, Path.Combine(candidate, "..") })
+            {
+                bool all = entries.All(e =>
+                {
+                    var p = Path.Combine(Path.GetFullPath(root), e.FullName.Replace('/', Path.DirectorySeparatorChar));
+                    return File.Exists(p) && new FileInfo(p).Length == e.Length;
+                });
+                if (all && (root == candidate || entries.All(e => e.FullName.StartsWith(baseName + "/", StringComparison.OrdinalIgnoreCase))))
+                    return candidate;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { }
+        return null;
+    }
+
+    private static bool SameContent(string a, string b)
+    {
+        try
+        {
+            using var fa = File.OpenRead(a);
+            using var fb = File.OpenRead(b);
+            return SHA256.HashData(fa).AsSpan().SequenceEqual(SHA256.HashData(fb));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+}

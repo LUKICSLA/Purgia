@@ -199,7 +199,7 @@ public static class AutoClean
         return total;
     }
 
-    private static (int Code, string Output) Run(string args)
+    internal static (int Code, string Output) Run(string args)
     {
         try
         {
