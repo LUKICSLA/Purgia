@@ -974,17 +974,17 @@ public sealed class DefragViewModel : PageViewModel
 
     public DefragViewModel()
     {
-        Drives = DriveInfo.GetDrives()
-            .Where(d => { try { return d.IsReady && d.DriveType == DriveType.Fixed && d.DriveFormat == "NTFS"; } catch { return false; } })
-            .Select(d => d.Name[..2]).ToList();
-        _drive = Drives.FirstOrDefault() ?? "C:";
+        Drives = new ObservableCollection<string>(ListDrives());
+        _drive = Drives.FirstOrDefault(d => Environment.GetFolderPath(Environment.SpecialFolder.Windows).StartsWith(d, StringComparison.OrdinalIgnoreCase))
+                 ?? Drives.FirstOrDefault() ?? "C:";
 
         LoadMapCommand = new AsyncCommand(LoadMapAsync, () => IsIdle);
         AnalyzeCommand = new AsyncCommand(() => AnalyzeAsync(null), () => IsIdle);
         AnalyzeFolderCommand = new AsyncCommand(AnalyzeFolderAsync, () => IsIdle);
         DefragSelectedCommand = new AsyncCommand(DefragSelectedAsync, () => IsIdle && Files.Any(f => f.IsChecked));
-        OptimizeDriveCommand = new AsyncCommand(() => RunDefragExeAsync("/O /U /V", "Drive optimization"), () => IsIdle);
-        AnalyzeDriveCommand = new AsyncCommand(() => RunDefragExeAsync("/A /U /V", "Drive analysis (Windows)"), () => IsIdle);
+        // the Windows optimizer does not support exFAT - Purgia's own defragmentation does
+        OptimizeDriveCommand = new AsyncCommand(() => RunDefragExeAsync("/O /U /V", "Drive optimization"), () => IsIdle && _format != "exFAT");
+        AnalyzeDriveCommand = new AsyncCommand(() => RunDefragExeAsync("/A /U /V", "Drive analysis (Windows)"), () => IsIdle && _format != "exFAT");
         DefragDriveCommand = new AsyncCommand(DefragDriveAsync, () => IsIdle);
         UpdateMedia();
         LastScheduledText = App.Settings.LastDefragText is { } t ? "Last run: " + t : "";
@@ -1048,6 +1048,9 @@ public sealed class DefragViewModel : PageViewModel
             Dialogs.Info("This is an SSD. Defragmentation does not help it and only wears it out – use “Optimize drive” (TRIM) instead.");
             return;
         }
+        if (_isSsd is null && _removable &&
+            !Dialogs.Confirm("This looks like a USB flash drive or a memory card. Flash memory is not slowed down by fragmentation and every rewrite wears it.\n\nDefragment anyway (e.g. it is an external hard drive)?", "Defragment drive"))
+            return;
         if (!EnsureAdmin("Drive defragmentation")) return;
         var what = mode switch
         {
@@ -1095,7 +1098,20 @@ public sealed class DefragViewModel : PageViewModel
     public override string Title => "Defragmentation";
     public override string Glyph => "";
 
-    public List<string> Drives { get; }
+    public ObservableCollection<string> Drives { get; }
+
+    private static List<string> ListDrives() => DriveInfo.GetDrives()
+        .Where(d => { try { return d.IsReady && d.DriveType is DriveType.Fixed or DriveType.Removable && Defragmenter.IsSupportedFormat(d.DriveFormat); } catch { return false; } })
+        .Select(d => d.Name[..2]).ToList();
+
+    /// <summary>USB drives plugged in later appear without restarting Purgia</summary>
+    public override void OnActivated()
+    {
+        if (IsBusy) return;
+        var now = ListDrives();
+        foreach (var d in Drives.Except(now).ToList()) if (d != _drive) Drives.Remove(d);
+        foreach (var d in now.Except(Drives).ToList()) Drives.Add(d);
+    }
     public string Drive
     {
         get => _drive;
@@ -1125,16 +1141,33 @@ public sealed class DefragViewModel : PageViewModel
     public ICommand OptimizeDriveCommand { get; }
     public ICommand AnalyzeDriveCommand { get; }
 
+    private string _format = "";
+    private bool _removable;
+
     private void UpdateMedia()
     {
         _isSsd = Defragmenter.IsSsd(_drive);
-        MediaText = _isSsd switch
+        try
+        {
+            var d = new DriveInfo(_drive);
+            _format = d.DriveFormat;
+            _removable = d.DriveType == DriveType.Removable;
+        }
+        catch { _format = ""; _removable = false; }
+        var media = _isSsd switch
         {
             true => "SSD – defragmentation is not needed and would only wear the drive. Use “Optimize drive” (TRIM).",
             false => "HDD – defragmentation speeds up loading of fragmented files.",
+            _ when _removable => "USB flash drive or memory card – fragmentation hardly slows them down and every rewrite wears the flash; defragment only an external hard drive.",
             _ => "The drive type could not be determined.",
         };
+        if (_format == "exFAT")
+            media += " exFAT: the Windows optimizer does not support it, Purgia's own defragmentation does (drive, folder and selected files).";
+        else if (_format is "FAT" or "FAT32")
+            media += $" {_format}: Purgia defragments it the same way as NTFS.";
+        MediaText = media;
         OnPropertyChanged(nameof(IsSsd));
+        CommandManager.InvalidateRequerySuggested();
     }
 
     private bool EnsureAdmin(string what)
@@ -1183,7 +1216,7 @@ public sealed class DefragViewModel : PageViewModel
         var drive = System.IO.Path.GetPathRoot(folder)?[..2] ?? "";
         if (!Drives.Contains(drive, StringComparer.OrdinalIgnoreCase))
         {
-            Dialogs.Error("The folder must be on a local NTFS drive.");
+            Dialogs.Error("The folder must be on a local or external NTFS, FAT32 or exFAT drive.");
             return;
         }
         if (!string.Equals(Drive, drive, StringComparison.OrdinalIgnoreCase)) Drive = Drives.First(d => d.Equals(drive, StringComparison.OrdinalIgnoreCase));

@@ -87,7 +87,7 @@ public static class ScheduledDefrag
 
     public static bool Exists() => OperatingSystem.IsWindows() && AutoClean.Run($"/Query /TN \"{TaskName}\"").Code == 0;
 
-    /// <summary>Quick defragmentation of every local NTFS HDD; SSDs and unknown drives are skipped</summary>
+    /// <summary>Quick defragmentation of every local HDD (NTFS, FAT32, exFAT); SSDs and unknown drives are skipped</summary>
     public static string RunNow(CancellationToken ct)
     {
         if (!Admin.IsElevated) return "Skipped - administrator rights are required.";
@@ -97,7 +97,7 @@ public static class ScheduledDefrag
             ct.ThrowIfCancellationRequested();
             try
             {
-                if (!d.IsReady || d.DriveType != DriveType.Fixed || d.DriveFormat != "NTFS") continue;
+                if (!d.IsReady || d.DriveType != DriveType.Fixed || !Defragmenter.IsSupportedFormat(d.DriveFormat)) continue;
             }
             catch { continue; }
             var drive = d.Name[..2];

@@ -286,6 +286,8 @@ try
     Check(Defragmenter.PlanConsolidation(cbits, 64, new[] { new Defragmenter.PlacedFile(0, 8, 4) }).SequenceEqual(new (int, long)[] { (0, 0) })
           && Defragmenter.PlanConsolidation(cbits, 64, new[] { new Defragmenter.PlacedFile(0, 5, 6) }).Count == 0,
           "free space plan only moves files down and never onto their own clusters");
+    Check(new[] { "NTFS", "FAT", "FAT32", "exFAT" }.All(Defragmenter.IsSupportedFormat) && !Defragmenter.IsSupportedFormat("ReFS") && !Defragmenter.IsSupportedFormat("CDFS"),
+          "defragmentation supports NTFS, FAT32 and exFAT");
     Check(DefragOptions.Quick.MinFragments == 5 && !DefragOptions.Quick.ConsolidateFreeSpace && DefragOptions.Full.ConsolidateFreeSpace,
           "defragmentation presets");
     Mk(P("shred", "secret.txt"), 5000, fill: 42);

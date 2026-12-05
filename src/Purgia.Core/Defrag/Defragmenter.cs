@@ -95,9 +95,28 @@ public static class Defragmenter
     /// <summary>File extents; resident files have none</summary>
     public static List<Extent> GetExtents(string path)
     {
-        using var h = Native.CreateFile(path, Native.FILE_READ_ATTRIBUTES, 7, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        using var h = OpenFile(path);
         if (h.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
         return GetExtents(h);
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> FatDrives = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>FAT, FAT32 or exFAT (not NTFS)</summary>
+    public static bool IsFatFamily(string drive) => FatDrives.GetOrAdd(drive[..2], d =>
+    {
+        try { return new DriveInfo(d).DriveFormat is "FAT" or "FAT32" or "exFAT"; } catch { return false; }
+    });
+
+    /// <summary>File systems the defragmenter can work on</summary>
+    public static bool IsSupportedFormat(string format) => format is "NTFS" or "FAT" or "FAT32" or "exFAT";
+
+    /// <summary>NTFS moves clusters through an attribute-only handle (also of files other apps keep open); FAT and exFAT need read access</summary>
+    private static SafeFileHandle OpenFile(string path)
+    {
+        var drive = System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(path)) ?? "";
+        uint access = drive.Length >= 2 && IsFatFamily(drive) ? Native.GENERIC_READ : Native.FILE_READ_ATTRIBUTES | Native.SYNCHRONIZE;
+        return Native.CreateFile(path, access, 7, IntPtr.Zero, 3, 0, IntPtr.Zero);
     }
 
     private static List<Extent> GetExtents(SafeFileHandle h)
@@ -255,10 +274,10 @@ public static class Defragmenter
         string drive = System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(path))![..2];
         var attrs = File.GetAttributes(path);
         if ((attrs & (FileAttributes.Compressed | FileAttributes.SparseFile | FileAttributes.Encrypted)) != 0)
-            throw new NotSupportedException("Compressed, sparse and encrypted files are skipped – NTFS can only move them in special blocks.");
+            throw new NotSupportedException("Compressed, sparse and encrypted files are skipped - NTFS can only move them in special blocks.");
 
         EnableManageVolumePrivilege();
-        using var file = Native.CreateFile(path, Native.FILE_READ_ATTRIBUTES | Native.SYNCHRONIZE, 7, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        using var file = OpenFile(path);
         if (file.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
 
         var extents = GetExtents(file).Where(e => e.Lcn >= 0).ToList();
@@ -619,7 +638,7 @@ public static class Defragmenter
                 progress?.Report(paths[id]);
                 try
                 {
-                    using var file = Native.CreateFile(paths[id], Native.FILE_READ_ATTRIBUTES | Native.SYNCHRONIZE, 7, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                    using var file = OpenFile(paths[id]);
                     if (file.IsInvalid) continue;
                     var ext = GetExtents(file).Where(e => e.Lcn >= 0).ToList();
                     // skip files that changed since the plan
