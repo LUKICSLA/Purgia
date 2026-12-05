@@ -1,0 +1,70 @@
+name: Release (Velopack)
+
+# Push a tag "v<Version>" (must match <Version> in src/Purgia.Wpf/Purgia.Wpf.csproj) to build the installer, portable
+# zip and update packages and upload them to a DRAFT GitHub release. Review the draft, add notes and publish it –
+# installed copies only see published (non-draft, non-prerelease) releases
+# Run it manually (Actions › Release › Run workflow) to only build the packages as a workflow artifact
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Upload to a draft GitHub release (otherwise only build the packages)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # create the draft release and upload its assets
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Check tag matches project version
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          [xml]$proj = Get-Content src/Purgia.Wpf/Purgia.Wpf.csproj
+          $version = ($proj.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
+          if ($env:TAG -ne "v$version") {
+            throw "Tag $env:TAG does not match <Version>$version</Version> in src/Purgia.Wpf/Purgia.Wpf.csproj"
+          }
+
+      - name: Build and pack
+        if: github.ref_type != 'tag' && !inputs.upload
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # only to download the previous release for the delta
+        run: ./tools/release.ps1
+
+      - name: Build, pack and upload draft release
+        if: github.ref_type == 'tag' || inputs.upload
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./tools/release.ps1 -Upload
+
+      - name: Upload packages as workflow artifact
+        if: success() || failure() # keep whatever was built, also when the upload to GitHub failed
+        uses: actions/upload-artifact@v7
+        with:
+          name: purgia-velopack
+          path: Releases/
+          if-no-files-found: warn
+          retention-days: 14

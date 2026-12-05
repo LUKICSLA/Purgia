@@ -1,0 +1,117 @@
+using Purgia.Core.SystemTools;
+using Purgia.Core.Util;
+
+namespace Purgia.Core.Analysis;
+
+public enum HealthLevel { Good, Warning, Bad, Unknown }
+
+public enum HealthAction { None, Cleaner, Startup, DiskHealth, Updates, Analyzer }
+
+public sealed record HealthItem(string Title, string Detail, HealthLevel Level, int Penalty, HealthAction Action = HealthAction.None, string ActionText = "");
+
+/// <summary>Health check inputs; null = not available</summary>
+public sealed record HealthInputs
+{
+    public string SystemDrive { get; init; } = "C:";
+    public long SystemTotalBytes { get; init; }
+    public long SystemFreeBytes { get; init; }
+    public long? JunkBytes { get; init; }
+    public int? StartupEnabled { get; init; }
+    /// <summary>Worst disk state: 0 healthy, 1 warning, 2 unhealthy, 3 unknown</summary>
+    public int? WorstDiskLevel { get; init; }
+    public int? OutdatedApps { get; init; }
+    public DateTime? LastCleanUtc { get; init; }
+    public IReadOnlyList<string> OtherLowDrives { get; init; } = Array.Empty<string>();
+}
+
+public sealed record HealthReport(int Score, string Grade, IReadOnlyList<HealthItem> Items);
+
+/// <summary>PC health score 0-100 from space, junk, startup, disks and updates</summary>
+public static class HealthScore
+{
+    public static HealthReport Evaluate(HealthInputs i, DateTime nowUtc)
+    {
+        var items = new List<HealthItem>();
+
+        // free space on the system drive
+        double freeShare = i.SystemTotalBytes > 0 ? (double)i.SystemFreeBytes / i.SystemTotalBytes : 1;
+        string freeText = $"{ByteSize.Format(i.SystemFreeBytes)} free ({freeShare:P0}) on {i.SystemDrive}";
+        items.Add(freeShare switch
+        {
+            < 0.05 => new HealthItem("System drive almost full", freeText + ". Windows updates and programs may fail.", HealthLevel.Bad, 30, HealthAction.Analyzer, "Find what takes space"),
+            < 0.10 => new HealthItem("Little space on the system drive", freeText + ".", HealthLevel.Bad, 20, HealthAction.Analyzer, "Find what takes space"),
+            < 0.20 => new HealthItem("Free space is getting low", freeText + ".", HealthLevel.Warning, 8, HealthAction.Analyzer, "Find what takes space"),
+            _ => new HealthItem("Enough free space", freeText + ".", HealthLevel.Good, 0),
+        });
+
+        // junk files
+        if (i.JunkBytes is { } junk)
+        {
+            string t = $"Cache and temporary files take {ByteSize.Format(junk)}.";
+            items.Add(junk switch
+            {
+                >= 5L << 30 => new HealthItem("A lot of junk files", t, HealthLevel.Bad, 15, HealthAction.Cleaner, "Clean up"),
+                >= 1L << 30 => new HealthItem("Junk files have piled up", t, HealthLevel.Warning, 8, HealthAction.Cleaner, "Clean up"),
+                >= 200L << 20 => new HealthItem("Some junk files", t, HealthLevel.Warning, 3, HealthAction.Cleaner, "Clean up"),
+                _ => new HealthItem("Almost no junk files", t, HealthLevel.Good, 0),
+            });
+        }
+
+        // startup programs
+        if (i.StartupEnabled is { } st)
+        {
+            string t = $"{st} {(st == 1 ? "program starts" : "programs start")} after you sign in.";
+            items.Add(st switch
+            {
+                > 15 => new HealthItem("Too many startup programs", t + " Sign-in and boot are slower.", HealthLevel.Bad, 12, HealthAction.Startup, "Review startup"),
+                > 8 => new HealthItem("Many startup programs", t, HealthLevel.Warning, 6, HealthAction.Startup, "Review startup"),
+                _ => new HealthItem("Startup is lean", t, HealthLevel.Good, 0),
+            });
+        }
+
+        // disks
+        items.Add(i.WorstDiskLevel switch
+        {
+            2 => new HealthItem("A disk reports a failure", "Windows marks a physical disk as unhealthy. Back up important data now.", HealthLevel.Bad, 35, HealthAction.DiskHealth, "Show disk health"),
+            1 => new HealthItem("A disk needs attention", "A disk reports a warning or high wear. Make sure you have a backup.", HealthLevel.Warning, 15, HealthAction.DiskHealth, "Show disk health"),
+            0 => new HealthItem("Disks are healthy", "All physical disks report a healthy state.", HealthLevel.Good, 0),
+            _ => new HealthItem("Disk state unknown", "Windows did not report the state of the disks.", HealthLevel.Unknown, 0, HealthAction.DiskHealth, "Show disk health"),
+        });
+
+        // outdated programs
+        items.Add(i.OutdatedApps switch
+        {
+            null => new HealthItem("Programs not checked", "winget did not answer – check software updates manually.", HealthLevel.Unknown, 0, HealthAction.Updates, "Check updates"),
+            0 => new HealthItem("Programs are up to date", "winget found no outdated programs.", HealthLevel.Good, 0),
+            > 10 => new HealthItem("Many outdated programs", $"{i.OutdatedApps} programs have a newer version. Old versions may contain security holes.", HealthLevel.Warning, 10, HealthAction.Updates, "Update"),
+            _ => new HealthItem("Outdated programs", $"{i.OutdatedApps} {(i.OutdatedApps == 1 ? "program has" : "programs have")} a newer version.", HealthLevel.Warning, 5, HealthAction.Updates, "Update"),
+        });
+
+        // regular maintenance
+        if (i.LastCleanUtc is null)
+            items.Add(new HealthItem("No cleanup yet", "Purgia has not cleaned this PC yet.", HealthLevel.Warning, 5, HealthAction.Cleaner, "Clean up"));
+        else if (nowUtc - i.LastCleanUtc.Value > TimeSpan.FromDays(30))
+            items.Add(new HealthItem("No recent cleanup", $"The last cleanup was {(int)(nowUtc - i.LastCleanUtc.Value).TotalDays} days ago. Automatic cleanup in Settings keeps the PC tidy.",
+                HealthLevel.Warning, 5, HealthAction.Cleaner, "Clean up"));
+
+        // other drives
+        if (i.OtherLowDrives.Count > 0)
+            items.Add(new HealthItem("Other drives are almost full", string.Join(", ", i.OtherLowDrives) + " – less than 10 % free.",
+                HealthLevel.Warning, Math.Min(9, 3 * i.OtherLowDrives.Count), HealthAction.Analyzer, "Find what takes space"));
+
+        int score = Math.Clamp(100 - items.Sum(x => x.Penalty), 0, 100);
+        string grade = score switch { >= 90 => "Excellent", >= 75 => "Good", >= 50 => "Needs attention", _ => "Poor" };
+        var ordered = items.OrderBy(x => x.Level switch { HealthLevel.Bad => 0, HealthLevel.Warning => 1, HealthLevel.Unknown => 2, _ => 3 })
+                           .ThenByDescending(x => x.Penalty).ToList();
+        return new HealthReport(score, grade, ordered);
+    }
+
+    /// <summary>Windows HealthStatus -> 0 healthy, 1 warning, 2 unhealthy, 3 unknown</summary>
+    public static int DiskLevel(DiskHealthInfo d) => d.HealthStatus switch
+    {
+        "Healthy" => d.Wear >= 90 ? 1 : 0,
+        "Warning" => 1,
+        "Unhealthy" => 2,
+        _ => 3,
+    };
+}

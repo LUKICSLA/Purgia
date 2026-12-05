@@ -1,0 +1,119 @@
+using System.Text.Json;
+
+namespace Purgia.Core.Util;
+
+/// <summary>App settings (edited only in Settings)</summary>
+public sealed class AppSettings
+{
+    /// <summary>Tools delete to the Recycle Bin</summary>
+    public bool UseRecycleBinForTools { get; set; } = true;
+
+    /// <summary>Skip temp files younger than this (hours)</summary>
+    public int TempMinAgeHours { get; set; } = 24;
+
+    /// <summary>Show a confirmation before cleaning</summary>
+    public bool ConfirmBeforeDelete { get; set; } = true;
+
+    /// <summary>Write the list of deleted files to the log</summary>
+    public bool WriteLog { get; set; } = true;
+
+    /// <summary>Number of days logs are kept</summary>
+    public int KeepLogsDays { get; set; } = 30;
+
+    /// <summary>Analyzer: merge files below this size (KB)</summary>
+    public int AnalyzerGroupSmallFilesKb { get; set; } = 1024;
+
+    /// <summary>desktop.ini / Thumbs.db only = empty</summary>
+    public bool EmptyFoldersIgnoreJunkFiles { get; set; } = true;
+
+    /// <summary>Traversal threads (1 = safest)</summary>
+    public int ScanThreads { get; set; } = 1;
+
+    /// <summary>Skip virtualized folders</summary>
+    public bool SkipVirtualizedFolders { get; set; } = true;
+
+    /// <summary>Show the live log below the page content</summary>
+    public bool ShowLiveLog { get; set; } = true;
+
+    /// <summary>Number of live log lines (3 - 15)</summary>
+    public int LiveLogLines { get; set; } = 10;
+
+    /// <summary>Auto-clean: Off / Daily / Weekly</summary>
+    public string AutoCleanSchedule { get; set; } = "Off";
+
+    /// <summary>Context menu item</summary>
+    public bool ExplorerContextMenu { get; set; }
+
+    /// <summary>Check for updates at startup</summary>
+    public bool CheckForAppUpdates { get; set; } = true;
+
+    /// <summary>Background monitoring</summary>
+    public bool MonitorEnabled { get; set; }
+
+    /// <summary>Low-space alert (GB)</summary>
+    public int MonitorLowSpaceGb { get; set; } = 10;
+
+    /// <summary>Junk alert (GB)</summary>
+    public int MonitorJunkGb { get; set; } = 2;
+
+    /// <summary>Clean browser cache after closing</summary>
+    public bool MonitorCleanBrowsersOnClose { get; set; }
+
+    // ---- statistics (not settings, just stored state)
+    public long StatsBytesFreed { get; set; }
+    public long StatsFilesDeleted { get; set; }
+    public int StatsRuns { get; set; }
+    public DateTime? StatsLastRunUtc { get; set; }
+    public string? LastAutoCleanText { get; set; }
+
+    public void AddStats(long bytes, long files)
+    {
+        if (bytes <= 0 && files <= 0) return;
+        StatsBytesFreed += Math.Max(0, bytes);
+        StatsFilesDeleted += Math.Max(0, files);
+        StatsRuns++;
+        StatsLastRunUtc = DateTime.UtcNow;
+    }
+
+    /// <summary>Never-deleted paths</summary>
+    public List<string> Exclusions { get; set; } = new();
+
+    /// <summary>Custom cleanup rules</summary>
+    public List<Cleaning.CustomCleanRule> CustomRules { get; set; } = new();
+
+    /// <summary>Remembered category selection</summary>
+    public Dictionary<string, bool> CategorySelection { get; set; } = new();
+}
+
+public static class SettingsStore
+{
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    public static string Folder { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Purgia");
+
+    public static string FilePath => Path.Combine(Folder, "settings.json");
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Json) ?? new AppSettings();
+        }
+        catch { /* corrupted file – use defaults */ }
+        return new AppSettings();
+    }
+
+    public static void Save(AppSettings settings)
+    {
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Json));
+            File.Move(tmp, FilePath, overwrite: true);
+        }
+        catch { }
+    }
+}

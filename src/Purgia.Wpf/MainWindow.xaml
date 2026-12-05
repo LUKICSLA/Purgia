@@ -1,0 +1,206 @@
+<Window x:Class="Purgia.Wpf.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:Purgia.Wpf.ViewModels"
+        xmlns:views="clr-namespace:Purgia.Wpf.Views"
+        Title="Purgia – disk cleanup and analysis"
+        Height="820" Width="1320" MinWidth="1040" MinHeight="660"
+        WindowStartupLocation="CenterScreen"
+        Icon="Assets/purgia.ico"
+        Background="{StaticResource WindowBgBrush}"
+        FontFamily="Segoe UI" FontSize="13"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+
+    <Window.DataContext>
+        <vm:MainViewModel />
+    </Window.DataContext>
+
+    <Window.Resources>
+        <DataTemplate DataType="{x:Type vm:DashboardViewModel}"><views:DashboardView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:CleanerViewModel}"><views:CleanerView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:AnalyzerViewModel}"><views:AnalyzerView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:LargeFilesViewModel}"><views:LargeFilesView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:DuplicatesViewModel}"><views:DuplicatesView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:EmptyFoldersViewModel}"><views:EmptyFoldersView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:ProjectsViewModel}"><views:ProjectsView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:ToolsViewModel}"><views:ToolsView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:RegistryViewModel}"><views:RegistryView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:StartupViewModel}"><views:StartupView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:AppsViewModel}"><views:AppsView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:HealthViewModel}"><views:HealthView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:UpdatesViewModel}"><views:UpdatesView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:RecoveryViewModel}"><views:RecoveryView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:DefragViewModel}"><views:DefragView /></DataTemplate>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="240" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- ============================================ Sidebar -->
+        <Border Background="{StaticResource SidebarBrush}">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="20,22,20,20">
+                    <Image Source="Assets/purgia.png" Width="36" Height="36" RenderOptions.BitmapScalingMode="HighQuality" />
+                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="Purgia" Foreground="White" FontSize="20" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding VersionText}" Foreground="#64748B" FontSize="11" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel DockPanel.Dock="Bottom" Margin="8,8,8,14">
+                    <Border Margin="8,0,8,6" Padding="10,8" CornerRadius="8" Background="#1E293B">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xEA18;" FontSize="14" Margin="0,0,8,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+                                        <Setter Property="Foreground" Value="#F59E0B" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsAdmin}" Value="True">
+                                                <Setter Property="Foreground" Value="#2DD4BF" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Text="{Binding AdminText}" Foreground="{StaticResource SidebarTextBrush}" FontSize="12" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <Button Style="{StaticResource HeaderButton}" Command="{Binding RestartAsAdminCommand}"
+                            Visibility="{Binding IsAdmin, Converter={StaticResource InvBoolToVis}}" Margin="8,0,8,2"
+                            ToolTip="Some categories (Windows Temp, Windows Update, logs) and tools need administrator rights.">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE7EF;" FontSize="14" Width="26" />
+                            <TextBlock Text="Run as administrator" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource HeaderButton}" Command="{Binding OpenSettingsCommand}" Margin="8,0,8,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE713;" FontSize="14" Width="26" />
+                            <TextBlock Text="Settings" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <ListBox ItemsSource="{Binding Pages}" SelectedItem="{Binding CurrentPage, Mode=TwoWay}"
+                         Background="Transparent" BorderThickness="0"
+                         ItemContainerStyle="{StaticResource NavItem}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel LastChildFill="True">
+                                <Ellipse DockPanel.Dock="Right" Width="7" Height="7" Fill="#2DD4BF" VerticalAlignment="Center"
+                                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" ToolTip="Running…" />
+                                <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" Width="28" FontSize="15" />
+                                <TextBlock Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
+
+        <!-- ============================================ Content -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <DockPanel>
+                <!-- available Purgia update -->
+                <Border DockPanel.Dock="Top" Background="{StaticResource AccentBrush}" Padding="28,8"
+                        Visibility="{Binding HasAppUpdate, Converter={StaticResource BoolToVis}}">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Later" Command="{Binding DismissAppUpdateCommand}" Padding="12,4"
+                                Style="{StaticResource HeaderButton}" Foreground="White" />
+                        <Button DockPanel.Dock="Right" Content="Update and restart" Command="{Binding InstallAppUpdateCommand}"
+                                Padding="12,4" Margin="0,0,8,0" />
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE895;" Foreground="White" Margin="0,0,10,0" />
+                        <TextBlock Text="{Binding AppUpdateText}" Foreground="White" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </DockPanel>
+                </Border>
+                <ContentControl Content="{Binding CurrentPage}" Margin="28,22,28,14" Focusable="False" />
+            </DockPanel>
+
+            <!-- bottom panel: status of the current page + live log -->
+            <Border Grid.Row="1" Background="White" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="28,8,28,8">
+                <StackPanel>
+                    <Grid DataContext="{Binding CurrentPage}" MinHeight="26">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center" FontWeight="SemiBold" MaxWidth="560"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding StatusText}" />
+                        <TextBlock Grid.Column="1" Text="{Binding CurrentPath}" Margin="14,0" VerticalAlignment="Center"
+                                   Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                        <ProgressBar Grid.Column="2" Width="180" Height="6" Margin="0,0,12,0"
+                                     IsIndeterminate="{Binding IsProgressIndeterminate}" Value="{Binding ProgressValue, Mode=OneWay}"
+                                     Foreground="{StaticResource AccentBrush}" Background="{StaticResource TrackBrush}" BorderThickness="0"
+                                     Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+                        <Button Grid.Column="3" Content="Cancel" Command="{Binding CancelCommand}" Padding="12,4"
+                                Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+                    </Grid>
+
+                    <!-- live log: shown only when there is something to show -->
+                    <Border DataContext="{Binding LiveLog}" Visibility="{Binding IsVisible, Converter={StaticResource BoolToVis}}"
+                            Margin="0,8,0,0" Padding="10,6" CornerRadius="8" Background="#F8FAFC"
+                            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                        <ItemsControl ItemsSource="{Binding Lines}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Height="19" ToolTip="{Binding FullText}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="22" />
+                                            <ColumnDefinition Width="58" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="Ico" Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}" FontSize="11"
+                                                   VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Time}" FontSize="11" VerticalAlignment="Center"
+                                                   Foreground="#94A3B8" />
+                                        <TextBlock x:Name="Msg" Grid.Column="2" Text="{Binding Text}" FontSize="12" VerticalAlignment="Center"
+                                                   Foreground="#334155" TextTrimming="CharacterEllipsis" />
+                                    </Grid>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Scan">
+                                            <Setter TargetName="Msg" Property="TextBlock.Foreground" Value="#94A3B8" />
+                                            <Setter TargetName="Ico" Property="TextBlock.Foreground" Value="#CBD5E1" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Section">
+                                            <Setter TargetName="Msg" Property="TextBlock.FontWeight" Value="SemiBold" />
+                                            <Setter TargetName="Msg" Property="TextBlock.Foreground" Value="{StaticResource TextBrush}" />
+                                            <Setter TargetName="Ico" Property="TextBlock.Foreground" Value="{StaticResource AccentBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Delete">
+                                            <Setter TargetName="Ico" Property="TextBlock.Foreground" Value="{StaticResource DangerBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Warning">
+                                            <Setter TargetName="Ico" Property="TextBlock.Foreground" Value="#D97706" />
+                                            <Setter TargetName="Msg" Property="TextBlock.Foreground" Value="{StaticResource WarningBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Error">
+                                            <Setter TargetName="Ico" Property="TextBlock.Foreground" Value="{StaticResource DangerBrush}" />
+                                            <Setter TargetName="Msg" Property="TextBlock.Foreground" Value="{StaticResource DangerBrush}" />
+                                            <Setter TargetName="Msg" Property="TextBlock.FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Done">
+                                            <Setter TargetName="Ico" Property="TextBlock.Foreground" Value="#059669" />
+                                            <Setter TargetName="Msg" Property="TextBlock.Foreground" Value="#047857" />
+                                            <Setter TargetName="Msg" Property="TextBlock.FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

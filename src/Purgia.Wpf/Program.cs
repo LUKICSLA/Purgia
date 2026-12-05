@@ -1,0 +1,43 @@
+using Purgia.Core.SystemTools;
+using Velopack;
+
+namespace Purgia.Wpf;
+
+public static class Program
+{
+    [STAThread]
+    public static void Main(string[] args)
+    {
+        // Velopack must run before WPF
+        VelopackApp.Build()
+            .OnBeforeUninstallFastCallback(_ => CleanupBeforeUninstall())
+            .Run();
+
+        // English UI -> English number/date formatting
+        var culture = System.Globalization.CultureInfo.GetCultureInfo("en-GB");
+        System.Globalization.CultureInfo.DefaultThreadCurrentCulture = culture;
+        System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = culture;
+        Thread.CurrentThread.CurrentCulture = culture;
+        Thread.CurrentThread.CurrentUICulture = culture;
+        System.Windows.FrameworkElement.LanguageProperty.OverrideMetadata(typeof(System.Windows.FrameworkElement),
+            new System.Windows.FrameworkPropertyMetadata(System.Windows.Markup.XmlLanguage.GetLanguage(culture.IetfLanguageTag)));
+
+        var app = new App();
+        app.InitializeComponent();
+        app.Run();
+    }
+
+    /// <summary>Uninstall: remove integrations</summary>
+    private static void CleanupBeforeUninstall()
+    {
+        try { ExplorerIntegration.Uninstall(); } catch { }
+        try { TrayAutostart.Set(false, ""); } catch { }
+        try { AutoClean.Remove(); } catch { }
+        try
+        {
+            // stop the monitor so Velopack can finish
+            if (EventWaitHandle.TryOpenExisting(Services.TrayMonitor.ExitEventName, out var ev)) { ev.Set(); ev.Dispose(); }
+        }
+        catch { }
+    }
+}

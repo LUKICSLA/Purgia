@@ -1,0 +1,87 @@
+<UserControl x:Class="Purgia.Wpf.Views.DuplicatesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Purgia.Wpf">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="Duplicates" Style="{StaticResource PageTitle}" />
+            <TextBlock Text="{Binding ModeDescription}" Style="{StaticResource PageSubtitle}" />
+        </StackPanel>
+
+        <DockPanel Grid.Row="1" Margin="0,16,0,12" IsEnabled="{Binding IsIdle}">
+            <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding FindCommand}" Content="Search" Margin="8,0,0,0" />
+            <TextBox DockPanel.Dock="Right" Text="{Binding MinSizeKb, UpdateSourceTrigger=LostFocus}" Width="80" Margin="6,0,0,0" />
+            <TextBlock DockPanel.Dock="Right" Text="min. KB" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{StaticResource MutedBrush}" />
+            <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" />
+            <ComboBox DockPanel.Dock="Left" ItemsSource="{Binding ModeOptions}" SelectedItem="{Binding Mode}" Width="190" Margin="0,0,8,0" />
+            <ComboBox DockPanel.Dock="Left" ItemsSource="{Binding SimilarityOptions}" SelectedItem="{Binding Similarity}" Width="210" Margin="0,0,8,0"
+                      Visibility="{Binding IsSimilarMode, Converter={StaticResource BoolToVis}}"
+                      ToolTip="How different two photos may be to still count as the same picture" />
+            <TextBox Text="{Binding RootPath, UpdateSourceTrigger=PropertyChanged}" />
+        </DockPanel>
+
+        <DataGrid Grid.Row="2" ItemsSource="{Binding View}" RowHeight="40" local:Behaviors.DoubleClickCommand="{Binding ShowInExplorerCommand}"
+                  local:Behaviors.SpaceTogglesCheck="True" CanUserSortColumns="False">
+            <DataGrid.GroupStyle>
+                <GroupStyle>
+                    <GroupStyle.HeaderTemplate>
+                        <DataTemplate>
+                            <Border Background="#F1F5F9" Padding="10,6" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
+                                <TextBlock Text="{Binding Name.Header}" FontWeight="SemiBold" />
+                            </Border>
+                        </DataTemplate>
+                    </GroupStyle.HeaderTemplate>
+                </GroupStyle>
+            </DataGrid.GroupStyle>
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Width="36">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTemplateColumn Header="" Width="56" CanUserSort="False">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <Image Source="{Binding Path, Converter={StaticResource Thumbnail}, IsAsync=True}" Height="36" Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality" Margin="2" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Size" Binding="{Binding Size, Converter={StaticResource Bytes}}" Width="85" IsReadOnly="True"
+                                    ElementStyle="{StaticResource RightCell}" />
+                <DataGridTextColumn Header="Modified" Binding="{Binding LastWriteUtc, Converter={StaticResource Date}}" Width="125" IsReadOnly="True" />
+                <DataGridTextColumn Header="Folder" Binding="{Binding Folder}" Width="3*" IsReadOnly="True">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Setter Property="ToolTip" Value="{Binding Path}" />
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <DockPanel Grid.Row="3" Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" Style="{StaticResource DangerButton}" Command="{Binding DeleteCheckedCommand}" Content="{Binding DeleteButtonText}" />
+            <Button DockPanel.Dock="Right" Content="Export CSV" Command="{Binding ExportCsvCommand}" Margin="0,0,8,0" ToolTip="Save the list to a CSV file (Excel)" />
+            <Button DockPanel.Dock="Right" Content="Uncheck" Command="{Binding CheckNoneCommand}" Margin="0,0,8,0" />
+            <Button DockPanel.Dock="Right" Content="Keep largest" Command="{Binding KeepLargestCommand}" Margin="0,0,8,0"
+                    ToolTip="In each group checks everything except the largest file – usually the best quality / highest resolution." />
+            <Button DockPanel.Dock="Right" Content="Keep newest" Command="{Binding KeepNewestCommand}" Margin="0,0,8,0"
+                    ToolTip="In each group checks all copies except the newest." />
+            <Button DockPanel.Dock="Right" Content="Keep oldest" Command="{Binding KeepOldestCommand}" Margin="0,0,8,0"
+                    ToolTip="In each group checks all copies except the oldest (the original)." />
+            <TextBlock Text="{Binding SelectionText}" VerticalAlignment="Center" FontWeight="SemiBold" />
+        </DockPanel>
+    </Grid>
+</UserControl>

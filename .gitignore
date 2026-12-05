@@ -1,0 +1,57 @@
+# ---------------------------------------------------------------
+# Purgia
+# ---------------------------------------------------------------
+
+## Build output
+[Bb]in/
+[Oo]bj/
+[Pp]ublish/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Aa][Rr][Mm]64/
+*.binlog
+[Aa]rtifacts/
+## Velopack release packages (tools/release.ps1) - uploaded to GitHub Releases
+[Rr]eleases/
+Releases-old-*/
+
+## Visual Studio / Rider / VS Code (per-user state)
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.rsuser
+*.DotSettings.user
+*.cache
+*.VC.db
+*.opendb
+*.ncrunch*
+_ReSharper*/
+*.sln.iml
+
+## Publish profiles: keep the shared *.pubxml, ignore per-user files
+*.pubxml.user
+
+## NuGet
+*.nupkg
+*.snupkg
+packages/
+!**/packages/build/
+project.lock.json
+project.fragment.lock.json
+
+## Test results and disk images from the recovery integration test
+TestResults/
+*.trx
+*.img
+
+## OS
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store

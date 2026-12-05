@@ -1,0 +1,287 @@
+using System.Runtime.InteropServices;
+using Purgia.Core.Util;
+
+namespace Purgia.Core.IO;
+
+/// <summary>Result of a deletion</summary>
+public sealed class DeleteResult
+{
+    private const int MaxErrors = 300;
+
+    public long FilesDeleted;
+    public long FilesFailed;
+    public long DirsDeleted;
+    public long BytesFreed;
+    public List<string> Errors { get; } = new();
+
+    public void AddError(string message)
+    {
+        lock (Errors)
+        {
+            if (Errors.Count < MaxErrors) Errors.Add(message);
+        }
+    }
+
+    public void Merge(DeleteResult other)
+    {
+        FilesDeleted += other.FilesDeleted;
+        FilesFailed += other.FilesFailed;
+        DirsDeleted += other.DirsDeleted;
+        BytesFreed += other.BytesFreed;
+        foreach (var e in other.Errors) AddError(e);
+    }
+}
+
+public static class Deleter
+{
+    /// <summary>Deletes a file permanently; locked files are skipped</summary>
+    public static bool TryDeleteFile(string path, long size, DeleteResult result)
+    {
+        try
+        {
+            File.Delete(path);
+            result.FilesDeleted++;
+            result.BytesFreed += size;
+            Log.Write($"DEL  {path}");
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // it may be a read-only file
+            try
+            {
+                var attr = File.GetAttributes(path);
+                if ((attr & FileAttributes.ReadOnly) != 0)
+                {
+                    File.SetAttributes(path, attr & ~FileAttributes.ReadOnly);
+                    File.Delete(path);
+                    result.FilesDeleted++;
+                    result.BytesFreed += size;
+                    Log.Write($"DEL  {path} (read-only)");
+                    return true;
+                }
+            }
+            catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { }
+
+            result.FilesFailed++;
+            result.AddError($"Access denied: {path}");
+            LiveLog.Warn($"Access denied  {path}");
+            return false;
+        }
+        catch (Exception ex) when (SafeWalker.IsIoNoise(ex))
+        {
+            if (!File.Exists(path)) return false; // already deleted by someone else
+            result.FilesFailed++;
+            result.AddError($"In use: {path}");
+            LiveLog.Warn($"In use, skipped  {path}");
+            return false;
+        }
+    }
+
+    /// <summary>Removes empty subfolders bottom-up (root only if <paramref name="includeRoot"/>, optional age limit)</summary>
+    public static void RemoveEmptyDirectories(string root, bool includeRoot, DeleteResult result,
+        DateTime? olderThanUtc = null, CancellationToken ct = default)
+    {
+        if (!Directory.Exists(root) || SafeWalker.IsReparseDirectory(root)) return;
+
+        // order: deepest first
+        var dirs = SafeWalker.EnumerateDirectories(root, ct)
+            .Select(d => d)
+            .OrderByDescending(d => d.Path.Length)
+            .ToList();
+
+        foreach (var d in dirs)
+        {
+            ct.ThrowIfCancellationRequested();
+            TryRemoveEmptyDir(d.Path, d.LastWriteUtc, olderThanUtc, result);
+        }
+
+        if (includeRoot)
+        {
+            DateTime lw;
+            try { lw = Directory.GetLastWriteTimeUtc(root); } catch { return; }
+            TryRemoveEmptyDir(root, lw, olderThanUtc, result);
+        }
+    }
+
+    private static void TryRemoveEmptyDir(string dir, DateTime lastWriteUtc, DateTime? olderThanUtc, DeleteResult result)
+    {
+        if (PathSafety.IsProtectedDirectory(dir)) return;
+        if (olderThanUtc is { } limit && lastWriteUtc > limit) return;
+        try
+        {
+            if (Directory.EnumerateFileSystemEntries(dir).Any()) return;
+            Directory.Delete(dir, recursive: false);
+            result.DirsDeleted++;
+            Log.Write($"RMD  {dir}");
+        }
+        catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { }
+    }
+
+    /// <summary>Deletes a folder tree; reparse points are unlinked, never followed</summary>
+    public static void DeleteDirectoryTree(string dir, DeleteResult result, CancellationToken ct = default)
+    {
+        if (PathSafety.IsProtectedDirectory(dir))
+        {
+            result.AddError($"Protected folder is not deleted: {dir}");
+            return;
+        }
+        if (!Directory.Exists(dir)) return;
+        if (SafeWalker.IsReparseDirectory(dir))
+        {
+            // deletes only the link itself, not the target
+            try { Directory.Delete(dir, false); result.DirsDeleted++; } catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { result.AddError($"{dir}: {ex.Message}"); }
+            return;
+        }
+
+        foreach (var f in SafeWalker.EnumerateFiles(dir, "*", true, ct))
+            TryDeleteFile(f.Path, f.Length, result);
+
+        // unlink reparse points inside (without deleting the target)
+        foreach (var link in FindReparseChildren(dir, ct))
+        {
+            try { if (Directory.Exists(link)) Directory.Delete(link, false); else File.Delete(link); }
+            catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { }
+        }
+
+        RemoveEmptyDirectories(dir, includeRoot: true, result, null, ct);
+    }
+
+    private static IEnumerable<string> FindReparseChildren(string root, CancellationToken ct)
+    {
+        var stack = new Stack<string>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            var d = stack.Pop();
+            foreach (var e in SafeWalker.ReadDirectory(d))
+            {
+                if (SafeWalker.IsReparsePoint(e.Attributes)) { yield return e.Path; continue; }
+                if (e.IsDirectory) stack.Push(e.Path);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Recycle Bin
+
+    /// <summary>Moves files/folders to the Recycle Bin (Windows)</summary>
+    public static bool SendToRecycleBin(IReadOnlyList<string> paths, out string? error)
+    {
+        error = null;
+        if (paths.Count == 0) return true;
+        if (!OperatingSystem.IsWindows())
+        {
+            error = "The Recycle Bin is only available on Windows.";
+            return false;
+        }
+
+        // Shell API needs an STA thread
+        if (Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
+        {
+            bool ok = false;
+            string? err = null;
+            var t = new Thread(() => ok = SendToRecycleBinCore(paths, out err)) { IsBackground = true };
+            t.SetApartmentState(ApartmentState.STA);
+            t.Start();
+            t.Join();
+            error = err;
+            return ok;
+        }
+        return SendToRecycleBinCore(paths, out error);
+    }
+
+    private static bool SendToRecycleBinCore(IReadOnlyList<string> paths, out string? error)
+    {
+        error = null;
+
+        const int batch = 200;
+        for (int i = 0; i < paths.Count; i += batch)
+        {
+            var chunk = paths.Skip(i).Take(batch).ToList();
+            var from = string.Join('\0', chunk) + "\0\0";
+            var op = new NativeMethods.SHFILEOPSTRUCT
+            {
+                hwnd = IntPtr.Zero,
+                wFunc = NativeMethods.FO_DELETE,
+                pFrom = from,
+                pTo = null,
+                fFlags = NativeMethods.FOF_ALLOWUNDO | NativeMethods.FOF_NOCONFIRMATION |
+                         NativeMethods.FOF_SILENT | NativeMethods.FOF_NOERRORUI |
+                         NativeMethods.FOF_WANTNUKEWARNING,
+            };
+            int rc = NativeMethods.SHFileOperation(ref op);
+            if (rc != 0 || op.fAnyOperationsAborted)
+            {
+                error = op.fAnyOperationsAborted ? "The operation was cancelled." : $"SHFileOperation error 0x{rc:X}";
+                return false;
+            }
+            foreach (var p in chunk) Log.Write($"BIN  {p}");
+        }
+        return true;
+    }
+
+    public static (long Bytes, long Items) QueryRecycleBin()
+    {
+        if (!OperatingSystem.IsWindows()) return (0, 0);
+        var info = new NativeMethods.SHQUERYRBINFO { cbSize = (uint)Marshal.SizeOf<NativeMethods.SHQUERYRBINFO>() };
+        int hr = NativeMethods.SHQueryRecycleBin(null, ref info);
+        return hr == 0 ? (info.i64Size, info.i64NumItems) : (0, 0);
+    }
+
+    public static bool EmptyRecycleBin(out string? error)
+    {
+        error = null;
+        if (!OperatingSystem.IsWindows()) { error = "Windows only."; return false; }
+        int hr = NativeMethods.SHEmptyRecycleBin(IntPtr.Zero, null,
+            NativeMethods.SHERB_NOCONFIRMATION | NativeMethods.SHERB_NOPROGRESSUI | NativeMethods.SHERB_NOSOUND);
+        // E_UNEXPECTED = Recycle Bin already empty
+        if (hr == 0 || unchecked((uint)hr) == 0x8000FFFF) { Log.Write("BIN  Recycle Bin emptied"); return true; }
+        error = $"Error 0x{hr:X8}";
+        return false;
+    }
+
+    private static class NativeMethods
+    {
+        public const uint FO_DELETE = 0x0003;
+        public const ushort FOF_SILENT = 0x0004;
+        public const ushort FOF_NOCONFIRMATION = 0x0010;
+        public const ushort FOF_ALLOWUNDO = 0x0040;
+        public const ushort FOF_NOERRORUI = 0x0400;
+        public const ushort FOF_WANTNUKEWARNING = 0x4000;
+
+        public const uint SHERB_NOCONFIRMATION = 0x00000001;
+        public const uint SHERB_NOPROGRESSUI = 0x00000002;
+        public const uint SHERB_NOSOUND = 0x00000004;
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        public struct SHFILEOPSTRUCT
+        {
+            public IntPtr hwnd;
+            public uint wFunc;
+            [MarshalAs(UnmanagedType.LPWStr)] public string pFrom;
+            [MarshalAs(UnmanagedType.LPWStr)] public string? pTo;
+            public ushort fFlags;
+            [MarshalAs(UnmanagedType.Bool)] public bool fAnyOperationsAborted;
+            public IntPtr hNameMappings;
+            [MarshalAs(UnmanagedType.LPWStr)] public string? lpszProgressTitle;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct SHQUERYRBINFO
+        {
+            public uint cbSize;
+            public long i64Size;
+            public long i64NumItems;
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        public static extern int SHFileOperation(ref SHFILEOPSTRUCT lpFileOp);
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        public static extern int SHQueryRecycleBin(string? pszRootPath, ref SHQUERYRBINFO pSHQueryRBInfo);
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        public static extern int SHEmptyRecycleBin(IntPtr hwnd, string? pszRootPath, uint dwFlags);
+    }
+}

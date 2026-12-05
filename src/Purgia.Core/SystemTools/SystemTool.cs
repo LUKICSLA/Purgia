@@ -1,0 +1,249 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Security.Principal;
+using System.Text;
+using Purgia.Core.Util;
+
+namespace Purgia.Core.SystemTools;
+
+public static class Admin
+{
+    public static bool IsElevated
+    {
+        get
+        {
+            if (!OperatingSystem.IsWindows()) return false;
+            try
+            {
+                using var id = WindowsIdentity.GetCurrent();
+                return new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);
+            }
+            catch { return false; }
+        }
+    }
+
+    /// <summary>Restarts elevated; false if UAC declined</summary>
+    public static bool RestartElevated()
+    {
+        var exe = Environment.ProcessPath;
+        if (exe is null) return false;
+        try
+        {
+            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, Verb = "runas" });
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false; // cancelled in UAC
+        }
+    }
+}
+
+public enum ToolAction
+{
+    /// <summary>Runs a command and shows its output</summary>
+    RunCommand,
+    /// <summary>Opens a program/link (GUI) and does not wait</summary>
+    Launch,
+}
+
+public sealed class SystemTool
+{
+    public required string Id { get; init; }
+    public required string Name { get; init; }
+    public required string Description { get; init; }
+    public required ToolAction Action { get; init; }
+    public bool RequiresAdmin { get; init; }
+    public string? Warning { get; init; }
+
+    /// <summary>Commands (exe, arguments) executed in order</summary>
+    public List<(string File, string Args)> Commands { get; init; } = new();
+}
+
+public static class SystemToolCatalog
+{
+    public static List<SystemTool> Build()
+    {
+        var sysDrive = (Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows)) ?? "C:\\").TrimEnd('\\');
+        return new List<SystemTool>
+        {
+            new()
+            {
+                Id = "dism.analyze", Name = "Analyze component store (WinSxS)",
+                Description = "Finds out how much space WinSxS takes and whether a cleanup is worth it.",
+                Action = ToolAction.RunCommand, RequiresAdmin = true,
+                Commands = { ("dism.exe", "/Online /Cleanup-Image /AnalyzeComponentStore") },
+            },
+            new()
+            {
+                Id = "dism.cleanup", Name = "Clean up component store",
+                Description = "Removes superseded versions of system components (safe, may take several minutes).",
+                Action = ToolAction.RunCommand, RequiresAdmin = true,
+                Commands = { ("dism.exe", "/Online /Cleanup-Image /StartComponentCleanup") },
+            },
+            new()
+            {
+                Id = "dism.resetbase", Name = "Clean up components permanently (ResetBase)",
+                Description = "Frees the most space, but installed updates can no longer be uninstalled.",
+                Warning = "Irreversible: after this operation existing updates can no longer be uninstalled.",
+                Action = ToolAction.RunCommand, RequiresAdmin = true,
+                Commands = { ("dism.exe", "/Online /Cleanup-Image /StartComponentCleanup /ResetBase") },
+            },
+            new()
+            {
+                Id = "wu.deep", Name = "Deep Windows Update cleanup",
+                Description = @"Stops the Windows Update and BITS services, empties SoftwareDistribution\Download and starts the services again.",
+                Action = ToolAction.RunCommand, RequiresAdmin = true,
+                Commands =
+                {
+                    ("net.exe", "stop wuauserv /y"),
+                    ("net.exe", "stop bits /y"),
+                    ("cmd.exe", $"/c rd /s /q \"{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "SoftwareDistribution", "Download")}\" & md \"{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "SoftwareDistribution", "Download")}\""),
+                    ("net.exe", "start bits"),
+                    ("net.exe", "start wuauserv"),
+                },
+            },
+            new()
+            {
+                Id = "hiber.off", Name = "Turn off hibernation (deletes hiberfil.sys)",
+                Description = "Frees several GB (size ~ 40 % of RAM). Also turns off Fast Startup.",
+                Warning = "Hibernation and Fast Startup will stop working.",
+                Action = ToolAction.RunCommand, RequiresAdmin = true,
+                Commands = { ("powercfg.exe", "/hibernate off") },
+            },
+            new()
+            {
+                Id = "hiber.on", Name = "Turn on hibernation",
+                Description = "Restores hiberfil.sys and Fast Startup.",
+                Action = ToolAction.RunCommand, RequiresAdmin = true,
+                Commands = { ("powercfg.exe", "/hibernate on") },
+            },
+            new()
+            {
+                Id = "vss.list", Name = "Space used by restore points",
+                Description = "Shows how much space System Protection (shadow copies) uses.",
+                Action = ToolAction.RunCommand, RequiresAdmin = true,
+                Commands = { ("vssadmin.exe", "list shadowstorage") },
+            },
+            new()
+            {
+                Id = "vss.gui", Name = "Manage restore points",
+                Description = "Opens System Protection, where you can limit or delete restore points.",
+                Action = ToolAction.Launch,
+                Commands = { ("SystemPropertiesProtection.exe", "") },
+            },
+            new()
+            {
+                Id = "defrag", Name = $"Optimize drive {sysDrive} (TRIM / defrag)",
+                Description = "Sends TRIM on SSDs, defragments HDDs.",
+                Action = ToolAction.RunCommand, RequiresAdmin = true,
+                Commands = { ("defrag.exe", $"{sysDrive} /O /U /V") },
+            },
+            new()
+            {
+                Id = "cipher", Name = $"Wipe free space on drive {sysDrive}",
+                Description = "Overwrites unused space three times (cipher /w) so that deleted files cannot be recovered. Existing files stay untouched.",
+                Warning = "Takes a long time (tens of minutes to hours) and temporarily fills the disk. Pointless on SSDs – TRIM removes deleted data automatically.",
+                Action = ToolAction.RunCommand,
+                Commands = { ("cipher.exe", $"/w:{sysDrive}\\") },
+            },
+            new()
+            {
+                Id = "dns.flush", Name = "Flush DNS cache",
+                Description = "Fixes pages not loading after a DNS change.",
+                Action = ToolAction.RunCommand,
+                Commands = { ("ipconfig.exe", "/flushdns") },
+            },
+            new()
+            {
+                Id = "cleanmgr", Name = "Windows Disk Cleanup (including Windows.old)",
+                Description = "The classic Windows tool – can also remove the previous Windows installation.",
+                Action = ToolAction.Launch,
+                Commands = { ("cleanmgr.exe", $"/d {sysDrive.TrimEnd(':')}") },
+            },
+            new()
+            {
+                Id = "storagesense", Name = "Storage Sense settings",
+                Description = "Automatic Windows cleanup (Storage Sense).",
+                Action = ToolAction.Launch,
+                Commands = { ("ms-settings:storagesense", "") },
+            },
+            new()
+            {
+                Id = "apps", Name = "Installed apps",
+                Description = "Uninstall programs you do not use – that often frees the most space.",
+                Action = ToolAction.Launch,
+                Commands = { ("ms-settings:appsfeatures", "") },
+            },
+        };
+    }
+
+    /// <summary>Runs the tool and streams the output lines</summary>
+    public static async Task<int> RunAsync(SystemTool tool, Action<string> output, CancellationToken ct)
+    {
+        if (tool.Action == ToolAction.Launch)
+        {
+            foreach (var (file, args) in tool.Commands)
+            {
+                Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true })?.Dispose();
+                output($"Started: {file} {args}".TrimEnd());
+            }
+            return 0;
+        }
+
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        Encoding enc;
+        try { enc = Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage); }
+        catch { enc = Encoding.UTF8; }
+
+        int last = 0;
+        foreach (var (file, args) in tool.Commands)
+        {
+            ct.ThrowIfCancellationRequested();
+            output($"> {file} {args}");
+            Log.Write($"TOOL {file} {args}");
+
+            var psi = new ProcessStartInfo(file, args)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = enc,
+                StandardErrorEncoding = enc,
+            };
+            using var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
+            p.OutputDataReceived += (_, e) =>
+            {
+                if (string.IsNullOrWhiteSpace(e.Data)) return;
+                output(e.Data.TrimEnd());
+                LiveLog.Info(e.Data.Trim());
+            };
+            p.ErrorDataReceived += (_, e) =>
+            {
+                if (string.IsNullOrWhiteSpace(e.Data)) return;
+                output("! " + e.Data.TrimEnd());
+                LiveLog.Warn(e.Data.Trim());
+            };
+            p.Start();
+            p.BeginOutputReadLine();
+            p.BeginErrorReadLine();
+            try
+            {
+                await p.WaitForExitAsync(ct);
+            }
+            catch (OperationCanceledException)
+            {
+                try { p.Kill(entireProcessTree: true); } catch { }
+                throw;
+            }
+            last = p.ExitCode;
+            output($"(exit code {last})");
+            if (last == 0) LiveLog.Done($"{Path.GetFileName(file)} – done");
+            else LiveLog.Warn($"{Path.GetFileName(file)} – exit code {last}");
+            output("");
+        }
+        Log.Flush();
+        return last;
+    }
+}

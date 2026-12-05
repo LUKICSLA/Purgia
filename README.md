@@ -1,0 +1,148 @@
+<p align="center"><img src="src/Purgia.Wpf/Assets/purgia.png" width="96" alt="Purgia"></p>
+
+# Purgia
+
+[![Build & test](https://github.com/LUKICSLA/Purgia/actions/workflows/ci.yml/badge.svg)](https://github.com/LUKICSLA/Purgia/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/LUKICSLA/Purgia)](https://github.com/LUKICSLA/Purgia/releases/latest)
+[![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+
+Disk cleanup, analysis, file recovery and defragmentation for Windows 10/11 in one free tool.
+C# / WPF / .NET 10, no NuGet packages except Velopack.
+
+Purgia does not send any data anywhere. The only network request is an optional check for new versions on GitHub,
+which you can turn off in Settings.
+
+## Features
+
+| Page | Description |
+|---|---|
+| **Overview** | Drives with usage, **PC health check** (score 0-100 from free space, junk files, startup programs, disk SMART state, outdated programs and maintenance - each finding with a one-click fix), **Quick check** (in a few seconds: cache, Recycle Bin, hiberfil.sys, Windows.old, Downloads, nearly full drives) and one-click cleanup. |
+| **Live log** | In the bottom panel (3 - 15 lines, shown only during and after an operation): scanned folders, found and deleted files, skipped (in-use) files, tool steps and results. |
+| **Cleanup** | 58 categories in 6 groups: Windows (Temp, Windows Update, Delivery Optimization, WER, memory dumps, logs, DirectX cache, Recycle Bin…), browsers (Chrome, Edge, Brave, Vivaldi, Opera/GX, Firefox - all profiles), apps (new and classic Teams, Discord, Slack, VS Code, Cursor, Spotify, Steam, OneDrive), graphics (NVIDIA/AMD/Intel shader caches, extracted driver installers), **development** (NuGet, VS ComponentModelCache, npm/Yarn/pnpm, pip, Go, Gradle, Maven, Cargo, JetBrains, Playwright, Electron) and **privacy** (history, sessions and cookies - off by default). **Custom cleanup rules**: your own folders with file masks, subfolders and minimum age, each shown as a category. Only categories that exist on the PC are shown; before cleaning you see the size, file count and largest files. |
+| **Registry** | 9 checks: orphaned uninstall entries, Run/RunOnce pointing to missing programs, App Paths, MUICache, compatibility entries, SharedDLLs, help files, Windows Installer folders and privacy (Win+R, address bar, recent documents and dialogs). An entry is reported only if it can be **proven** that the target does not exist on a connected local drive. Automatic **.reg backup** before every fix, one-click restore. |
+| **Startup** | Programs started after sign-in with publisher; enable/disable like Task Manager (StartupApproved) - nothing is deleted. **Scheduled tasks** tab for sign-in/boot tasks. **Boot time** tab: duration of recent boots and the programs, drivers and services that Windows itself measured as slowing the boot down (Diagnostics-Performance log). |
+| **Updates** | Outdated programs via winget (PowerShell module Microsoft.WinGet.Client or winget text output) and silent bulk updates. |
+| **Applications** | Installed programs with size, date and publisher, search, uninstall. |
+| **File recovery** | **NTFS, FAT12/16/32 and exFAT** (disks, USB sticks, SD cards) and **RAW** drives with a damaged file system. NTFS: reads the MFT directly, rebuilds paths, reassembles large fragmented files whose runs continue in extension records (**$ATTRIBUTE_LIST**). FAT/exFAT: deleted entries with long names, also inside **deleted folders**; Windows clears the high word of the first cluster on FAT32 - every candidate is tried and the one whose content matches the file type wins. **Smart layout reconstruction**: when the cluster chain is gone, candidate layouts (intact exFAT chain, contiguous, the next free clusters around existing files) are verified by the file's internal structure and the valid one is used. **Deep scan** (file carving) of free space - reads a candidate as a stream of free clusters, so **fragmented files are reassembled**; formats are parsed for their exact length (PNG chunk CRCs, JPEG markers, ZIP central directory, OLE FAT, MP4 boxes, Matroska, RIFF, 7z…). **Integrity check** shows which files will open correctly before recovering. **Preview** (image / text / hex), **secure overwrite** of deleted files on NTFS, FAT32 and exFAT so nobody can recover them (FSCTL_MOVE_FILE onto the free clusters), **drive image** and recovery from images, date and type filters, CSV export. Recovery keeps folders and modification times; recovering to the same drive is possible after a warning (the selection is buffered in memory first). Verified by integration tests on real NTFS, FAT32 and exFAT images (byte-for-byte SHA-256 match). |
+| **Defragmentation** | Disk map (usage + fragmented files in red), most fragmented files, **folder defragmentation**, defragmentation of selected files via FSCTL_MOVE_FILE (the same API as the built-in defrag), SSD detection, whole-drive optimization. |
+| **Disk health** | SSD/HDD state according to Windows (Get-PhysicalDisk): health, temperature, wear, power-on hours, errors. **Speed test**: uncached sequential read/write and random 4 KB reads with a verdict (HDD / SATA SSD / NVMe / slow USB). |
+| **Disk analyzer** | Folder tree sorted by size, **squarified treemap**, **changes since the last analysis**, statistics by extension, deleting directly from the tree. |
+| **Large files** | Top N largest files above a limit. |
+| **Duplicates** | Size → fingerprint of start and end → SHA-256 of the whole content. **Similar photos** mode: perceptual fingerprint (dHash) finds resized, re-saved or edited copies and burst shots, with thumbnails. Automatic “keep oldest/newest/largest” selection, protection against deleting all copies. |
+| **Empty folders** | Recursive (including nested empty trees), optionally ignores desktop.ini/Thumbs.db, every folder is verified again before deletion. |
+| **Projects** | bin/obj, .vs, node_modules, target, Gradle build, Python cache, **Unity Library/Temp/obj/Logs, Godot .godot, Unreal Intermediate/DDC** - only when a project file sits next to it. “Unchanged ≥ N days” filter. |
+| **System tools** | DISM WinSxS analysis/cleanup (incl. ResetBase), deep Windows Update cleanup, hibernation on/off, restore points, TRIM/defrag, flush DNS, wipe free space (cipher /w), Windows Disk Cleanup (Windows.old), Storage Sense. |
+
+**Also:** smart background monitoring (tray icon, low-space and junk notifications, browser cache cleanup after the browser closes), secure delete (content overwrite), automatic cleanup via Task Scheduler (daily/weekly, no window, safe categories only), “Analyze with Purgia” in the folder context menu, freed-space statistics and CSV export.
+
+Command line: `Purgia.exe --analyze "C:\path"` · `Purgia.exe --auto-clean` · `Purgia.exe --tray`
+
+## Safety
+
+- Never enters **junction/symlink** folders - deletion cannot “escape” its target (tested).
+- Skips OneDrive cloud placeholders (“online only”).
+- Protected folders (drive root, Windows, Program Files, profile, Documents, Desktop, AppData…) are never deleted as a whole; tools do not delete in system areas or `pagefile.sys`/`hiberfil.sys`. Custom rules cannot point to protected or system folders.
+- Temporary files are deleted only after a set age (24 h by default).
+- Before deleting, Purgia verifies that a file still lies inside the category target.
+- Tools (large files, duplicates, …) move files to the **Recycle Bin** by default.
+- Exclusions - folders that are never deleted.
+- Log of all deleted files in `%LocalAppData%\Purgia\logs`.
+- Registry: changes only for keys that were backed up, and only under the allowed roots of the category. Backups in `%LocalAppData%\Purgia\registry-backups`.
+- File recovery only reads the source drive; a drive image can only be saved to another drive. Secure overwrite touches only clusters that are still free (verified against the live allocation bitmap) and asks for confirmation.
+- The app starts without UAC; administrator rights can be requested with a button.
+
+## Download
+
+Get the latest release from [Releases](../../releases) - no .NET runtime needed either way:
+
+- `Purgia-win-Setup.exe` - installs per user (no administrator rights) into `%LocalAppData%\Purgia`
+  and updates itself in place.
+- `Purgia-win-Portable.zip` - no installation: extract it anywhere and run `Purgia.exe`. It updates itself as well.
+
+Some tools (Windows cleanup categories, file recovery, defragmentation, secure overwrite) need administrator rights -
+use **Run as administrator** at the bottom left of the window.
+
+> [!NOTE]
+>
+> The executable is not code-signed, so Windows SmartScreen may warn about it (**More info → Run anyway**).
+
+> [!TIP]
+>
+> Verify the download by comparing its SHA-256 checksum with the one published in the release:
+> `Get-FileHash .\Purgia-win-Setup.exe -Algorithm SHA256`
+
+## Requirements
+
+- Windows 10 (1607+) or Windows 11, x64
+- To build from source: [.NET SDK](https://dotnet.microsoft.com/download) 10.0
+
+## Building
+
+```powershell
+dotnet build Purgia.sln -c Release                        # whole solution
+dotnet run --project src\Purgia.Wpf                       # run the app
+dotnet run --project tests\Purgia.Core.SmokeTests         # core tests (also run outside Windows)
+```
+
+File recovery integration test on real NTFS, FAT32 and exFAT images (Linux, root, ntfs-3g, mtools, dosfstools,
+exfatprogs, exfat-fuse, Pillow, ffmpeg): `sudo tests/Purgia.Recovery.NtfsTest/run-ntfs-test.sh`. Both run
+automatically on every push ([Build & test](.github/workflows/ci.yml)).
+
+### Releases (Velopack)
+
+Release packages - installer, portable zip and update packages - are built with [Velopack](https://velopack.io):
+
+```powershell
+./tools/release.ps1            # output in Releases\ (or double-click Create-Installer.cmd)
+./tools/release.ps1 -Upload    # also creates a draft GitHub release (needs $env:GITHUB_TOKEN)
+```
+
+The usual way is GitHub Actions: increase `<Version>` in `src\Purgia.Wpf\Purgia.Wpf.csproj`, commit, then push a
+matching tag - the [Release workflow](.github/workflows/release.yml) builds everything and creates a **draft**
+release. Add notes and publish it; installed copies only see published releases and offer the update in a banner
+(only a small delta package is downloaded).
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+The update source is set in `UpdateService.RepoUrl` (`https://github.com/LUKICSLA/Purgia`, must be public).
+Uninstalling removes the context menu, the scheduled task and the monitor autostart; Velopack also deletes
+`%LocalAppData%\Purgia` (logs, registry backups, analyzer snapshots). Settings in `%AppData%\Purgia` stay.
+
+## Structure
+
+```
+src/Purgia.Core          - logic (no UI): cleanup rules, safe walking, deletion, analyzer, finders, recovery, carving, defrag, system tools
+src/Purgia.Wpf           - WPF interface (MVVM without libraries)
+tests/…SmokeTests        - core smoke tests
+tests/…Recovery.NtfsTest - recovery integration test on real NTFS, FAT32 and exFAT images
+tools/release.ps1        - Velopack packaging and upload
+.github/workflows        - CI (build + tests) and the release workflow
+```
+
+Add a new cleanup category in `src/Purgia.Core/Cleaning/CategoryCatalog.cs` (Id, group, name and target folders are enough).
+Add a new carving format in `src/Purgia.Core/Recovery/FileCarver.cs` (header test + length from the file structure).
+
+## Notes
+
+- **Blue screen in bindflt.sys (0x50):** on some Windows 11 24H2+ PCs a bug in the Bind Filter driver can crash the system during intensive parallel directory walking. Purgia therefore scans with one thread by default and does not enter virtualized folders (WindowsApps, Windows Sandbox, containers). Both can be changed in Settings.
+- Analyzer sizes are logical file sizes; WinSxS contains hard links, so the Windows folder may appear larger than it really is.
+- Deep scan reassembles fragments that follow each other in free space; fragments stored in reverse order cannot be joined without file-system metadata (the integrity check then marks the file as damaged).
+- Settings: `%AppData%\Purgia\settings.json`.
+
+---
+
+## License
+
+Copyright (C) 2026 Lukáš "LUKI" Maár
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+**GNU General Public License v3.0** as published by the Free Software Foundation.
+It is distributed in the hope that it will be useful, but **WITHOUT ANY WARRANTY**; without even the
+implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE).
+
+## Support
+
+If Purgia is useful to you, you can support its development on [Ko-fi](https://ko-fi.com/lukicsla). ☕

@@ -1,0 +1,49 @@
+<UserControl x:Class="Purgia.Wpf.Views.EmptyFoldersView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Purgia.Wpf">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="Empty folders" Style="{StaticResource PageTitle}" />
+            <TextBlock Text="Folders without files (including nested ones). Each one is verified again before deletion. System areas are skipped."
+                       Style="{StaticResource PageSubtitle}" />
+        </StackPanel>
+
+        <DockPanel Grid.Row="1" Margin="0,16,0,12" IsEnabled="{Binding IsIdle}">
+            <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding FindCommand}" Content="Search" Margin="8,0,0,0" />
+            <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" />
+            <TextBox Text="{Binding RootPath, UpdateSourceTrigger=PropertyChanged}" />
+        </DockPanel>
+
+        <DataGrid Grid.Row="2" ItemsSource="{Binding Rows}" local:Behaviors.DoubleClickCommand="{Binding ShowInExplorerCommand}"
+                  local:Behaviors.SpaceTogglesCheck="True">
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Width="36" CanUserSort="False">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Folder" Binding="{Binding Path}" Width="*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Modified" Binding="{Binding LastWriteUtc, Converter={StaticResource Date}}" SortMemberPath="LastWriteUtc"
+                                    Width="125" IsReadOnly="True" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <DockPanel Grid.Row="3" Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" Style="{StaticResource DangerButton}" Command="{Binding DeleteCheckedCommand}" Content="{Binding DeleteButtonText}" />
+            <Button DockPanel.Dock="Right" Content="Export CSV" Command="{Binding ExportCsvCommand}" Margin="0,0,8,0" ToolTip="Save the list to a CSV file (Excel)" />
+            <Button DockPanel.Dock="Right" Content="Uncheck" Command="{Binding CheckNoneCommand}" Margin="0,0,8,0" />
+            <Button DockPanel.Dock="Right" Content="Check all" Command="{Binding CheckAllCommand}" Margin="0,0,8,0" />
+            <TextBlock Text="{Binding SelectionText}" VerticalAlignment="Center" FontWeight="SemiBold" />
+        </DockPanel>
+    </Grid>
+</UserControl>

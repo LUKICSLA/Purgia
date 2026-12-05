@@ -1,0 +1,158 @@
+<UserControl x:Class="Purgia.Wpf.Views.StartupView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Purgia.Wpf">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <DockPanel Margin="0,0,0,16">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="Startup folder" Command="{Binding OpenStartupFolderCommand}" Margin="0,0,8,0" />
+                <Button Content="Task Manager" Command="{Binding OpenTaskManagerCommand}" Margin="0,0,8,0" />
+                <Button Command="{Binding RefreshCommand}" ToolTip="Refresh" Padding="10,7">
+                    <TextBlock Style="{StaticResource Icon}" Text="&#xE72C;" FontSize="13" />
+                </Button>
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Text="Startup programs" Style="{StaticResource PageTitle}" />
+                <TextBlock Style="{StaticResource PageSubtitle}"
+                           Text="Programs that start after you sign in. Disabling works the same way as in Task Manager – the entry is not deleted and can be enabled again at any time." />
+            </StackPanel>
+        </DockPanel>
+
+        <TabControl Grid.Row="1" SelectionChanged="OnTabChanged">
+            <TabItem Header="Programs">
+                <DataGrid ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" SelectionMode="Single"
+                          local:Behaviors.DoubleClickCommand="{Binding ShowInExplorerCommand}">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="Enabled" Width="78" SortMemberPath="IsEnabled">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding IsEnabled, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center"
+                                              IsEnabled="{Binding CanChange}" ToolTip="{Binding StatusText}" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="Name" Width="2*" SortMemberPath="Name">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <Border Background="{StaticResource WarningSoftBrush}" CornerRadius="4" Padding="5,0" Margin="8,0,0,0"
+                                                Visibility="{Binding FileMissing, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="file missing" FontSize="11" Foreground="{StaticResource WarningBrush}" />
+                                        </Border>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Publisher" Binding="{Binding Publisher}" Width="1.5*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                        <DataGridTextColumn Header="Location" Binding="{Binding SourceText}" Width="1.5*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                        <DataGridTextColumn Header="Command" Binding="{Binding Command}" Width="3*" IsReadOnly="True">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                                    <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                    <Setter Property="ToolTip" Value="{Binding Command}" />
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+            <TabItem Header="Scheduled tasks">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Command="{Binding RefreshTasksCommand}" ToolTip="Refresh" Padding="10,5">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE72C;" FontSize="12" />
+                        </Button>
+                        <TextBlock Text="{Binding TasksSummary}" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                    </DockPanel>
+                    <DataGrid ItemsSource="{Binding Tasks}" SelectionMode="Single" IsReadOnly="True">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Enabled" Width="78" SortMemberPath="IsEnabled">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding IsEnabled, Mode=OneWay}" Command="{Binding ToggleCommand}" HorizontalAlignment="Center" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Task" Binding="{Binding Name}" Width="2*">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Runs" Binding="{Binding TriggerText}" Width="150" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="Author" Binding="{Binding Author}" Width="1.2*" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="Folder" Binding="{Binding Location}" Width="1*" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="Command" Binding="{Binding Command}" Width="3*">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                                        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                        <Setter Property="ToolTip" Value="{Binding Command}" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+            <TabItem Header="Boot time" x:Name="BootTab">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding LoadBootCommand}" VerticalAlignment="Top" Margin="12,0,0,0" />
+                        <TextBlock Text="{Binding BootSummary}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                    </DockPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="What slows the boot down (measured by Windows)" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                            <DataGrid ItemsSource="{Binding Slowdowns}" SelectionMode="Single" IsReadOnly="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Type" Binding="{Binding Kind}" Width="90" />
+                                    <DataGridTextColumn Header="Name" Binding="{Binding FriendlyName}" Width="2*" ElementStyle="{StaticResource CellText}" />
+                                    <DataGridTextColumn Header="File / service" Binding="{Binding Name}" Width="*">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                                                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Delay" Binding="{Binding DelaySeconds, StringFormat='{}{0:N1} s'}" Width="70" ElementStyle="{StaticResource RightCell}" />
+                                    <DataGridTextColumn Header="Times" Binding="{Binding Count}" Width="55" ElementStyle="{StaticResource RightCell}" />
+                                    <DataGridTextColumn Header="Last" Binding="{Binding LastUtc, Converter={StaticResource Date}}" Width="120" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                        <DockPanel Grid.Column="1" Margin="12,0,0,0">
+                            <TextBlock DockPanel.Dock="Top" Text="Recent boots" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                            <DataGrid ItemsSource="{Binding Boots}" SelectionMode="Single" IsReadOnly="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="When" Binding="{Binding TimeUtc, Converter={StaticResource Date}}" Width="*" />
+                                    <DataGridTextColumn Header="Total" Binding="{Binding BootSeconds, StringFormat='{}{0:N1} s'}" Width="65" ElementStyle="{StaticResource RightCell}" />
+                                    <DataGridTextColumn Header="Desktop" Binding="{Binding MainPathSeconds, StringFormat='{}{0:N1} s'}" Width="70" ElementStyle="{StaticResource RightCell}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </Grid>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+
+        <DockPanel Grid.Row="2" Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" Content="Open location" Command="{Binding ShowInExplorerCommand}" />
+            <TextBlock DockPanel.Dock="Right" Margin="0,0,14,0" VerticalAlignment="Center" Foreground="{StaticResource WarningBrush}"
+                       Text="Items for all users can be changed after running as administrator."
+                       Visibility="{Binding IsElevated, Converter={StaticResource InvBoolToVis}}" />
+            <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+        </DockPanel>
+    </Grid>
+</UserControl>

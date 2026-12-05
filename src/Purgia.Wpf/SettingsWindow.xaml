@@ -1,0 +1,228 @@
+<Window x:Class="Purgia.Wpf.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Settings – Purgia" Width="620" Height="700" MinWidth="520" MinHeight="520"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="CanResizeWithGrip"
+        Icon="Assets/purgia.ico"
+        Background="{StaticResource WindowBgBrush}" FontFamily="Segoe UI" FontSize="13"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <DockPanel Margin="20">
+        <!-- buttons -->
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+            <Button DockPanel.Dock="Right" Content="Cancel" IsCancel="True" Margin="8,0,0,0" MinWidth="90" />
+            <Button DockPanel.Dock="Right" Content="Save" Style="{StaticResource AccentButton}" IsDefault="True" Click="Save_Click" MinWidth="90" />
+            <Button DockPanel.Dock="Left" Content="Defaults" Command="{Binding ResetCommand}" />
+            <TextBlock Text="{Binding AboutText}" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="{StaticResource MutedBrush}" FontSize="12" />
+        </DockPanel>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <TextBlock Text="Settings" Style="{StaticResource PageTitle}" Margin="0,0,0,14" />
+
+                <!-- deletion -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Deletion" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                        <CheckBox IsChecked="{Binding UseRecycleBinForTools}" Margin="0,0,0,4"
+                                  Content="Move files deleted in tools to the Recycle Bin" />
+                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="22,0,0,10"
+                                   Text="Applies to Analyzer, Large files, Duplicates, Empty folders and Projects. Cache in Cleanup is always deleted permanently." />
+                        <CheckBox IsChecked="{Binding ConfirmBeforeDelete}" Content="Show a confirmation before cleaning" Margin="0,0,0,10" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Delete temporary files only when they are older than" VerticalAlignment="Center" />
+                            <TextBox Text="{Binding TempMinAgeHours}" Width="60" Margin="8,0" />
+                            <TextBlock Text="hours" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,4,0,0"
+                                   Text="Protects files currently used by running programs and installers. 0 = no limit." />
+                    </StackPanel>
+                </Border>
+
+                <!-- exclusions -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Exclusions" Style="{StaticResource SectionTitle}" />
+                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,4,0,8"
+                                   Text="Folders that Purgia never deletes, neither when cleaning nor in tools." />
+                        <ListBox ItemsSource="{Binding Exclusions}" SelectedItem="{Binding SelectedExclusion}" Height="110"
+                                 BorderBrush="{StaticResource BorderBrush}" FontFamily="Consolas" FontSize="12" />
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button Content="Add folder…" Command="{Binding AddExclusionCommand}" Margin="0,0,8,0" />
+                            <Button Content="Remove" Command="{Binding RemoveExclusionCommand}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- custom cleanup rules -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Custom cleanup rules" Style="{StaticResource SectionTitle}" />
+                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,4,0,8" TextWrapping="Wrap"
+                                   Text="Your own folders to clean – e.g. a download folder of an app, render outputs or old logs. Each rule appears as a category in Cleanup (group Custom rules), with a preview before deleting. System folders cannot be used." />
+                        <ListBox ItemsSource="{Binding CustomRules}" SelectedItem="{Binding SelectedRule}" Height="100" BorderBrush="{StaticResource BorderBrush}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,2">
+                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Summary}" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Folder" VerticalAlignment="Center" Margin="0,0,10,6" />
+                            <TextBox Grid.Column="1" Text="{Binding NewRuleFolder, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,6" FontFamily="Consolas" />
+                            <Button Grid.Column="2" Content="Choose…" Command="{Binding BrowseRuleFolderCommand}" Margin="0,0,0,6" />
+                            <TextBlock Grid.Row="1" Text="File masks" VerticalAlignment="Center" Margin="0,0,10,6" />
+                            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding NewRuleMasks}" Margin="0,0,8,6" FontFamily="Consolas"
+                                     ToolTip="Separate several masks with a semicolon, e.g. *.tmp;*.log;*.bak – * means every file" />
+                            <TextBlock Grid.Row="2" Text="Name" VerticalAlignment="Center" Margin="0,0,10,6" />
+                            <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding NewRuleName}" Margin="0,0,8,6" ToolTip="Optional – the folder name is used otherwise" />
+                            <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal">
+                                <CheckBox Content="Include subfolders" IsChecked="{Binding NewRuleSubfolders}" VerticalAlignment="Center" Margin="0,0,16,0" />
+                                <TextBlock Text="only files older than" VerticalAlignment="Center" />
+                                <TextBox Text="{Binding NewRuleMinAgeDays}" Width="50" Margin="8,0" />
+                                <TextBlock Text="days (0 = any)" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                            </StackPanel>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button Content="Add rule" Command="{Binding AddRuleCommand}" Margin="0,0,8,0" />
+                            <Button Content="Remove" Command="{Binding RemoveRuleCommand}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- scanning -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Disk scanning" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                        <CheckBox IsChecked="{Binding SkipVirtualizedFolders}" Margin="0,0,0,4"
+                                  Content="Skip virtualized folders (Store apps, Windows Sandbox, containers)" />
+                        <TextBlock Text="{Binding VirtualizedFoldersText}" FontFamily="Consolas" FontSize="11" Margin="22,0,0,10"
+                                   Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Number of threads when scanning" VerticalAlignment="Center" />
+                            <TextBox Text="{Binding ScanThreads}" Width="50" Margin="8,0" />
+                            <TextBlock Text="(1 – 16)" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,4,0,0"
+                                   Text="1 = safest. On some Windows 11 PCs intensive parallel scanning triggers a bindflt.sys driver bug and a blue screen. Only increase the number of threads if scanning works reliably for you." />
+                    </StackPanel>
+                </Border>
+
+                <!-- tools -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Tools" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                        <CheckBox IsChecked="{Binding EmptyFoldersIgnoreJunkFiles}" Margin="0,0,0,10"
+                                  Content="Treat a folder containing only desktop.ini / Thumbs.db as empty" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Analyzer: merge files smaller than" VerticalAlignment="Center" />
+                            <TextBox Text="{Binding AnalyzerGroupSmallFilesKb}" Width="70" Margin="8,0" />
+                            <TextBlock Text="KB into one item" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,4,0,0"
+                                   Text="Keeps the tree fast even with millions of files. 0 = show every file." />
+                    </StackPanel>
+                </Border>
+
+                <!-- Purgia updates -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Purgia updates" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                        <CheckBox IsChecked="{Binding CheckForAppUpdates}" Content="Check for a new version at startup" Margin="0,0,0,8" />
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Check now" Command="{Binding CheckUpdatesNowCommand}" Padding="10,4" Margin="12,0,0,0" />
+                            <TextBlock Text="{Binding InstallText}" Style="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <TextBlock Text="{Binding UpdateCheckText}" FontSize="12" Margin="0,6,0,0" FontWeight="SemiBold"
+                                   Visibility="{Binding UpdateCheckText, Converter={StaticResource NullToCollapsed}}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- background monitoring -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Smart monitoring" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                        <CheckBox IsChecked="{Binding MonitorEnabled}" Content="Monitor in the background (tray icon, starts at sign-in)" Margin="0,0,0,10" />
+                        <StackPanel Orientation="Horizontal" Margin="22,0,0,6">
+                            <TextBlock Text="Notify when a drive has less than" VerticalAlignment="Center" />
+                            <TextBox Text="{Binding MonitorLowSpaceGb}" Width="50" Margin="8,0" />
+                            <TextBlock Text="GB" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="22,0,0,6">
+                            <TextBlock Text="Notify when cache and temporary files exceed" VerticalAlignment="Center" />
+                            <TextBox Text="{Binding MonitorJunkGb}" Width="50" Margin="8,0" />
+                            <TextBlock Text="GB (checked every 6 h)" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <CheckBox IsChecked="{Binding MonitorCleanBrowsersOnClose}" Margin="22,4,0,0"
+                                  Content="Automatically clean a browser's cache after it is closed" />
+                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="22,4,0,0"
+                                   Text="Only the cache is deleted (not history, cookies or passwords). The monitor runs as a separate low-overhead process; stop it from the icon menu." />
+                    </StackPanel>
+                </Border>
+
+                <!-- automation and integration -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Automatic cleanup" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Run" VerticalAlignment="Center" />
+                            <ComboBox ItemsSource="{Binding AutoCleanOptions}" SelectedIndex="{Binding AutoCleanIndex}" Width="220" Margin="8,0,0,0" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,6,0,0"
+                                   Text="A scheduled Windows task starts Purgia without a window and cleans the categories selected in Cleanup – except the Recycle Bin and categories with a warning. If the PC was off at that time, the cleanup runs at the next opportunity; it does not run on battery." />
+                        <TextBlock Text="{Binding AutoCleanCategoriesText}" Style="{StaticResource Muted}" FontSize="11" Margin="0,4,0,0" />
+                        <TextBlock Text="{Binding LastAutoCleanText, StringFormat='Last run: {0}'}" FontSize="12" Margin="0,6,0,0" />
+
+                        <TextBlock Text="Explorer" Style="{StaticResource SectionTitle}" Margin="0,16,0,8" />
+                        <CheckBox IsChecked="{Binding ExplorerContextMenu}" Content="Add “Analyze with Purgia” to the context menu of folders and drives" />
+                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="22,4,0,0"
+                                   Text="On Windows 11 the item is under “Show more options” (Shift + F10). It points to the current location of Purgia.exe." />
+                    </StackPanel>
+                </Border>
+
+                <!-- live log -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Live log" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                        <CheckBox IsChecked="{Binding ShowLiveLog}" Content="Show the live log in the bottom panel" Margin="0,0,0,10" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Number of lines" VerticalAlignment="Center" />
+                            <TextBox Text="{Binding LiveLogLines}" Width="50" Margin="8,0" />
+                            <TextBlock Text="(3 – 15)" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,4,0,0"
+                                   Text="Shows what is happening right now – scanned folders, deleted files, skipped (in-use) files and results." />
+                    </StackPanel>
+                </Border>
+
+                <!-- log -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="Log" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                        <CheckBox IsChecked="{Binding WriteLog}" Content="Write the list of deleted files" Margin="0,0,0,10" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Keep logs for" VerticalAlignment="Center" />
+                            <TextBox Text="{Binding KeepLogsDays}" Width="60" Margin="8,0" />
+                            <TextBlock Text="days" VerticalAlignment="Center" />
+                            <Button Content="Open log folder" Command="{Binding OpenLogsCommand}" Margin="16,0,0,0" Padding="10,4" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding SettingsPath, StringFormat='Settings: {0}'}" Style="{StaticResource Muted}" FontSize="11" Margin="0,10,0,0" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

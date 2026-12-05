@@ -1,0 +1,73 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using Purgia.Core.SystemTools;
+using Purgia.Wpf.Services;
+using Purgia.Wpf.ViewModels;
+
+namespace Purgia.Wpf;
+
+public partial class SettingsWindow : Window
+{
+    private readonly SettingsViewModel _vm;
+
+    public SettingsWindow()
+    {
+        InitializeComponent();
+        _vm = new SettingsViewModel(App.Settings);
+        DataContext = _vm;
+    }
+
+    private void Save_Click(object sender, RoutedEventArgs e)
+    {
+        // commit a TextBox being edited (the binding updates on lost focus)
+        if (Keyboard.FocusedElement is TextBox tb)
+            tb.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+
+        var old = App.Settings;
+        var updated = _vm.ToSettings();
+        var exe = Environment.ProcessPath ?? "";
+
+        // scheduled task
+        if (updated.AutoCleanSchedule != old.AutoCleanSchedule)
+        {
+            try
+            {
+                var schedule = Enum.Parse<AutoCleanSchedule>(updated.AutoCleanSchedule);
+                AutoClean.Schedule(schedule, exe);
+            }
+            catch (Exception ex)
+            {
+                Dialogs.Error($"Automatic cleanup could not be configured: {ex.Message}");
+                updated.AutoCleanSchedule = old.AutoCleanSchedule;
+            }
+        }
+
+        // context menu
+        if (updated.ExplorerContextMenu != old.ExplorerContextMenu)
+        {
+            try
+            {
+                if (updated.ExplorerContextMenu) ExplorerIntegration.Install(exe);
+                else ExplorerIntegration.Uninstall();
+            }
+            catch (Exception ex)
+            {
+                Dialogs.Error($"The context menu could not be changed: {ex.Message}");
+                updated.ExplorerContextMenu = old.ExplorerContextMenu;
+            }
+        }
+
+        bool rulesChanged = System.Text.Json.JsonSerializer.Serialize(updated.CustomRules) != System.Text.Json.JsonSerializer.Serialize(old.CustomRules);
+        App.ReplaceSettings(updated);
+        if (rulesChanged) App.RaiseCustomRulesChanged();
+
+        // background monitoring
+        if (updated.MonitorEnabled != old.MonitorEnabled)
+        {
+            try { App.ApplyMonitor(updated.MonitorEnabled); }
+            catch (Exception ex) { Dialogs.Error($"Monitoring could not be changed: {ex.Message}"); }
+        }
+        DialogResult = true;
+    }
+}

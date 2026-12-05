@@ -1,0 +1,142 @@
+using System.Diagnostics;
+using Purgia.Core.IO;
+using Purgia.Core.Util;
+
+namespace Purgia.Core.Cleaning;
+
+public sealed class CleanOptions
+{
+    public int TempMinAgeHours { get; init; } = 24;
+    public IReadOnlyList<string> Exclusions { get; init; } = Array.Empty<string>();
+
+    public bool IsExcluded(string path)
+    {
+        foreach (var ex in Exclusions)
+        {
+            if (string.IsNullOrWhiteSpace(ex)) continue;
+            try { if (PathSafety.IsSameOrUnder(path, ex)) return true; } catch { }
+        }
+        return false;
+    }
+}
+
+public sealed class CategoryScanResult
+{
+    public required CleanCategory Category { get; init; }
+    public List<FsEntry> Files { get; } = new();
+    public long TotalBytes { get; set; }
+    public long FileCount { get; set; }
+
+    /// <summary>Running processes that probably hold files open</summary>
+    public List<string> RunningProcesses { get; } = new();
+}
+
+public static class CleanEngine
+{
+    /// <summary>What can be deleted (deletes nothing)</summary>
+    public static CategoryScanResult Scan(CleanCategory cat, CleanOptions options, CancellationToken ct = default,
+        Action<string>? onDirectory = null)
+    {
+        var result = new CategoryScanResult { Category = cat };
+        LiveLog.Section($"Analyzing: {cat.Name}");
+
+        foreach (var p in cat.ProcessNames.Distinct(StringComparer.OrdinalIgnoreCase))
+            if (IsProcessRunning(p)) result.RunningProcesses.Add(p);
+
+        if (cat.Kind == CategoryKind.RecycleBin)
+        {
+            var (bytes, items) = Deleter.QueryRecycleBin();
+            result.TotalBytes = bytes;
+            result.FileCount = items;
+            LiveLog.Done($"Recycle Bin: {items:N0} items, {ByteSize.Format(bytes)}");
+            return result;
+        }
+
+        DateTime? limit = cat.MinAgeHours is > 0 ? DateTime.UtcNow.AddHours(-cat.MinAgeHours.Value)
+            : cat.UseAgeFilter && options.TempMinAgeHours > 0
+            ? DateTime.UtcNow.AddHours(-options.TempMinAgeHours)
+            : null;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var target in cat.Targets)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!Directory.Exists(target.Directory)) continue;
+            if (options.IsExcluded(target.Directory)) continue;
+
+            foreach (var f in SafeWalker.EnumerateFiles(target.Directory, target.Pattern, target.Recursive, ct,
+                         d => { onDirectory?.Invoke(d); LiveLog.Scan(d); }))
+            {
+                if (limit is { } l && f.LastWriteUtc > l) continue;
+                if (options.Exclusions.Count > 0 && options.IsExcluded(f.Path)) continue;
+                if (!seen.Add(f.Path)) continue;
+
+                result.Files.Add(f);
+                result.TotalBytes += f.Length;
+                result.FileCount++;
+            }
+        }
+        foreach (var p in result.RunningProcesses) LiveLog.Warn($"{p} is running – its open files will be skipped");
+        LiveLog.Done($"{cat.Name}: {result.FileCount:N0} files, {ByteSize.Format(result.TotalBytes)}");
+        return result;
+    }
+
+    /// <summary>Deletes the scanned files permanently</summary>
+    public static DeleteResult Clean(CategoryScanResult scan, CleanOptions options, CancellationToken ct = default,
+        Action<string>? onFile = null)
+    {
+        var result = new DeleteResult();
+        var cat = scan.Category;
+        Log.Write($"=== {cat.Name} ({cat.Id})");
+
+        if (cat.Kind == CategoryKind.RecycleBin)
+        {
+            if (Deleter.EmptyRecycleBin(out var err))
+            {
+                result.FilesDeleted = scan.FileCount;
+                result.BytesFreed = scan.TotalBytes;
+            }
+            else result.AddError($"Recycle Bin: {err}");
+            return result;
+        }
+
+        int i = 0;
+        foreach (var f in scan.Files)
+        {
+            ct.ThrowIfCancellationRequested();
+            if ((++i & 63) == 0) onFile?.Invoke(f.Path);
+
+            // safety net: the file must still be inside one of the category targets
+            if (!cat.Targets.Any(t => PathSafety.IsSameOrUnder(f.Path, t.Directory))) continue;
+            Deleter.TryDeleteFile(f.Path, f.Length, result);
+        }
+
+        DateTime? limit = cat.MinAgeHours is > 0 ? DateTime.UtcNow.AddHours(-cat.MinAgeHours.Value)
+            : cat.UseAgeFilter && options.TempMinAgeHours > 0
+            ? DateTime.UtcNow.AddHours(-options.TempMinAgeHours)
+            : null;
+
+        foreach (var t in cat.Targets.Where(t => t.RemoveEmptyDirs && t.Recursive))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (options.IsExcluded(t.Directory)) continue;
+            Deleter.RemoveEmptyDirectories(t.Directory, includeRoot: false, result, limit, ct);
+        }
+
+        Log.Write($"--- freed {ByteSize.Format(result.BytesFreed)}, deleted {result.FilesDeleted}, skipped {result.FilesFailed}");
+        Log.Flush();
+        return result;
+    }
+
+    private static bool IsProcessRunning(string name)
+    {
+        try
+        {
+            var procs = Process.GetProcessesByName(name);
+            bool any = procs.Length > 0;
+            foreach (var p in procs) p.Dispose();
+            return any;
+        }
+        catch { return false; }
+    }
+}

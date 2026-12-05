@@ -1,0 +1,229 @@
+using System.Diagnostics;
+using System.Windows.Threading;
+using Purgia.Core.Analysis;
+using Purgia.Core.Cleaning;
+using Purgia.Core.Util;
+using WinForms = System.Windows.Forms;
+
+namespace Purgia.Wpf.Services;
+
+/// <summary>Tray monitor: low space, junk and browser cache (--tray)</summary>
+public sealed class TrayMonitor : IDisposable
+{
+    public const string MutexName = @"Local\Purgia.Tray";
+    public const string ExitEventName = @"Local\Purgia.Tray.Exit";
+
+    private enum PendingAction { None, QuickCheck, Cleaner, OpenApp }
+
+    private readonly WinForms.NotifyIcon _icon;
+    private readonly DispatcherTimer _slowTimer;
+    private readonly DispatcherTimer _browserTimer;
+    private readonly Dictionary<string, DateTime> _lowSpaceNotified = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, bool> _browserRunning = new();
+    private readonly Action<Action<ViewModels.MainViewModel>?> _openUi;
+    private DateTime _lastJunkCheck = DateTime.UtcNow.AddHours(-5.8); // first check ~10 min after start
+    private DateTime _lastJunkNotify = DateTime.MinValue;
+    private DateTime _lastUpdateCheck = DateTime.MinValue;
+    private PendingAction _pending;
+    private bool _junkCheckRunning;
+
+    public TrayMonitor(Action<Action<ViewModels.MainViewModel>?> openUi)
+    {
+        _openUi = openUi;
+        _icon = new WinForms.NotifyIcon
+        {
+            Text = "Purgia – disk monitoring",
+            Icon = LoadIcon(),
+            Visible = true,
+            ContextMenuStrip = BuildMenu(),
+        };
+        _icon.DoubleClick += (_, _) => _openUi(null);
+        _icon.BalloonTipClicked += (_, _) => OnBalloonClicked();
+
+        _slowTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(15) };
+        _slowTimer.Tick += (_, _) => { App.ReloadSettings(); CheckLowSpace(); _ = CheckJunkAsync(); _ = CheckAppUpdateAsync(); };
+        _slowTimer.Start();
+
+        _browserTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
+        _browserTimer.Tick += (_, _) => CheckBrowsers();
+        _browserTimer.Start();
+
+        Log.Write("MONITOR started");
+        CheckLowSpace();
+    }
+
+    private static System.Drawing.Icon LoadIcon()
+    {
+        try
+        {
+            if (Environment.ProcessPath is { } exe && System.Drawing.Icon.ExtractAssociatedIcon(exe) is { } ico) return ico;
+        }
+        catch { }
+        return System.Drawing.SystemIcons.Application;
+    }
+
+    private WinForms.ContextMenuStrip BuildMenu()
+    {
+        var menu = new WinForms.ContextMenuStrip();
+        menu.Items.Add("Open Purgia", null, (_, _) => _openUi(null));
+        menu.Items.Add("Quick check", null, (_, _) => _openUi(vm =>
+        {
+            vm.Navigate(vm.Dashboard);
+            if (vm.Dashboard.QuickCheckCommand.CanExecute(null)) vm.Dashboard.QuickCheckCommand.Execute(null);
+        }));
+        menu.Items.Add("Clean now…", null, (_, _) => _openUi(OpenCleaner));
+        menu.Items.Add(new WinForms.ToolStripSeparator());
+        menu.Items.Add("Stop monitoring", null, (_, _) => System.Windows.Application.Current.Shutdown());
+        return menu;
+    }
+
+    private static void OpenCleaner(ViewModels.MainViewModel vm)
+    {
+        vm.Navigate(vm.Cleaner);
+        if (vm.Cleaner.AnalyzeCommand.CanExecute(null)) vm.Cleaner.AnalyzeCommand.Execute(null);
+    }
+
+    private void Notify(string title, string text, PendingAction action, WinForms.ToolTipIcon icon = WinForms.ToolTipIcon.Info)
+    {
+        _pending = action;
+        _icon.ShowBalloonTip(10_000, title, text, icon);
+        LiveLog.Info($"{title}: {text}");
+    }
+
+    private void OnBalloonClicked()
+    {
+        var action = _pending;
+        _pending = PendingAction.None;
+        switch (action)
+        {
+            case PendingAction.QuickCheck:
+                _openUi(vm =>
+                {
+                    vm.Navigate(vm.Dashboard);
+                    if (vm.Dashboard.QuickCheckCommand.CanExecute(null)) vm.Dashboard.QuickCheckCommand.Execute(null);
+                });
+                break;
+            case PendingAction.Cleaner:
+                _openUi(OpenCleaner);
+                break;
+            case PendingAction.OpenApp:
+                _openUi(null); // the update bar is shown once the window opens
+                break;
+        }
+    }
+
+    // ------------------------------------------------------------------ low disk space
+
+    private void CheckLowSpace()
+    {
+        long limit = Math.Max(1, App.Settings.MonitorLowSpaceGb) * 1024L * 1024 * 1024;
+        foreach (var d in DriveInfo.GetDrives())
+        {
+            try
+            {
+                if (!d.IsReady || d.DriveType != DriveType.Fixed || d.AvailableFreeSpace >= limit) continue;
+                if (_lowSpaceNotified.TryGetValue(d.Name, out var last) && DateTime.UtcNow - last < TimeSpan.FromHours(12)) continue;
+                _lowSpaceNotified[d.Name] = DateTime.UtcNow;
+                Notify($"Drive {d.Name.TrimEnd('\\')} is running out of space",
+                    $"Only {ByteSize.Format(d.AvailableFreeSpace)} left. Click for a quick check of what can be freed.",
+                    PendingAction.QuickCheck, WinForms.ToolTipIcon.Warning);
+            }
+            catch { }
+        }
+    }
+
+    // ------------------------------------------------------------------ accumulated junk files
+
+    private async Task CheckJunkAsync()
+    {
+        if (_junkCheckRunning || DateTime.UtcNow - _lastJunkCheck < TimeSpan.FromHours(6)) return;
+        _junkCheckRunning = true;
+        _lastJunkCheck = DateTime.UtcNow;
+        try
+        {
+            var opt = new CleanOptions { TempMinAgeHours = App.Settings.TempMinAgeHours, Exclusions = App.Settings.Exclusions.ToList() };
+            long bytes = await Task.Run(() =>
+                CategoryCatalog.Build(App.Settings.CustomRules)
+                    .Where(c => c.Kind == CategoryKind.Files && c.DefaultEnabled)
+                    .Sum(c => CleanEngine.Scan(c, opt).TotalBytes));
+            long limit = Math.Max(1, App.Settings.MonitorJunkGb) * 1024L * 1024 * 1024;
+            if (bytes >= limit && DateTime.UtcNow - _lastJunkNotify > TimeSpan.FromHours(24))
+            {
+                _lastJunkNotify = DateTime.UtcNow;
+                Notify("Junk files have piled up",
+                    $"Cache and temporary files take {ByteSize.Format(bytes)}. Click to clean up.", PendingAction.Cleaner);
+            }
+        }
+        catch (Exception ex) { Log.Write("ERROR monitor: " + ex.Message); }
+        finally { _junkCheckRunning = false; }
+    }
+
+    // ------------------------------------------------------------------ new Purgia version
+
+    private async Task CheckAppUpdateAsync()
+    {
+        if (!App.Settings.CheckForAppUpdates || DateTime.UtcNow - _lastUpdateCheck < TimeSpan.FromHours(24)) return;
+        _lastUpdateCheck = DateTime.UtcNow;
+        if (await UpdateService.CheckAsync() is { } version)
+            Notify("New Purgia version", $"Purgia {version} is ready. Click to update.", PendingAction.OpenApp);
+    }
+
+    // ------------------------------------------------------------------ browsers
+
+    private int _browserTicks;
+
+    private void CheckBrowsers()
+    {
+        if (++_browserTicks % 15 == 0) App.ReloadSettings(); // ~5 min
+        if (!App.Settings.MonitorCleanBrowsersOnClose) return;
+        foreach (var cat in BrowserCategories())
+        {
+            bool running = cat.ProcessNames.Any(IsRunning);
+            bool wasRunning = _browserRunning.TryGetValue(cat.Id, out var w) && w;
+            _browserRunning[cat.Id] = running;
+            if (wasRunning && !running) _ = CleanBrowserAsync(cat);
+        }
+    }
+
+    private List<CleanCategory>? _browserCats;
+    private List<CleanCategory> BrowserCategories() =>
+        _browserCats ??= CategoryCatalog.Build().Where(c => c.Group == CleanGroup.Browsers).ToList();
+
+    private static bool IsRunning(string name)
+    {
+        try
+        {
+            var p = Process.GetProcessesByName(name);
+            bool any = p.Length > 0;
+            foreach (var x in p) x.Dispose();
+            return any;
+        }
+        catch { return false; }
+    }
+
+    private async Task CleanBrowserAsync(CleanCategory cat)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(5)); // the browser is still writing files while closing
+        if (cat.ProcessNames.Any(IsRunning)) return;
+        try
+        {
+            var opt = new CleanOptions { Exclusions = App.Settings.Exclusions.ToList() };
+            var r = await Task.Run(() => CleanEngine.Clean(CleanEngine.Scan(cat, opt), opt));
+            App.Settings.AddStats(r.BytesFreed, r.FilesDeleted);
+            App.SaveSettings();
+            if (r.BytesFreed > 50L * 1024 * 1024)
+                Notify("Browser cache cleaned", $"{cat.Name.Replace(" – cache", "")}: freed {ByteSize.Format(r.BytesFreed)}", PendingAction.None);
+        }
+        catch (Exception ex) { Log.Write("ERROR monitor browser: " + ex.Message); }
+    }
+
+    public void Dispose()
+    {
+        _slowTimer.Stop();
+        _browserTimer.Stop();
+        _icon.Visible = false;
+        _icon.Dispose();
+        Log.Write("MONITOR stopped");
+        Log.Flush();
+    }
+}

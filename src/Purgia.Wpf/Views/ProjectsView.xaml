@@ -1,0 +1,65 @@
+<UserControl x:Class="Purgia.Wpf.Views.ProjectsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Purgia.Wpf">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="Project artifacts" Style="{StaticResource PageTitle}" />
+            <TextBlock Style="{StaticResource PageSubtitle}"
+                       Text="Build outputs and dependencies that can be restored at any time: .NET bin/obj and .vs, node_modules, Rust/Maven target, Gradle build, Python cache, Unity Library/Temp, Godot .godot, Unreal Intermediate/DerivedDataCache. A folder is only marked when a project file sits next to it." />
+        </StackPanel>
+
+        <DockPanel Grid.Row="1" Margin="0,16,0,12" IsEnabled="{Binding IsIdle}">
+            <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding FindCommand}" Content="Search" Margin="8,0,0,0" />
+            <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" />
+            <TextBox Text="{Binding RootPath, UpdateSourceTrigger=PropertyChanged}" />
+        </DockPanel>
+
+        <DataGrid Grid.Row="2" ItemsSource="{Binding Rows}" local:Behaviors.DoubleClickCommand="{Binding ShowInExplorerCommand}"
+                  local:Behaviors.SpaceTogglesCheck="True">
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Width="36" CanUserSort="False">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Project" Binding="{Binding ProjectName}" Width="160" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Type" Binding="{Binding Kind}" Width="150" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Size" Binding="{Binding Size, Converter={StaticResource Bytes}}" SortMemberPath="Size"
+                                    Width="90" IsReadOnly="True" ElementStyle="{StaticResource RightCell}" />
+                <DataGridTextColumn Header="Files" Binding="{Binding Files, StringFormat=N0}" Width="80" IsReadOnly="True" ElementStyle="{StaticResource RightCell}" />
+                <DataGridTextColumn Header="Last modified" Binding="{Binding AgeText}" SortMemberPath="AgeDays" Width="130" IsReadOnly="True" />
+                <DataGridTextColumn Header="Path" Binding="{Binding Path}" Width="*" IsReadOnly="True">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Setter Property="ToolTip" Value="{Binding Path}" />
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <DockPanel Grid.Row="3" Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" Style="{StaticResource DangerButton}" Command="{Binding DeleteCheckedCommand}" Content="{Binding DeleteButtonText}" />
+            <Button DockPanel.Dock="Right" Content="Export CSV" Command="{Binding ExportCsvCommand}" Margin="0,0,8,0" ToolTip="Save the list to a CSV file (Excel)" />
+            <Button DockPanel.Dock="Right" Content="Uncheck" Command="{Binding CheckNoneCommand}" Margin="0,0,8,0" />
+            <Button DockPanel.Dock="Right" Content="Check all" Command="{Binding CheckAllCommand}" Margin="0,0,8,0" />
+            <Button DockPanel.Dock="Right" Content="Check unused" Command="{Binding CheckOldCommand}" Margin="0,0,6,0"
+                    ToolTip="Checks artifacts that have not changed for longer than the given number of days." />
+            <TextBlock DockPanel.Dock="Right" Text="days" VerticalAlignment="Center" Margin="4,0,8,0" />
+            <TextBox DockPanel.Dock="Right" Text="{Binding OlderThanDays, UpdateSourceTrigger=PropertyChanged}" Width="50" />
+            <TextBlock DockPanel.Dock="Right" Text="unchanged ≥" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{StaticResource MutedBrush}" />
+            <TextBlock Text="{Binding SelectionText}" VerticalAlignment="Center" FontWeight="SemiBold" />
+        </DockPanel>
+    </Grid>
+</UserControl>

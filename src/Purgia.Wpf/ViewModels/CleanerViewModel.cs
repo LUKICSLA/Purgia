@@ -1,0 +1,327 @@
+using System.Collections.ObjectModel;
+using System.Windows.Input;
+using Purgia.Core.Cleaning;
+using Purgia.Core.IO;
+using Purgia.Core.SystemTools;
+using Purgia.Core.Util;
+using Purgia.Wpf.Mvvm;
+using Purgia.Wpf.Services;
+
+namespace Purgia.Wpf.ViewModels;
+
+public sealed class FileRowVm
+{
+    public required string Path { get; init; }
+    public long Size { get; init; }
+    public DateTime LastWriteUtc { get; init; }
+}
+
+public sealed class CategoryItemVm : ObservableObject
+{
+    private static readonly bool Elevated = Admin.IsElevated;
+    private readonly Action<CategoryItemVm> _onCheckedChanged;
+    private bool _isChecked;
+    private long? _size;
+    private long _count;
+    private string _status = "";
+    private CategoryScanResult? _scan;
+    private bool _isSelected;
+
+    public CategoryItemVm(CleanCategory category, bool isChecked, Action<CategoryItemVm> onCheckedChanged,
+        Action<CategoryItemVm> onSelect)
+    {
+        Category = category;
+        _isChecked = isChecked;
+        _onCheckedChanged = onCheckedChanged;
+        SelectCommand = new RelayCommand(() => onSelect(this));
+    }
+
+    public ICommand SelectCommand { get; }
+    public bool IsSelected { get => _isSelected; set => SetProperty(ref _isSelected, value); }
+
+    public CleanCategory Category { get; }
+    public string Name => Category.Name;
+    public string Description => Category.Description;
+    public string? Warning => Category.Warning;
+    public bool AdminMissing => Category.RequiresAdmin && !Elevated;
+
+    public bool IsChecked
+    {
+        get => _isChecked;
+        set
+        {
+            if (SetProperty(ref _isChecked, value)) _onCheckedChanged(this);
+        }
+    }
+
+    public CategoryScanResult? Scan
+    {
+        get => _scan;
+        set
+        {
+            _scan = value;
+            _size = value?.TotalBytes;
+            _count = value?.FileCount ?? 0;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(SizeText));
+            OnPropertyChanged(nameof(SizeValue));
+            OnPropertyChanged(nameof(RunningText));
+            OnPropertyChanged(nameof(TopFiles));
+            OnPropertyChanged(nameof(CountText));
+        }
+    }
+
+    public long SizeValue => _size ?? 0;
+    public string SizeText => _size is null ? "" : ByteSize.Format(_size.Value);
+    public string CountText => _size is null ? "" : $"{_count:N0} {(Category.Kind == CategoryKind.RecycleBin ? "items" : "files")}";
+
+    public string Status { get => _status; set => SetProperty(ref _status, value); }
+
+    public string? RunningText => Scan is { RunningProcesses.Count: > 0 } s
+        ? "Running: " + string.Join(", ", s.RunningProcesses) + " – locked files will be skipped"
+        : null;
+
+    public IEnumerable<string> Targets => Category.Kind == CategoryKind.RecycleBin
+        ? new[] { "Recycle Bin on all drives" }
+        : Category.Targets.Where(t => Directory.Exists(t.Directory)).Select(t => t.ToString());
+
+    /// <summary>Largest files found (for preview)</summary>
+    public IEnumerable<FileRowVm> TopFiles => Scan is null
+        ? Enumerable.Empty<FileRowVm>()
+        : Scan.Files.OrderByDescending(f => f.Length).Take(500)
+            .Select(f => new FileRowVm { Path = f.Path, Size = f.Length, LastWriteUtc = f.LastWriteUtc }).ToList();
+}
+
+public sealed class CategoryGroupVm : ObservableObject
+{
+    private bool _updating;
+
+    public CategoryGroupVm(string name) => Name = name;
+
+    public string Name { get; }
+    public ObservableCollection<CategoryItemVm> Items { get; } = new();
+
+    public bool? IsAllChecked
+    {
+        get
+        {
+            if (Items.All(i => i.IsChecked)) return true;
+            if (Items.All(i => !i.IsChecked)) return false;
+            return null;
+        }
+        set
+        {
+            _updating = true;
+            foreach (var i in Items) i.IsChecked = value == true;
+            _updating = false;
+            OnPropertyChanged();
+        }
+    }
+
+    public string SizeText
+    {
+        get
+        {
+            var scanned = Items.Where(i => i.Scan is not null && i.IsChecked).ToList();
+            return scanned.Count == 0 ? "" : ByteSize.Format(scanned.Sum(i => i.SizeValue));
+        }
+    }
+
+    public void Refresh()
+    {
+        if (_updating) return;
+        OnPropertyChanged(nameof(IsAllChecked));
+        OnPropertyChanged(nameof(SizeText));
+    }
+}
+
+public sealed class CleanerViewModel : PageViewModel
+{
+    private volatile string _livePath = "";
+    private double _liveProgress = double.NaN;
+    private CategoryItemVm? _selected;
+    private string _summary = "Select categories and click Analyze. Nothing is deleted without confirmation.";
+    private bool _loaded;
+
+    public CleanerViewModel()
+    {
+        App.CustomRulesChanged += OnCustomRulesChanged;
+        AnalyzeCommand = new AsyncCommand(AnalyzeAsync, () => IsIdle && AnyChecked);
+        CleanCommand = new AsyncCommand(CleanAsync, () => IsIdle && AnyChecked);
+        SelectRecommendedCommand = new RelayCommand(() => SetAll(i => i.Category.DefaultEnabled), () => IsIdle);
+        SelectAllCommand = new RelayCommand(() => SetAll(_ => true), () => IsIdle);
+        SelectNoneCommand = new RelayCommand(() => SetAll(_ => false), () => IsIdle);
+        ReloadCommand = new RelayCommand(Load, () => IsIdle);
+    }
+
+    public override string Title => "Cleanup";
+    public override string Glyph => "";
+
+    public ObservableCollection<CategoryGroupVm> Groups { get; } = new();
+
+    public CategoryItemVm? SelectedItem
+    {
+        get => _selected;
+        set
+        {
+            if (_selected is not null) _selected.IsSelected = false;
+            if (SetProperty(ref _selected, value) && value is not null) value.IsSelected = true;
+            else if (value is not null) value.IsSelected = true;
+        }
+    }
+
+    public string Summary { get => _summary; private set => SetProperty(ref _summary, value); }
+
+    public ICommand AnalyzeCommand { get; }
+    public ICommand CleanCommand { get; }
+    public ICommand SelectRecommendedCommand { get; }
+    public ICommand SelectAllCommand { get; }
+    public ICommand SelectNoneCommand { get; }
+    public ICommand ReloadCommand { get; }
+
+    private IEnumerable<CategoryItemVm> AllItems => Groups.SelectMany(g => g.Items);
+    private bool AnyChecked => AllItems.Any(i => i.IsChecked);
+
+    public override void OnActivated()
+    {
+        if (!_loaded) Load();
+    }
+
+    private void OnCustomRulesChanged()
+    {
+        if (!_loaded) return;
+        if (IsBusy) { _loaded = false; return; } // reloaded the next time the page is shown
+        Load();
+    }
+
+    private void Load()
+    {
+        _loaded = true;
+        Groups.Clear();
+        var selection = App.Settings.CategorySelection;
+        foreach (var grp in CategoryCatalog.Build(App.Settings.CustomRules).GroupBy(c => c.Group).OrderBy(g => g.Key))
+        {
+            var gvm = new CategoryGroupVm(CleanCategory.GroupName(grp.Key));
+            foreach (var c in grp)
+            {
+                bool isChecked = selection.TryGetValue(c.Id, out var s) ? s : c.DefaultEnabled;
+                gvm.Items.Add(new CategoryItemVm(c, isChecked, OnItemChecked, i => SelectedItem = i));
+            }
+            Groups.Add(gvm);
+        }
+        SelectedItem = Groups.FirstOrDefault()?.Items.FirstOrDefault();
+        UpdateSummaryFromScans();
+    }
+
+    private void OnItemChecked(CategoryItemVm item)
+    {
+        App.Settings.CategorySelection[item.Category.Id] = item.IsChecked;
+        App.SaveSettings();
+        Groups.FirstOrDefault(g => g.Items.Contains(item))?.Refresh();
+        UpdateSummaryFromScans();
+    }
+
+    private void SetAll(Func<CategoryItemVm, bool> predicate)
+    {
+        foreach (var i in AllItems) i.IsChecked = predicate(i);
+    }
+
+    private CleanOptions Options() => new()
+    {
+        TempMinAgeHours = App.Settings.TempMinAgeHours,
+        Exclusions = App.Settings.Exclusions.ToList(),
+    };
+
+    private void UpdateSummaryFromScans()
+    {
+        var scanned = AllItems.Where(i => i.IsChecked && i.Scan is not null).ToList();
+        if (scanned.Count == 0) return;
+        long bytes = scanned.Sum(i => i.SizeValue);
+        long files = scanned.Sum(i => i.Scan!.FileCount);
+        Summary = $"To clean: {ByteSize.Format(bytes)} ({files:N0} {Plural(files, "file", "files", "files")}) in {scanned.Count} {Plural(scanned.Count, "category", "categories", "categories")}.";
+    }
+
+    private async Task AnalyzeAsync()
+    {
+        var items = AllItems.Where(i => i.IsChecked).ToList();
+        var opt = Options();
+        await RunBusyAsync("Analyzing…", async ct =>
+        {
+            int done = 0;
+            foreach (var item in items)
+            {
+                ct.ThrowIfCancellationRequested();
+                item.Status = "Analyzing…";
+                var result = await Task.Run(() => CleanEngine.Scan(item.Category, opt, ct, d => _livePath = d), ct);
+                item.Scan = result;
+                item.Status = "";
+                _liveProgress = (double)++done / items.Count;
+                RefreshGroups();
+            }
+            UpdateSummaryFromScans();
+            StatusText = "Analysis finished.";
+        }, () => _livePath, () => _liveProgress);
+        _liveProgress = double.NaN;
+    }
+
+    private async Task CleanAsync()
+    {
+        var items = AllItems.Where(i => i.IsChecked).ToList();
+        var opt = Options();
+
+        // 1) fill in missing analyses
+        if (items.Any(i => i.Scan is null))
+        {
+            await AnalyzeAsync();
+            if (items.Any(i => i.Scan is null)) return; // cancelled
+        }
+
+        long bytes = items.Sum(i => i.SizeValue);
+        long files = items.Sum(i => i.Scan!.FileCount);
+        if (bytes == 0 && files == 0)
+        {
+            Dialogs.Info("There is nothing to clean in the selected categories.");
+            return;
+        }
+
+        if (App.Settings.ConfirmBeforeDelete)
+        {
+            var running = items.SelectMany(i => i.Scan!.RunningProcesses).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var msg = $"Permanently delete {files:N0} {Plural(files, "file", "files", "files")} ({ByteSize.Format(bytes)}) from {items.Count} categories?";
+            if (running.Count > 0)
+                msg += $"\n\nThese applications are running: {string.Join(", ", running)}.\nTheir open files will be skipped – close them for a full cleanup.";
+            if (!Dialogs.Confirm(msg, "Confirm cleanup")) return;
+        }
+
+        var total = new DeleteResult();
+        await RunBusyAsync("Cleaning…", async ct =>
+        {
+            int done = 0;
+            foreach (var item in items)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (item.Scan is not { } scan) continue;
+                item.Status = "Cleaning…";
+                var r = await Task.Run(() => CleanEngine.Clean(scan, opt, ct, f => _livePath = f), ct);
+                total.Merge(r);
+                item.Status = r.FilesFailed > 0
+                    ? $"Freed {ByteSize.Format(r.BytesFreed)} · {r.FilesFailed:N0} skipped (in use)"
+                    : $"Freed {ByteSize.Format(r.BytesFreed)}";
+                item.Scan = null;
+                _liveProgress = (double)++done / items.Count;
+                RefreshGroups();
+            }
+            App.Settings.AddStats(total.BytesFreed, total.FilesDeleted);
+            App.SaveSettings();
+            Summary = $"Done – freed {ByteSize.Format(total.BytesFreed)} ({total.FilesDeleted:N0} files)." +
+                      (total.FilesFailed > 0 ? $" {total.FilesFailed:N0} files are in use and were skipped." : "");
+            StatusText = "Cleanup finished.";
+        }, () => _livePath, () => _liveProgress);
+        _liveProgress = double.NaN;
+    }
+
+    private void RefreshGroups()
+    {
+        foreach (var g in Groups) g.Refresh();
+    }
+}

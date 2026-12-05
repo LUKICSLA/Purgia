@@ -1,0 +1,937 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Purgia.Core.Defrag;
+using Purgia.Core.Recovery;
+using Purgia.Core.SystemTools;
+using Purgia.Core.Util;
+using Purgia.Wpf.Mvvm;
+using Purgia.Wpf.Services;
+
+namespace Purgia.Wpf.ViewModels;
+
+// ======================================================================== File recovery
+
+public sealed class RecoveryRowVm : ObservableObject
+{
+    private bool _isChecked;
+    private readonly Action _onChanged;
+
+    public RecoveryRowVm(DeletedFile f, Action onChanged)
+    {
+        File = f;
+        _onChanged = onChanged;
+    }
+
+    public DeletedFile File { get; }
+    public string Name => File.Name;
+    public string Folder => File.Folder;
+    public bool IsCarved => File.IsCarved;
+    public long Size => File.Size;
+    public DateTime ModifiedUtc => File.ModifiedUtc;
+    public string Extension => System.IO.Path.GetExtension(File.Name).TrimStart('.').ToLowerInvariant();
+
+    public string ChanceKey => File.Chance switch
+    {
+        RecoveryChance.Excellent => "ok",
+        RecoveryChance.Partial => "warn",
+        RecoveryChance.Overwritten => "bad",
+        _ => "unknown",
+    };
+
+    public string ChanceText => File.Chance switch
+    {
+        RecoveryChance.Excellent => "Excellent",
+        RecoveryChance.Partial => $"Partial ({File.OverwrittenShare:P0} overwritten)",
+        RecoveryChance.Overwritten => "Overwritten",
+        _ => "Unsupported",
+    };
+
+    public bool CanRecover => File.Chance is RecoveryChance.Excellent or RecoveryChance.Partial;
+
+    public bool IsChecked
+    {
+        get => _isChecked;
+        set { if (SetProperty(ref _isChecked, value && CanRecover)) _onChanged(); }
+    }
+
+    public void SetCheckedSilently(bool v) { _isChecked = v && CanRecover; OnPropertyChanged(nameof(IsChecked)); }
+
+    public int Fragments => File.Fragments;
+    public string? Note => File.Note;
+
+    public string IntegrityKey => File.Integrity switch
+    {
+        IntegrityState.Valid => "ok", IntegrityState.Damaged => "bad", IntegrityState.Unknown => "unknown", _ => "",
+    };
+
+    public string IntegrityText => File.Integrity switch
+    {
+        IntegrityState.Valid => "✓ Valid", IntegrityState.Damaged => "✗ Damaged", IntegrityState.Unknown => "– cannot verify", _ => "",
+    };
+
+    /// <summary>Refresh after chance/integrity changed</summary>
+    public void Refresh()
+    {
+        foreach (var p in new[] { nameof(ChanceKey), nameof(ChanceText), nameof(CanRecover), nameof(IntegrityKey), nameof(IntegrityText) })
+            OnPropertyChanged(p);
+        if (!CanRecover && _isChecked) { _isChecked = false; OnPropertyChanged(nameof(IsChecked)); }
+    }
+}
+
+public sealed class RecoveryViewModel : PageViewModel
+{
+    private static readonly Dictionary<string, string[]> TypeFilters = new()
+    {
+        ["All files"] = Array.Empty<string>(),
+        ["Images"] = new[] { "jpg", "jpeg", "png", "gif", "bmp", "heic", "heif", "avif", "webp", "tif", "tiff", "raw", "cr2", "cr3", "nef", "arw", "dng", "psd" },
+        ["Documents"] = new[] { "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "txt", "odt", "ods", "odp", "rtf", "csv", "md", "epub" },
+        ["Videos"] = new[] { "mp4", "mov", "avi", "mkv", "wmv", "m4v", "webm", "3gp" },
+        ["Music"] = new[] { "mp3", "flac", "wav", "m4a", "ogg", "aac", "wma" },
+        ["Archives"] = new[] { "zip", "rar", "7z", "tar", "gz", "iso" },
+        ["E-mails"] = new[] { "pst", "ost", "eml", "msg" },
+        ["Deep scan only"] = Array.Empty<string>(),
+    };
+
+    private static readonly HashSet<string> PreviewImageExts = new(StringComparer.OrdinalIgnoreCase)
+        { "jpg", "jpeg", "png", "gif", "bmp", "tif", "tiff", "ico", "webp", "heic", "heif", "avif" };
+    private static readonly HashSet<string> PreviewTextExts = new(StringComparer.OrdinalIgnoreCase)
+        { "txt", "csv", "log", "md", "xml", "json", "ini", "cfg", "html", "htm", "css", "js", "ts", "cs", "py", "sql", "ps1", "bat", "yml", "yaml", "reg", "rtf", "sqf", "hpp", "cpp", "h" };
+
+    private static readonly Dictionary<string, TimeSpan?> DateFilters = new()
+    {
+        ["Any time"] = null,
+        ["Last 24 hours"] = TimeSpan.FromDays(1),
+        ["Last 7 days"] = TimeSpan.FromDays(7),
+        ["Last 30 days"] = TimeSpan.FromDays(30),
+        ["Last year"] = TimeSpan.FromDays(365),
+    };
+
+    private RecoveryVolume? _volume;
+    private string _dateFilter = "Any time";
+    private string _sourceInfo = "";
+    private string? _scannedSource;
+    private bool _sourceIsImage;
+    private List<DeletedFile> _mftFiles = new();
+    private string _drive = "";
+    private string _filterText = "";
+    private string _typeFilter = "All files";
+    private bool _hideOverwritten = true;
+    private bool _keepFolders = true;
+    private string _summary = "Select a drive (or a disk image) and start searching for deleted files.";
+    private string _selectionText = "";
+    private readonly RecoveryProgress _progress = new();
+    private readonly DeepScanProgress _deepProgress = new();
+    private readonly ImageProgress _imageProgress = new();
+    private string _phase = "mft";
+
+    private RecoveryRowVm? _selectedRow;
+    private CancellationTokenSource? _previewCts;
+    private ImageSource? _previewImage;
+    private string? _previewText;
+    private string? _previewMessage;
+    private string _previewInfo = "";
+
+    public RecoveryViewModel()
+    {
+        // NTFS, FAT, exFAT and RAW removable drives
+        Drives = new ObservableCollection<string>(DriveInfo.GetDrives()
+            .Where(d => d.DriveType is DriveType.Fixed or DriveType.Removable)
+            .Where(d => { try { return !d.IsReady || d.DriveFormat is "NTFS" or "FAT" or "FAT32" or "exFAT"; } catch { return false; } })
+            .Select(d => d.Name[..2]));
+        _drive = Drives.FirstOrDefault() ?? "C:";
+        UpdateSourceInfo();
+
+        View = CollectionViewSource.GetDefaultView(Rows);
+        View.Filter = o => o is RecoveryRowVm r && Matches(r);
+        ScanCommand = new AsyncCommand(() => ScanAsync(deep: false), () => IsIdle && Drive.Length >= 2);
+        DeepScanCommand = new AsyncCommand(() => ScanAsync(deep: true), () => IsIdle && Drive.Length >= 2);
+        OpenImageCommand = new RelayCommand(OpenImage, () => IsIdle);
+        SaveImageCommand = new AsyncCommand(SaveImageAsync, () => IsIdle && IsDrive(Drive));
+        RecoverCommand = new AsyncCommand(RecoverAsync, () => IsIdle && Rows.Any(r => r.IsChecked));
+        CheckVisibleCommand = new RelayCommand(() => { foreach (var r in View.Cast<RecoveryRowVm>()) r.SetCheckedSilently(true); UpdateSelection(); }, () => IsIdle && Rows.Count > 0);
+        CheckNoneCommand = new RelayCommand(() => { foreach (var r in Rows) r.SetCheckedSilently(false); UpdateSelection(); }, () => IsIdle && Rows.Count > 0);
+        VerifyCommand = new AsyncCommand(VerifyAsync, () => IsIdle && Rows.Any(r => r.IsChecked));
+        WipeCommand = new AsyncCommand(WipeAsync, () => IsIdle && Rows.Any(r => r.IsChecked));
+        ExportCommand = new RelayCommand(Export, () => IsIdle && Rows.Count > 0);
+    }
+
+    public override string Title => "File recovery";
+    public override string Glyph => "\uE777"; // circular "restore" arrows
+
+    public ObservableCollection<string> Drives { get; }
+    public string Drive { get => _drive; set { if (SetProperty(ref _drive, value)) UpdateSourceInfo(); } }
+    /// <summary>File system and size of the selected source</summary>
+    public string SourceInfo { get => _sourceInfo; private set => SetProperty(ref _sourceInfo, value); }
+    public IEnumerable<string> TypeOptions => TypeFilters.Keys;
+    public IEnumerable<string> DateOptions => DateFilters.Keys;
+    public string DateFilter { get => _dateFilter; set { if (SetProperty(ref _dateFilter, value)) Refilter(); } }
+    public ObservableCollection<RecoveryRowVm> Rows { get; } = new();
+    public ICollectionView View { get; }
+    public string Summary { get => _summary; private set => SetProperty(ref _summary, value); }
+    public string SelectionText { get => _selectionText; private set => SetProperty(ref _selectionText, value); }
+    public bool IsElevated { get; } = Admin.IsElevated;
+    public string SupportedDeepFormats { get; } = "Deep scan reads all free space and recognizes files by their content even when the file system has forgotten them: " +
+                                                  string.Join(", ", CarveFormats.SupportedNames) + ".";
+
+    public string FilterText { get => _filterText; set { if (SetProperty(ref _filterText, value)) Refilter(); } }
+    public string TypeFilter { get => _typeFilter; set { if (SetProperty(ref _typeFilter, value)) Refilter(); } }
+    public bool HideOverwritten { get => _hideOverwritten; set { if (SetProperty(ref _hideOverwritten, value)) Refilter(); } }
+    public bool KeepFolders { get => _keepFolders; set => SetProperty(ref _keepFolders, value); }
+
+    public ICommand ScanCommand { get; }
+    public ICommand DeepScanCommand { get; }
+    public ICommand OpenImageCommand { get; }
+    public ICommand SaveImageCommand { get; }
+    public ICommand RecoverCommand { get; }
+    public ICommand CheckVisibleCommand { get; }
+    public ICommand CheckNoneCommand { get; }
+    public ICommand VerifyCommand { get; }
+    public ICommand WipeCommand { get; }
+    public ICommand ExportCommand { get; }
+
+    private void UpdateSourceInfo()
+    {
+        if (!IsDrive(_drive)) { SourceInfo = "Disk image · " + System.IO.Path.GetFileName(_drive); return; }
+        try
+        {
+            var d = new DriveInfo(_drive);
+            SourceInfo = d.IsReady
+                ? $"{d.DriveFormat} · {ByteSize.Format(d.TotalSize)} · {(d.DriveType == DriveType.Removable ? "removable" : "local disk")}"
+                : "No readable file system (RAW) – use the deep scan";
+        }
+        catch { SourceInfo = ""; }
+    }
+
+    // ------------------------------------------------------------------ preview
+
+    public RecoveryRowVm? SelectedRow
+    {
+        get => _selectedRow;
+        set { if (SetProperty(ref _selectedRow, value)) _ = LoadPreviewAsync(value); }
+    }
+
+    public ImageSource? PreviewImage { get => _previewImage; private set => SetProperty(ref _previewImage, value); }
+    public string? PreviewText { get => _previewText; private set => SetProperty(ref _previewText, value); }
+    public string? PreviewMessage { get => _previewMessage; private set => SetProperty(ref _previewMessage, value); }
+    public string PreviewInfo { get => _previewInfo; private set => SetProperty(ref _previewInfo, value); }
+
+    private async Task LoadPreviewAsync(RecoveryRowVm? row)
+    {
+        _previewCts?.Cancel();
+        var cts = _previewCts = new CancellationTokenSource();
+        PreviewImage = null;
+        PreviewText = null;
+        PreviewMessage = null;
+        PreviewInfo = "";
+        if (row is null) { PreviewMessage = "Select a file to see its preview."; return; }
+
+        var f = row.File;
+        PreviewInfo = string.Join("\n", new[]
+        {
+            f.IsCarved ? $"Type: {f.Kind} (found by deep scan)" : $"Path: {f.FullPath}",
+            $"Size: {ByteSize.Format(f.Size)} ({f.Size:N0} B)",
+            f.ModifiedUtc > DateTime.MinValue.AddDays(1) ? $"Modified: {f.ModifiedUtc.ToLocalTime():d MMM yyyy HH:mm}" : null,
+            $"Chance: {row.ChanceText}",
+            f.IsResident ? "Stored directly in the MFT record" : f.Fragments > 0 ? $"Fragments: {f.Fragments:N0} · first cluster {f.FirstCluster:N0}" : null,
+            f.Note is null ? null : "Layout: " + f.Note,
+        }.Where(x => x is not null));
+
+        var vol = _volume;
+        if (vol is null) return;
+        if (f.Chance is RecoveryChance.Overwritten or RecoveryChance.Unsupported)
+        {
+            PreviewMessage = f.Chance == RecoveryChance.Overwritten
+                ? "No preview – another file has already overwritten the content."
+                : "No preview – the file is compressed or encrypted by NTFS.";
+            return;
+        }
+
+        var ext = row.Extension;
+        bool image = PreviewImageExts.Contains(ext) && f.Size <= 48L << 20;
+        int max = image ? (int)f.Size : 64 * 1024;
+        PreviewMessage = "Loading preview…";
+        try
+        {
+            var result = await Task.Run(() =>
+            {
+                var data = vol.ReadContent(f, max);
+                if (cts.IsCancellationRequested) return default;
+                if (image)
+                {
+                    try
+                    {
+                        var bi = new BitmapImage();
+                        bi.BeginInit();
+                        bi.CacheOption = BitmapCacheOption.OnLoad;
+                        bi.DecodePixelWidth = 640;
+                        bi.StreamSource = new MemoryStream(data);
+                        bi.EndInit();
+                        bi.Freeze();
+                        return (Image: (ImageSource?)bi, Text: (string?)null, Message: (string?)null);
+                    }
+                    catch
+                    {
+                        return (null, HexDump(data, 512), "The image cannot be decoded – its data may be damaged or the format needs a codec. First bytes:");
+                    }
+                }
+                if (PreviewTextExts.Contains(ext) || LooksLikeText(data))
+                    return (null, DecodeText(data), null);
+                return (null, HexDump(data, 1024), "Binary file – first bytes:");
+            }, cts.Token);
+            if (cts.IsCancellationRequested) return;
+            PreviewImage = result.Image;
+            PreviewText = result.Text;
+            PreviewMessage = result.Message;
+
+            // structure check of the whole file (quick for most files)
+            if (f.Integrity == IntegrityState.NotChecked && CarveFormats.CanVerify(ext) && f.Size <= 256L << 20)
+            {
+                await Task.Run(() => vol.CheckIntegrity(f), cts.Token);
+                row.Refresh();
+            }
+            if (!cts.IsCancellationRequested && f.Integrity is IntegrityState.Valid or IntegrityState.Damaged)
+                PreviewInfo += f.Integrity == IntegrityState.Valid
+                    ? "\nStructure: ✓ complete and consistent"
+                    : "\nStructure: ✗ damaged – the file will probably not open correctly";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (!cts.IsCancellationRequested) PreviewMessage = "Preview failed: " + ex.Message;
+        }
+    }
+
+    private static bool LooksLikeText(byte[] data)
+    {
+        if (data.Length == 0) return false;
+        if (data.Length >= 2 && ((data[0] == 0xFF && data[1] == 0xFE) || (data[0] == 0xFE && data[1] == 0xFF))) return true;
+        int n = Math.Min(data.Length, 4096), bad = 0;
+        for (int i = 0; i < n; i++)
+        {
+            byte b = data[i];
+            if (b == 0) return false;
+            if (b < 0x09 || (b > 0x0D && b < 0x20)) bad++;
+        }
+        return bad * 20 < n;
+    }
+
+    private static string DecodeText(byte[] data)
+    {
+        string text;
+        if (data.Length >= 2 && data[0] == 0xFF && data[1] == 0xFE) text = System.Text.Encoding.Unicode.GetString(data, 2, data.Length - 2);
+        else if (data.Length >= 2 && data[0] == 0xFE && data[1] == 0xFF) text = System.Text.Encoding.BigEndianUnicode.GetString(data, 2, data.Length - 2);
+        else text = System.Text.Encoding.UTF8.GetString(data);
+        return text.Length > 20_000 ? text[..20_000] + "\n…" : text;
+    }
+
+    private static string HexDump(byte[] data, int max)
+    {
+        var sb = new System.Text.StringBuilder();
+        int n = Math.Min(max, data.Length);
+        for (int off = 0; off < n; off += 16)
+        {
+            sb.Append(off.ToString("X6")).Append("  ");
+            for (int i = 0; i < 16; i++) sb.Append(off + i < n ? data[off + i].ToString("X2") + " " : "   ");
+            sb.Append(' ');
+            for (int i = 0; i < 16 && off + i < n; i++) { byte b = data[off + i]; sb.Append(b is >= 0x20 and < 0x7F ? (char)b : '.'); }
+            sb.Append('\n');
+        }
+        return sb.ToString();
+    }
+
+    // ------------------------------------------------------------------ filtering
+
+    private bool Matches(RecoveryRowVm r)
+    {
+        if (_hideOverwritten && !r.CanRecover) return false;
+        if (_typeFilter == "Deep scan only" && !r.File.IsCarved) return false;
+        if (DateFilters.TryGetValue(_dateFilter, out var age) && age is { } a &&
+            (r.ModifiedUtc <= DateTime.MinValue.AddDays(1) || r.ModifiedUtc < DateTime.UtcNow - a)) return false;
+        if (TypeFilters.TryGetValue(_typeFilter, out var exts) && exts.Length > 0 && !exts.Contains(r.Extension)) return false;
+        if (!string.IsNullOrWhiteSpace(_filterText) &&
+            !r.Name.Contains(_filterText, StringComparison.CurrentCultureIgnoreCase) &&
+            !r.Folder.Contains(_filterText, StringComparison.CurrentCultureIgnoreCase)) return false;
+        return true;
+    }
+
+    private void Refilter()
+    {
+        View.Refresh();
+        UpdateSelection();
+    }
+
+    private void UpdateSelection()
+    {
+        var sel = Rows.Where(r => r.IsChecked).ToList();
+        int visible = View.Cast<object>().Count();
+        SelectionText = $"Shown: {visible:N0} of {Rows.Count:N0}" + (sel.Count > 0 ? $" · selected {sel.Count:N0} ({ByteSize.Format(sel.Sum(r => r.Size))})" : "");
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    // ------------------------------------------------------------------ scanning
+
+    private static bool IsDrive(string source) => source.Length == 2 && source[1] == ':';
+
+    private void OpenImage()
+    {
+        var path = Dialogs.OpenFile("Disk images (*.img;*.dd;*.raw;*.bin;*.ima)|*.img;*.dd;*.raw;*.bin;*.ima|All files|*.*",
+            "Open an NTFS disk image");
+        if (path is null) return;
+        if (!Drives.Contains(path)) Drives.Add(path);
+        Drive = path;
+    }
+
+    private async Task ScanAsync(bool deep)
+    {
+        var source = Drive;
+        bool isImage = !IsDrive(source);
+        if (!isImage && !Admin.IsElevated)
+        {
+            if (Dialogs.Confirm("Searching for deleted files reads the disk directly and needs administrator rights.\n\nRestart Purgia as administrator?"))
+                if (Admin.RestartElevated()) Application.Current.Shutdown();
+            return;
+        }
+
+        bool reuse = deep && _volume is not null && _scannedSource == source;
+        string label = isImage ? System.IO.Path.GetFileName(source) : source;
+        if (!reuse)
+        {
+            Rows.Clear();
+            SelectedRow = null;
+            _volume?.Dispose();
+            _volume = null;
+            _mftFiles = new();
+        }
+        else
+        {
+            foreach (var r in Rows.Where(r => r.File.IsCarved).ToList()) Rows.Remove(r);
+        }
+        _progress.RecordsDone = 0; _progress.RecordsTotal = 0; _progress.Found = 0;
+        _deepProgress.ClustersDone = 0; _deepProgress.ClustersTotal = 0; _deepProgress.Found = 0;
+
+        await RunBusyAsync(deep ? $"Deep scan of {label}…" : $"Searching for deleted files on {label}…", async ct =>
+        {
+            if (!reuse)
+            {
+                _phase = "mft";
+                var vol = await Task.Run(() => RecoveryVolume.Open(source), ct);
+                if (!vol.SupportsQuickScan && !deep)
+                {
+                    _volume = vol;
+                    _scannedSource = source;
+                    _sourceIsImage = isImage;
+                    Summary = $"{label}: the file system is unknown or damaged (RAW), so file names cannot be read. " +
+                              "Run the deep scan – it finds photos, documents, videos and archives by their content.";
+                    StatusText = "Use the deep scan.";
+                    return;
+                }
+                var files = await Task.Run(() => vol.Scan(_progress, ct), ct);
+                _volume = vol;
+                _scannedSource = source;
+                _sourceIsImage = isImage;
+                _mftFiles = files;
+                using (new GroupingSuspender(View))
+                    foreach (var f in files.OrderByDescending(f => f.ModifiedUtc)) Rows.Add(new RecoveryRowVm(f, UpdateSelection));
+            }
+
+            int carvedCount = 0;
+            if (deep && _volume is { } v)
+            {
+                _phase = "deep";
+                var known = _mftFiles;
+                var carved = await Task.Run(() => v.DeepScan(_deepProgress, ct, known), ct);
+                carvedCount = carved.Count;
+                using (new GroupingSuspender(View))
+                    foreach (var f in carved) Rows.Add(new RecoveryRowVm(f, UpdateSelection));
+            }
+
+            int good = _mftFiles.Count(f => f.Chance == RecoveryChance.Excellent);
+            string fs = _volume?.FileSystem ?? "";
+            Summary = $"{fs}: found {_mftFiles.Count:N0} deleted files on {label} – {good:N0} with an excellent chance of recovery." +
+                      (deep ? $" Deep scan found another {carvedCount:N0} files in free space (original names are unknown)." :
+                              " Missing a file? Try the deep scan.");
+            Refilter();
+            StatusText = deep ? "Deep scan finished." : "Search finished.";
+        },
+        () => _phase == "deep"
+            ? $"Free space {(double)_deepProgress.ClustersDone / Math.Max(1, _deepProgress.ClustersTotal):P0} · found {_deepProgress.Found:N0}"
+            : $"MFT {_progress.RecordsDone:N0} / {_progress.RecordsTotal:N0} · found {_progress.Found:N0}",
+        () => _phase == "deep"
+            ? _deepProgress.ClustersTotal > 0 ? (double)_deepProgress.ClustersDone / _deepProgress.ClustersTotal : null
+            : _progress.RecordsTotal > 0 ? (double)_progress.RecordsDone / _progress.RecordsTotal : null);
+    }
+
+    // ------------------------------------------------------------------ drive image
+
+    private async Task SaveImageAsync()
+    {
+        var drive = Drive;
+        if (!IsDrive(drive)) return;
+        if (!Admin.IsElevated)
+        {
+            if (Dialogs.Confirm("Creating a drive image reads the disk directly and needs administrator rights.\n\nRestart Purgia as administrator?"))
+                if (Admin.RestartElevated()) Application.Current.Shutdown();
+            return;
+        }
+        var target = Dialogs.SaveFile($"{drive[0]}-drive-{DateTime.Now:yyyy-MM-dd}.img", "Disk image (*.img)|*.img");
+        if (target is null) return;
+        var targetRoot = System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(target)) ?? "";
+        if (targetRoot.StartsWith(drive, StringComparison.OrdinalIgnoreCase))
+        {
+            Dialogs.Error($"The image must be saved to another drive than {drive} – it is as large as the whole drive and would overwrite the deleted files.");
+            return;
+        }
+        if (System.IO.File.Exists(target)) System.IO.File.Delete(target);
+
+        _phase = "image";
+        bool done = false;
+        await RunBusyAsync($"Saving an image of {drive}…", async ct =>
+        {
+            using var vol = await Task.Run(() => RecoveryVolume.Open(drive), ct);
+            long size = vol.ImageLength;
+            long free = new DriveInfo(targetRoot).AvailableFreeSpace;
+            if (free < size)
+                throw new IOException($"Not enough space on {targetRoot}: the image needs {ByteSize.Format(size)}, free is {ByteSize.Format(free)}.");
+            try { await Task.Run(() => vol.CreateImage(target, _imageProgress, ct), ct); }
+            catch { try { System.IO.File.Delete(target); } catch { } throw; }
+            done = true;
+            StatusText = $"Image saved: {target}";
+        },
+        () => $"{ByteSize.Format(_imageProgress.BytesDone)} / {ByteSize.Format(_imageProgress.BytesTotal)}" +
+              (_imageProgress.BadSectors > 0 ? $" · {_imageProgress.BadSectors:N0} unreadable sectors" : ""),
+        () => _imageProgress.BytesTotal > 0 ? (double)_imageProgress.BytesDone / _imageProgress.BytesTotal : null);
+
+        if (done && Dialogs.Confirm($"The image of {drive} was saved to:\n{target}" +
+                                     (_imageProgress.BadSectors > 0 ? $"\n\n{_imageProgress.BadSectors:N0} unreadable sectors were filled with zeros." : "") +
+                                     "\n\nSearch for deleted files in the image now? Working with the image does not touch the drive at all."))
+        {
+            if (!Drives.Contains(target)) Drives.Add(target);
+            Drive = target;
+            await ScanAsync(deep: false);
+        }
+    }
+
+    // ------------------------------------------------------------------ recovery
+
+    private async Task RecoverAsync()
+    {
+        var rows = Rows.Where(r => r.IsChecked).ToList();
+        if (_volume is null || _scannedSource is null || rows.Count == 0) return;
+        var target = Dialogs.PickFolder(null, "Where to save recovered files (preferably another drive!)");
+        if (target is null) return;
+
+        var targetRoot = System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(target)) ?? "";
+        bool sameDrive = !_sourceIsImage && targetRoot.StartsWith(_scannedSource, StringComparison.OrdinalIgnoreCase);
+        long total = rows.Sum(r => r.Size);
+        // same drive: buffer everything first so files can't overwrite each other
+        long memoryBudget = Math.Min(2L << 30, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 3);
+        bool buffered = sameDrive && total <= memoryBudget && rows.All(r => r.Size < int.MaxValue);
+        if (sameDrive)
+        {
+            var msg = $"The target folder is on the same drive ({_scannedSource}) you are recovering from.\n\n" +
+                      "Every recovered file is written into free space of this drive, so it can permanently overwrite other deleted files " +
+                      "you may still want. Recovering to another drive or a USB stick is always safer.\n\n" +
+                      (buffered
+                          ? "Purgia will first read all selected files into memory and only then write them, so they cannot damage each other."
+                          : $"The selection ({ByteSize.Format(total)}) is too large to buffer in memory – later files may be damaged by earlier ones. Consider recovering in smaller batches.") +
+                      $"\n\nRecover to {_scannedSource} anyway?";
+            if (!Dialogs.Confirm(msg, "Purgia – recover to the same drive?")) return;
+        }
+
+        int ok = 0, fail = 0;
+        var errors = new List<string>();
+        var vol = _volume;
+        bool keepFolders = KeepFolders;
+        await RunBusyAsync("Recovering files…", async ct =>
+        {
+            await Task.Run(() =>
+            {
+                var buffers = new Dictionary<RecoveryRowVm, byte[]>();
+                if (buffered)
+                {
+                    foreach (var r in rows)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        try { buffers[r] = vol.ReadContent(r.File, (int)r.Size); }
+                        catch (Exception ex) when (ex is not OperationCanceledException) { LiveLog.Warn($"Could not read · {r.Name}: {ex.Message}"); }
+                    }
+                    LiveLog.Info($"Read {buffers.Count:N0} files ({ByteSize.Format(buffers.Values.Sum(b => (long)b.Length))}) into memory – writing");
+                }
+
+                foreach (var r in rows)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    try
+                    {
+                        var folder = keepFolders
+                            ? System.IO.Path.Combine(target, string.Join('\\', r.Folder.Split('\\', StringSplitOptions.RemoveEmptyEntries).Select(Sanitize)))
+                            : target;
+                        Directory.CreateDirectory(folder);
+                        var path = UniquePath(System.IO.Path.Combine(folder, Sanitize(r.Name)));
+                        if (buffered)
+                        {
+                            if (!buffers.TryGetValue(r, out var data)) throw new IOException("the file could not be read");
+                            using var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+                            fs.Write(data);
+                        }
+                        else vol.Recover(r.File, path, ct);
+                        if (r.File.ModifiedUtc > DateTime.MinValue.AddDays(1))
+                            try { System.IO.File.SetLastWriteTimeUtc(path, r.File.ModifiedUtc); } catch { }
+                        LiveLog.Done($"Recovered · {r.File.FullPath} → {path}");
+                        ok++;
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        fail++;
+                        errors.Add($"{r.Name}: {ex.Message}");
+                        LiveLog.Warn($"Could not recover · {r.Name}: {ex.Message}");
+                    }
+                }
+            }, ct);
+            StatusText = $"Recovered: {ok}" + (fail > 0 ? $", failed: {fail}" : "");
+        });
+
+        var report = $"Recovered files: {ok}\nSaved to: {target}";
+        if (rows.Any(r => r.File.Chance == RecoveryChance.Partial))
+            report += "\n\nFiles with a partial chance may be damaged (another file overwrote part of the content).";
+        if (rows.Any(r => r.File.IsCarved))
+            report += "\n\nFiles from the deep scan have generated names – rename them after checking the content.";
+        if (errors.Count > 0) report += "\n\n" + string.Join("\n", errors.Take(10));
+        Dialogs.Info(report);
+        if (ok > 0) Dialogs.OpenFolder(target);
+    }
+
+    // ------------------------------------------------------------------ integrity, wipe, export
+
+    private async Task VerifyAsync()
+    {
+        var rows = Rows.Where(r => r.IsChecked).ToList();
+        if (_volume is not { } vol || rows.Count == 0) return;
+        int valid = 0, damaged = 0, unknown = 0, i = 0;
+        await RunBusyAsync("Checking file structure…", async ct =>
+        {
+            LiveLog.Section($"Structure check of {rows.Count:N0} files");
+            foreach (var r in rows)
+            {
+                ct.ThrowIfCancellationRequested();
+                i++;
+                var state = await Task.Run(() => vol.CheckIntegrity(r.File), ct);
+                r.Refresh();
+                switch (state)
+                {
+                    case IntegrityState.Valid: valid++; break;
+                    case IntegrityState.Damaged: damaged++; LiveLog.Warn($"Damaged · {r.File.FullPath}"); break;
+                    default: unknown++; break;
+                }
+            }
+            StatusText = $"Valid: {valid} · damaged: {damaged} · cannot verify: {unknown}";
+            LiveLog.Done(StatusText);
+        }, () => $"{i:N0} / {rows.Count:N0}", () => rows.Count > 0 ? (double)i / rows.Count : null);
+    }
+
+    private async Task WipeAsync()
+    {
+        if (_volume is not { } vol) return;
+        if (vol.WipeUnavailableReason is { } why) { Dialogs.Info(why); return; }
+        if (!Admin.IsElevated) { Dialogs.Info("Secure overwrite needs administrator rights – use “Run as administrator” at the bottom left."); return; }
+        var all = Rows.Where(r => r.IsChecked).ToList();
+        var rows = all.Where(r => !r.File.IsResident).ToList();
+        if (rows.Count == 0)
+        {
+            Dialogs.Info("The checked files are so small that NTFS stores them inside their MFT records – their data cannot be overwritten this way.");
+            return;
+        }
+        string ssd = Defragmenter.IsSsd(vol.Source) == true
+            ? "\n\nThis is an SSD: Windows usually erases deleted data on SSDs by itself (TRIM), so the data may already be gone."
+            : "";
+        string skipped = all.Count > rows.Count ? $"\n\n{all.Count - rows.Count:N0} very small files stored inside the MFT will be skipped." : "";
+        if (!Dialogs.Confirm($"Securely overwrite the remaining data of {rows.Count:N0} deleted files ({ByteSize.Format(rows.Sum(r => r.Size))})?\n\n" +
+                             "Their content will be replaced with zeros and can NEVER be recovered – not by Purgia or any other tool. " +
+                             "Only clusters that are still free are overwritten; existing files are not touched." + ssd + skipped, "Purgia – secure overwrite"))
+            return;
+        int ok = 0;
+        long clusters = 0;
+        var errors = new List<string>();
+        await RunBusyAsync("Securely overwriting…", async ct =>
+        {
+            LiveLog.Section($"Secure overwrite of {rows.Count:N0} deleted files on {vol.Source}");
+            foreach (var r in rows)
+            {
+                ct.ThrowIfCancellationRequested();
+                try { clusters += await Task.Run(() => vol.Wipe(r.File, ct), ct); ok++; }
+                catch (Exception ex) when (ex is not OperationCanceledException) { errors.Add($"{r.Name}: {ex.Message}"); LiveLog.Warn($"Not overwritten · {r.Name}: {ex.Message}"); }
+                r.Refresh();
+            }
+            StatusText = $"Overwritten: {ok}" + (errors.Count > 0 ? $", failed: {errors.Count}" : "");
+        });
+        Dialogs.Info($"Securely overwritten: {ok} of {rows.Count} files ({ByteSize.Format(clusters * vol.ClusterSize)})." +
+                     (errors.Count > 0 ? "\n\nFailed:\n" + string.Join("\n", errors.Take(10)) + $"\n\nDetails are in the log: {Log.LogDirectory}" : ""));
+        UpdateSelection();
+    }
+
+    private void Export()
+    {
+        var path = Dialogs.SaveFile($"deleted-files-{DateTime.Now:yyyy-MM-dd}.csv");
+        if (path is null) return;
+        static string Q(string? v) => "\"" + (v ?? "").Replace("\"", "\"\"") + "\"";
+        var sb = new System.Text.StringBuilder("Name;Folder;Size;Modified;Chance;Integrity;Fragments;Note\r\n");
+        foreach (var r in View.Cast<RecoveryRowVm>())
+            sb.Append(Q(r.Name)).Append(';').Append(Q(r.Folder)).Append(';').Append(r.Size).Append(';')
+              .Append(r.ModifiedUtc > DateTime.MinValue.AddDays(1) ? r.ModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "").Append(';')
+              .Append(Q(r.ChanceText)).Append(';').Append(Q(r.IntegrityText)).Append(';').Append(r.Fragments).Append(';').Append(Q(r.Note)).Append("\r\n");
+        try
+        {
+            System.IO.File.WriteAllText(path, sb.ToString(), new System.Text.UTF8Encoding(true));
+            StatusText = $"Exported {View.Cast<object>().Count():N0} rows · {path}";
+        }
+        catch (Exception ex) { Dialogs.Error($"Export failed: {ex.Message}"); }
+    }
+
+    private static string Sanitize(string name)
+    {
+        foreach (var c in System.IO.Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+        return name.Length == 0 ? "_" : name;
+    }
+
+    private static string UniquePath(string path)
+    {
+        if (!System.IO.File.Exists(path)) return path;
+        var dir = System.IO.Path.GetDirectoryName(path)!;
+        var stem = System.IO.Path.GetFileNameWithoutExtension(path);
+        var ext = System.IO.Path.GetExtension(path);
+        for (int i = 2; ; i++)
+        {
+            var p = System.IO.Path.Combine(dir, $"{stem} ({i}){ext}");
+            if (!System.IO.File.Exists(p)) return p;
+        }
+    }
+}
+
+// ======================================================================== Defragmentation
+
+public sealed class FragRowVm : ObservableObject
+{
+    private bool _isChecked = true;
+    private int _fragments;
+    private string _state = "";
+
+    public FragRowVm(FragmentedFile f) { File = f; _fragments = f.Fragments; }
+    public FragmentedFile File { get; }
+    public string Path => File.Path;
+    public long Size => File.Size;
+    public int Fragments { get => _fragments; set => SetProperty(ref _fragments, value); }
+    public bool IsChecked { get => _isChecked; set => SetProperty(ref _isChecked, value); }
+    public string State { get => _state; set => SetProperty(ref _state, value); }
+}
+
+public sealed class DefragViewModel : PageViewModel
+{
+    private string _drive;
+    private string _mediaText = "";
+    private bool? _isSsd;
+    private double[] _mapCells = Array.Empty<double>();
+    private bool[] _mapMarked = Array.Empty<bool>();
+    private VolumeMap? _map;
+    private string _mapText = "The disk map appears after loading (requires administrator rights).";
+    private string _summary = "";
+    private volatile string _live = "";
+
+    public DefragViewModel()
+    {
+        Drives = DriveInfo.GetDrives()
+            .Where(d => { try { return d.IsReady && d.DriveType == DriveType.Fixed && d.DriveFormat == "NTFS"; } catch { return false; } })
+            .Select(d => d.Name[..2]).ToList();
+        _drive = Drives.FirstOrDefault() ?? "C:";
+
+        LoadMapCommand = new AsyncCommand(LoadMapAsync, () => IsIdle);
+        AnalyzeCommand = new AsyncCommand(() => AnalyzeAsync(null), () => IsIdle);
+        AnalyzeFolderCommand = new AsyncCommand(AnalyzeFolderAsync, () => IsIdle);
+        DefragSelectedCommand = new AsyncCommand(DefragSelectedAsync, () => IsIdle && Files.Any(f => f.IsChecked));
+        OptimizeDriveCommand = new AsyncCommand(() => RunDefragExeAsync("/O /U /V", "Drive optimization"), () => IsIdle);
+        AnalyzeDriveCommand = new AsyncCommand(() => RunDefragExeAsync("/A /U /V", "Drive analysis (Windows)"), () => IsIdle);
+        UpdateMedia();
+    }
+
+    public override string Title => "Defragmentation";
+    public override string Glyph => "";
+
+    public List<string> Drives { get; }
+    public string Drive
+    {
+        get => _drive;
+        set
+        {
+            if (!SetProperty(ref _drive, value)) return;
+            Files.Clear();
+            MapCells = Array.Empty<double>();
+            MapMarked = Array.Empty<bool>();
+            Summary = "";
+            UpdateMedia();
+        }
+    }
+
+    public string MediaText { get => _mediaText; private set => SetProperty(ref _mediaText, value); }
+    public bool IsSsd => _isSsd == true;
+    public double[] MapCells { get => _mapCells; private set => SetProperty(ref _mapCells, value); }
+    public bool[] MapMarked { get => _mapMarked; private set => SetProperty(ref _mapMarked, value); }
+    public string MapText { get => _mapText; private set => SetProperty(ref _mapText, value); }
+    public string Summary { get => _summary; private set => SetProperty(ref _summary, value); }
+    public ObservableCollection<FragRowVm> Files { get; } = new();
+
+    public ICommand LoadMapCommand { get; }
+    public ICommand AnalyzeCommand { get; }
+    public ICommand AnalyzeFolderCommand { get; }
+    public ICommand DefragSelectedCommand { get; }
+    public ICommand OptimizeDriveCommand { get; }
+    public ICommand AnalyzeDriveCommand { get; }
+
+    private void UpdateMedia()
+    {
+        _isSsd = Defragmenter.IsSsd(_drive);
+        MediaText = _isSsd switch
+        {
+            true => "SSD – defragmentation is not needed and would only wear the drive. Use “Optimize drive” (TRIM).",
+            false => "HDD – defragmentation speeds up loading of fragmented files.",
+            _ => "The drive type could not be determined.",
+        };
+        OnPropertyChanged(nameof(IsSsd));
+    }
+
+    private bool EnsureAdmin(string what)
+    {
+        if (Admin.IsElevated) return true;
+        if (Dialogs.Confirm($"{what} needs administrator rights.\n\nRestart Purgia as administrator?"))
+            if (Admin.RestartElevated()) Application.Current.Shutdown();
+        return false;
+    }
+
+    private async Task LoadMapAsync()
+    {
+        if (!EnsureAdmin("Disk map")) return;
+        await RunBusyAsync("Loading disk map…", async _ =>
+        {
+            LiveLog.Section($"Disk map {_drive}");
+            var map = await Task.Run(() => Defragmenter.BuildMap(_drive, 2400));
+            _map = map;
+            MapCells = map.Used;
+            UpdateMarks();
+            long total = map.TotalClusters * map.ClusterSize, free = map.FreeClusters * map.ClusterSize;
+            MapText = $"{_drive} · {ByteSize.Format(total)} · free {ByteSize.Format(free)} · 1 cell ≈ {ByteSize.Format(map.ClustersPerCell * map.ClusterSize)}";
+            LiveLog.Done(MapText);
+            StatusText = "Map loaded.";
+        });
+    }
+
+    private void UpdateMarks()
+    {
+        if (_map is null) return;
+        var marks = new bool[_map.Used.Length];
+        foreach (var f in Files)
+            foreach (var e in f.File.Extents)
+                if (e.Lcn >= 0)
+                {
+                    long cell = e.Lcn / _map.ClustersPerCell;
+                    if (cell < marks.Length) marks[cell] = true;
+                }
+        MapMarked = marks;
+    }
+
+    /// <summary>Analyze one folder (any file size)</summary>
+    private async Task AnalyzeFolderAsync()
+    {
+        if (Dialogs.PickFolder(null, "Folder to analyze and defragment") is not { } folder) return;
+        var drive = System.IO.Path.GetPathRoot(folder)?[..2] ?? "";
+        if (!Drives.Contains(drive, StringComparer.OrdinalIgnoreCase))
+        {
+            Dialogs.Error("The folder must be on a local NTFS drive.");
+            return;
+        }
+        if (!string.Equals(Drive, drive, StringComparison.OrdinalIgnoreCase)) Drive = Drives.First(d => d.Equals(drive, StringComparison.OrdinalIgnoreCase));
+        await AnalyzeAsync(folder);
+    }
+
+    private async Task AnalyzeAsync(string? folder)
+    {
+        var root = folder ?? _drive + "\\";
+        long minSize = folder is null ? 1024 * 1024 : 0;
+        Files.Clear();
+        await RunBusyAsync($"Analyzing fragmentation of {root}…", async ct =>
+        {
+            var report = await Task.Run(() => Defragmenter.Analyze(root, minSize, folder is null ? 500 : 5000, new SyncProgress(p => _live = p), ct), ct);
+            foreach (var f in report.Files) Files.Add(new FragRowVm(f));
+            double pct = report.FilesChecked == 0 ? 0 : (double)report.FragmentedFiles / report.FilesChecked;
+            Summary = $"{(folder is null ? "Checked files ≥ 1 MB" : "Checked files in " + folder)}: {report.FilesChecked:N0} · fragmented: {report.FragmentedFiles:N0} ({pct:P1})" +
+                      (report.Files.Count > 0 ? $" · the worst has {report.Files[0].Fragments:N0} fragments" : "");
+            UpdateMarks();
+            StatusText = "Analysis finished.";
+        }, () => _live);
+    }
+
+    private async Task DefragSelectedAsync()
+    {
+        if (_isSsd == true && !Dialogs.Confirm("This is an SSD. Defragmentation will not help it and only wears it out.\n\nReally continue?"))
+            return;
+        if (!EnsureAdmin("File defragmentation")) return;
+        var rows = Files.Where(f => f.IsChecked).ToList();
+        int improved = 0;
+        var errors = new List<string>();
+        await RunBusyAsync("Defragmenting files…", async ct =>
+        {
+            LiveLog.Section($"Defragmenting {rows.Count} files");
+            foreach (var r in rows)
+            {
+                ct.ThrowIfCancellationRequested();
+                r.State = "Moving…";
+                _live = r.Path;
+                try
+                {
+                    int before = r.Fragments;
+                    int after = await Task.Run(() => Defragmenter.DefragmentFile(r.Path, ct), ct);
+                    r.Fragments = after;
+                    r.State = after <= 1 ? "✓ Contiguous" : $"{after} fragments";
+                    r.IsChecked = after > 1;
+                    if (after < before) improved++;
+                    LiveLog.Done($"{before} → {after} fragments · {r.Path}");
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    r.State = "Error: " + ex.Message;
+                    errors.Add($"{System.IO.Path.GetFileName(r.Path)}: {ex.Message}");
+                    LiveLog.Warn($"{r.Path}: {ex.Message}");
+                }
+            }
+            StatusText = $"Defragmented files: {improved} of {rows.Count}";
+        }, () => _live);
+        if (errors.Count > 0)
+            Dialogs.Info($"Defragmented: {improved} of {rows.Count} files.\n\nNot moved:\n" + string.Join("\n", errors.Take(8)) +
+                         (errors.Count > 8 ? $"\n… and {errors.Count - 8} more" : "") +
+                         "\n\nFiles opened by running programs (with an exclusive lock) cannot be moved – close the program and try again.");
+        if (_map is not null && LoadMapCommand.CanExecute(null)) LoadMapCommand.Execute(null);
+    }
+
+    private async Task RunDefragExeAsync(string args, string title)
+    {
+        if (!EnsureAdmin(title)) return;
+        var tool = new SystemTool
+        {
+            Id = "defrag.custom", Name = title, Description = "", Action = ToolAction.RunCommand, RequiresAdmin = true,
+            Commands = { ("defrag.exe", $"{_drive} {args}") },
+        };
+        await RunBusyAsync($"{title}…", async ct =>
+        {
+            int code = await SystemToolCatalog.RunAsync(tool, l => _live = l, ct);
+            StatusText = code == 0 ? $"{title}: done." : $"{title}: code {code}.";
+        }, () => _live);
+    }
+
+    /// <summary>IProgress without UI marshaling</summary>
+    private sealed class SyncProgress(Action<string> report) : IProgress<string>
+    {
+        public void Report(string value) => report(value);
+    }
+}

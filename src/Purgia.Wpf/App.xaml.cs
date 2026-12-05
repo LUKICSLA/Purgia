@@ -1,0 +1,209 @@
+using System.Reflection;
+using System.Windows;
+using System.Windows.Threading;
+using Purgia.Core.Cleaning;
+using Purgia.Core.IO;
+using Purgia.Core.SystemTools;
+using Purgia.Core.Util;
+using Purgia.Wpf.Services;
+
+namespace Purgia.Wpf;
+
+public partial class App : Application
+{
+    public static AppSettings Settings { get; private set; } = new();
+
+    /// <summary>This process runs in monitoring mode (--tray)</summary>
+    public static bool IsTrayProcess => _tray is not null;
+
+    private static TrayMonitor? _tray;
+    private static Mutex? _trayMutex;
+
+    /// <summary>Reloads settings from disk</summary>
+    public static void ReloadSettings()
+    {
+        Settings = SettingsStore.Load();
+        ApplyRuntimeSettings();
+    }
+
+    public static string Version { get; } =
+        Assembly.GetExecutingAssembly().GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.0.0";
+
+    public static void SaveSettings()
+    {
+        ApplyRuntimeSettings();
+        SettingsStore.Save(Settings);
+    }
+
+    /// <summary>Applies core settings</summary>
+    private static void ApplyRuntimeSettings()
+    {
+        Log.Enabled = Settings.WriteLog;
+        ScanTuning.MaxThreads = Settings.ScanThreads;
+        ScanTuning.SetSkippedDirectories(Settings.SkipVirtualizedFolders
+            ? ScanTuning.DefaultVirtualizedDirectories()
+            : Enumerable.Empty<string>());
+    }
+
+    /// <summary>Custom rules changed in Settings</summary>
+    public static event Action? CustomRulesChanged;
+    public static void RaiseCustomRulesChanged() => CustomRulesChanged?.Invoke();
+
+    public static void ReplaceSettings(AppSettings s)
+    {
+        Settings = s;
+        SaveSettings();
+    }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        Settings = SettingsStore.Load();
+        ApplyRuntimeSettings();
+        Log.Prune(Math.Max(1, Settings.KeepLogsDays));
+
+        DispatcherUnhandledException += OnUnhandled;
+        base.OnStartup(e);
+
+        var args = e.Args;
+        if (args.Any(a => a.Equals("--auto-clean", StringComparison.OrdinalIgnoreCase)))
+        {
+            RunAutoClean();
+            Shutdown();
+            return;
+        }
+
+        if (args.Any(a => a.Equals("--tray", StringComparison.OrdinalIgnoreCase)))
+        {
+            StartTray();
+            return;
+        }
+
+        var window = new MainWindow();
+        MainWindow = window;
+        window.Show();
+        if (window.DataContext is ViewModels.MainViewModel mainVm) _ = mainVm.CheckAppUpdateAsync();
+        RefreshIntegrations();
+
+        int i = Array.FindIndex(args, a => a.Equals("--analyze", StringComparison.OrdinalIgnoreCase));
+        if (i >= 0 && i + 1 < args.Length && Directory.Exists(args[i + 1].Trim('"')))
+        {
+            var path = args[i + 1].Trim('"');
+            window.Loaded += (_, _) => (window.DataContext as ViewModels.MainViewModel)?.AnalyzeFromCommandLine(path);
+        }
+    }
+
+    /// <summary>Re-registers integrations (new exe path, legacy names)</summary>
+    private static void RefreshIntegrations()
+    {
+        var exe = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(exe)) return;
+        var s = Settings;
+        Task.Run(() =>
+        {
+            try { if (s.ExplorerContextMenu) ExplorerIntegration.Install(exe); } catch (Exception ex) { Log.Write("INTEGRATION refresh: " + ex.Message); }
+            try { if (s.MonitorEnabled) TrayAutostart.Set(true, exe); } catch (Exception ex) { Log.Write("MONITOR refresh: " + ex.Message); }
+            try
+            {
+                var schedule = Enum.TryParse<AutoCleanSchedule>(s.AutoCleanSchedule, out var v) ? v : AutoCleanSchedule.Off;
+                AutoClean.MigrateLegacy(schedule, exe);
+            }
+            catch (Exception ex) { Log.Write("AUTOCLEAN refresh: " + ex.Message); }
+        });
+    }
+
+    private void StartTray()
+    {
+        _trayMutex = new Mutex(true, TrayMonitor.MutexName, out bool created);
+        if (!created) { Shutdown(); return; } // the monitor is already running
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        _tray = new TrayMonitor(OpenUi);
+
+        // another Purgia process (disabling in Settings) can stop the monitor
+        var exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, TrayMonitor.ExitEventName);
+        new Thread(() => { exitEvent.WaitOne(); Dispatcher.Invoke(() => Shutdown()); }) { IsBackground = true, Name = "Purgia.TrayExit" }.Start();
+    }
+
+    /// <summary>Shows the main window and optionally runs an action</summary>
+    public static void OpenUi(Action<ViewModels.MainViewModel>? then)
+    {
+        if (Current.MainWindow is MainWindow { IsVisible: true } existing)
+        {
+            if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
+            existing.Activate();
+            if (existing.DataContext is ViewModels.MainViewModel vm) then?.Invoke(vm);
+            return;
+        }
+        var w = new MainWindow();
+        Current.MainWindow = w;
+        w.Loaded += (_, _) =>
+        {
+            if (w.DataContext is not ViewModels.MainViewModel vm) return;
+            then?.Invoke(vm);
+            _ = vm.CheckAppUpdateAsync();
+        };
+        w.Show();
+        w.Activate();
+    }
+
+    /// <summary>Turns monitoring on/off</summary>
+    public static void ApplyMonitor(bool enabled)
+    {
+        var exe = Environment.ProcessPath ?? "";
+        TrayAutostart.Set(enabled, exe);
+        if (enabled)
+        {
+            if (!Mutex.TryOpenExisting(TrayMonitor.MutexName, out var m))
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "--tray") { UseShellExecute = false })?.Dispose();
+            else m.Dispose();
+        }
+        else if (IsTrayProcess)
+        {
+            // monitor in this process - drop the icon, keep the window
+            _tray?.Dispose();
+            _tray = null;
+            Current.ShutdownMode = ShutdownMode.OnMainWindowClose;
+        }
+        else if (EventWaitHandle.TryOpenExisting(TrayMonitor.ExitEventName, out var ev))
+        {
+            ev.Set();
+            ev.Dispose();
+        }
+    }
+
+    /// <summary>Auto-clean mode (no window)</summary>
+    private static void RunAutoClean()
+    {
+        try
+        {
+            var options = new CleanOptions { TempMinAgeHours = Settings.TempMinAgeHours, Exclusions = Settings.Exclusions.ToList() };
+            var r = Task.Run(() => AutoClean.RunNow(Settings.CategorySelection, options, CancellationToken.None, Settings.CustomRules)).GetAwaiter().GetResult();
+            Settings.AddStats(r.BytesFreed, r.FilesDeleted);
+            Settings.LastAutoCleanText = $"{DateTime.Now:d MMM yyyy HH:mm} – freed {ByteSize.Format(r.BytesFreed)}";
+        }
+        catch (Exception ex)
+        {
+            Log.Write("ERROR automatic cleanup: " + ex);
+            Settings.LastAutoCleanText = $"{DateTime.Now:d MMM yyyy HH:mm} – error: {ex.Message}";
+        }
+        SettingsStore.Save(Settings);
+        Log.Flush();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _tray?.Dispose();
+        try { _trayMutex?.ReleaseMutex(); } catch { }
+        _trayMutex?.Dispose();
+        SettingsStore.Save(Settings);
+        Log.Flush();
+        base.OnExit(e);
+    }
+
+    private static void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        Log.Write("CRASH " + e.Exception);
+        Log.Flush();
+        Dialogs.Error("An unexpected error occurred:\n\n" + e.Exception.Message);
+        e.Handled = true;
+    }
+}
