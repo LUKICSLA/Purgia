@@ -113,8 +113,8 @@ release. Add notes and publish it; installed copies only see published releases 
 (only a small delta package is downloaded).
 
 ```powershell
-git tag v1.0.3
-git push origin v1.0.3
+git tag v1.0.4
+git push origin v1.0.4
 ```
 
 The update source is set in `UpdateService.RepoUrl` (`https://github.com/LUKICSLA/Purgia`, must be public).
