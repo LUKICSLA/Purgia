@@ -21,7 +21,7 @@
             <StackPanel>
                 <TextBlock Text="Drivers" Style="{StaticResource PageTitle}" />
                 <TextBlock Style="{StaticResource PageSubtitle}"
-                           Text="Newer drivers only from Windows Update – signed by Microsoft and offered for exactly your hardware, no third-party driver databases. Plus an overview of installed drivers and their age." />
+                           Text="Newer drivers from Windows Update and graphics drivers straight from the manufacturer - no third-party driver databases. Plus installed drivers and their age, and cleanup of old drivers that only take up space." />
             </StackPanel>
         </DockPanel>
 
@@ -81,6 +81,107 @@
                         </DataGridTextColumn>
                     </DataGrid.Columns>
                 </DataGrid>
+            </TabItem>
+            <TabItem Header="From manufacturer">
+                <Grid Margin="0,10,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"
+                               Text="Graphics drivers often come to the manufacturer's site months before Windows Update. NVIDIA is asked through its official driver lookup and the installer is downloaded only from NVIDIA's server and checked for its signature. AMD and Intel have no public lookup - their official pages detect the hardware. Nothing is sent until you click Check." />
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Vendor}" SelectedItem="{Binding SelectedVendor}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Graphics card" Binding="{Binding Device}" Width="2*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="Manufacturer" Binding="{Binding Vendor}" Width="100" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Installed" Binding="{Binding Installed}" Width="120" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Newest" Binding="{Binding Latest}" Width="90" IsReadOnly="True">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding UpdateAvailable}" Value="True">
+                                                <Setter Property="FontWeight" Value="SemiBold" />
+                                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Released" Binding="{Binding Released, StringFormat='d MMM yyyy'}" Width="100" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="3*" IsReadOnly="True">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                                        <Setter Property="ToolTip" Value="{Binding Note}" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="170" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <DockPanel Grid.Row="2" Margin="0,12,0,0">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Download and install" Command="{Binding VendorInstallCommand}"
+                                ToolTip="Downloads the newest driver from NVIDIA, checks its signature and starts NVIDIA's installer" />
+                        <Button DockPanel.Dock="Right" Content="Manufacturer's driver page" Command="{Binding VendorPageCommand}" Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding SelectedVendor.Offer.Tool, StringFormat='Manufacturer tool: {0}'}" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Old drivers">
+                <Grid Margin="0,10,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Scan" Command="{Binding StoreScanCommand}" Margin="12,0,0,0" />
+                        <TextBlock Text="{Binding StoreSummary}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Store}">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Width="36" CanUserSort="False">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Driver" Binding="{Binding Name}" Width="150" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="Provider" Binding="{Binding Provider}" Width="120" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="Type" Binding="{Binding Class}" Width="100" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="Version" Binding="{Binding Version}" Width="110" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Date" Binding="{Binding Date, StringFormat='d MMM yyyy'}" Width="95" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Size" Binding="{Binding Size, Converter={StaticResource Bytes}}" SortMemberPath="Size"
+                                                Width="80" IsReadOnly="True" ElementStyle="{StaticResource RightCell}" />
+                            <DataGridTextColumn Header="Why" Binding="{Binding Reason}" Width="135" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Details" Binding="{Binding Detail}" Width="2*" IsReadOnly="True">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                                        <Setter Property="ToolTip" Value="{Binding Detail}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding BootCritical}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="140" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <DockPanel Grid.Row="2" Margin="0,12,0,0">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Remove selected" Command="{Binding StoreRemoveCommand}"
+                                ToolTip="Removes the selected packages with pnputil - never forced, a driver in use is refused by Windows" />
+                        <CheckBox DockPanel.Dock="Right" Content="Back up first" IsChecked="{Binding StoreBackup}" VerticalAlignment="Center" Margin="0,0,14,0"
+                                  ToolTip="Exports the drivers to a folder you choose before removing them - they can be installed again from there" />
+                        <CheckBox DockPanel.Dock="Right" Content="Create a restore point first" IsChecked="{Binding StoreRestorePoint}" VerticalAlignment="Center" Margin="0,0,14,0" />
+                        <Button Content="Select old versions" Command="{Binding StoreCheckOldCommand}" Margin="0,0,8,0"
+                                ToolTip="Older versions of drivers that have a newer version installed - the safe choice" />
+                        <Button Content="Uncheck" Command="{Binding StoreCheckNoneCommand}" HorizontalAlignment="Left" />
+                    </DockPanel>
+                </Grid>
             </TabItem>
         </TabControl>
     </Grid>

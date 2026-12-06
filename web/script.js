@@ -30,7 +30,7 @@
     "feat.defrag.t": "Defragmentácia",
     "feat.defrag.l": "<li>NTFS, FAT32 aj exFAT - aj externé disky</li><li>Celý disk so zhutnením voľného miesta</li><li>Veľké súbory presunuté na koniec disku</li><li>Týždenné spustenie, keď sa PC nepoužíva</li>",
     "feat.perf.t": "Výkon",
-    "feat.perf.l": "<li>Uspávanie aplikácií na pozadí - Wake up vráti všetko späť</li><li>Programy pri štarte, naplánované úlohy a čas štartu</li><li>Ovládače iba z Windows Update</li><li>Hromadná aktualizácia zastaraných programov</li>",
+    "feat.perf.l": "<li>Uspávanie aplikácií na pozadí - Wake up vráti všetko späť</li><li>Programy pri štarte, naplánované úlohy a čas štartu</li><li>Ovládače z Windows Update, grafické ovládače priamo od NVIDIA</li><li>Odstránenie starých verzií ovládačov z Driver Store</li><li>Hromadná aktualizácia zastaraných programov</li>",
     "feat.more.t": "Miesto a automatika",
     "feat.more.l": "<li>Kompresia priečinkov a presun priečinkov na iný disk</li><li>Monitor v lište, ktorý vyčistí disk, keď dochádza miesto</li><li>Plánované čistenie a defragmentácia</li><li>Svetlá a tmavá téma podľa Windows</li>",
     "feat.uninst.t": "Úplná odinštalácia",
