@@ -28,6 +28,7 @@ public sealed class MainViewModel : ObservableObject
         Registry = new RegistryViewModel();
         Startup = new StartupViewModel();
         Performance = new PerformanceViewModel();
+        SecureErase = new SecureEraseViewModel();
         Apps = new AppsViewModel();
         Health = new HealthViewModel();
         Updates = new UpdatesViewModel();
@@ -41,7 +42,7 @@ public sealed class MainViewModel : ObservableObject
 
         Pages = new ObservableCollection<PageViewModel>
         {
-            Dashboard, Cleaner, Registry, Startup, Performance, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, Compression, FolderMover, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, Health, Tools,
+            Dashboard, Cleaner, Registry, Startup, Performance, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, Compression, FolderMover, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, SecureErase, Health, Tools,
         };
         _currentPage = Dashboard;
 
@@ -70,6 +71,7 @@ public sealed class MainViewModel : ObservableObject
     public UpdatesViewModel Updates { get; }
     public DriversViewModel Drivers { get; }
     public PerformanceViewModel Performance { get; }
+    public SecureEraseViewModel SecureErase { get; }
     public RecoveryViewModel Recovery { get; }
     public PreviousVersionsViewModel PreviousVersions { get; }
     public DeletionHistoryViewModel DeletionHistory { get; }
@@ -155,6 +157,20 @@ public sealed class MainViewModel : ObservableObject
         Recovery.FilterText = name;
         Navigate(Recovery);
         if (Recovery.Rows.Count == 0 && Recovery.ScanCommand.CanExecute(null)) Recovery.ScanCommand.Execute(null);
+    }
+
+    /// <summary>"Erase securely with Purgia" from the Explorer context menu (also from other Purgia processes)</summary>
+    public void EraseFromCommandLine(string path)
+    {
+        Navigate(SecureErase);
+        SecureErase.AddPath(path);
+    }
+
+    /// <summary>"Uninstall with Purgia" from the Explorer context menu</summary>
+    public void UninstallFromCommandLine(string path)
+    {
+        Navigate(Apps);
+        _ = Apps.UninstallForPathAsync(path);
     }
 
     public void AnalyzeFromCommandLine(string path)

@@ -4,9 +4,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <DockPanel>
@@ -20,37 +18,216 @@
             <StackPanel>
                 <TextBlock Text="Applications" Style="{StaticResource PageTitle}" />
                 <TextBlock Style="{StaticResource PageSubtitle}"
-                           Text="Installed programs sorted by size. Uninstalling programs you do not use often frees the most space." />
+                           Text="Uninstall programs completely: after the program's own uninstaller, Purgia finds the folders, shortcuts, registry entries, services and tasks it left behind. Several programs at once, force removal of broken ones, and install with tracking for a perfect removal later." />
             </StackPanel>
         </DockPanel>
 
-        <DockPanel Grid.Row="1" Margin="0,16,0,12">
-            <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" Margin="0,0,8,0" Foreground="{DynamicResource MutedBrush}" />
-            <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search by name or publisher" />
-        </DockPanel>
+        <!-- programs and tracked installs -->
+        <TabControl Grid.Row="1" Margin="0,14,0,0" Visibility="{Binding HasLeftovers, Converter={StaticResource InvBoolToVis}}">
+            <TabItem Header="Programs">
+                <Grid Margin="0,10,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,0,12">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" Margin="0,0,8,0" Foreground="{DynamicResource MutedBrush}" />
+                        <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search by name or publisher" />
+                    </DockPanel>
 
-        <DataGrid Grid.Row="2" ItemsSource="{Binding View}" SelectedItem="{Binding Selected}" SelectionMode="Single" IsReadOnly="True">
-            <DataGrid.Columns>
-                <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="3*">
-                    <DataGridTextColumn.ElementStyle>
-                        <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
-                            <Setter Property="FontWeight" Value="SemiBold" />
-                            <Setter Property="ToolTip" Value="{Binding Name}" />
-                        </Style>
-                    </DataGridTextColumn.ElementStyle>
-                </DataGridTextColumn>
-                <DataGridTextColumn Header="Publisher" Binding="{Binding Publisher}" Width="2*" ElementStyle="{StaticResource CellText}" />
-                <DataGridTextColumn Header="Version" Binding="{Binding Version}" Width="110" ElementStyle="{StaticResource CellText}" />
-                <DataGridTextColumn Header="Installed" Binding="{Binding InstallDateText}" SortMemberPath="InstallDate" Width="105" />
-                <DataGridTextColumn Header="For" Binding="{Binding Scope}" Width="105" ElementStyle="{StaticResource CellText}" />
-                <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="Size" Width="90" ElementStyle="{StaticResource RightCell}" />
-            </DataGrid.Columns>
-        </DataGrid>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding View}" SelectedItem="{Binding Selected}" SelectionMode="Single">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Width="36" CanUserSort="False">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center"
+                                                  ToolTip="Mark for uninstall (several at once)" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Name" Width="3*" SortMemberPath="Name">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel VerticalAlignment="Center" ToolTip="{Binding Name}">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock x:Name="NoteText" Text="{Binding Note}" FontSize="11" Foreground="{DynamicResource AccentBrush}"
+                                                       Visibility="{Binding Note, Converter={StaticResource NullToCollapsed}}" />
+                                        </StackPanel>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding NoteIsWarning}" Value="True">
+                                                <Setter TargetName="NoteText" Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Publisher" Binding="{Binding Publisher}" Width="2*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="Version" Binding="{Binding Version}" Width="110" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="Installed" Binding="{Binding InstallDateText}" SortMemberPath="InstallDate" Width="105" IsReadOnly="True" />
+                            <DataGridTextColumn Header="For" Binding="{Binding Scope}" Width="105" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="Size" Width="90" IsReadOnly="True" ElementStyle="{StaticResource RightCell}" />
+                        </DataGrid.Columns>
+                    </DataGrid>
 
-        <DockPanel Grid.Row="3" Margin="0,12,0,0">
-            <Button DockPanel.Dock="Right" Style="{StaticResource DangerButton}" Content="Uninstall" Command="{Binding UninstallCommand}" />
-            <Button DockPanel.Dock="Right" Content="Program folder" Command="{Binding ShowLocationCommand}" Margin="0,0,8,0" />
-            <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" FontWeight="SemiBold" />
-        </DockPanel>
+                    <StackPanel Grid.Row="2" Margin="0,12,0,0">
+                        <DockPanel Margin="0,0,0,10">
+                            <CheckBox DockPanel.Dock="Right" Content="Silent where possible" IsChecked="{Binding Silent}" VerticalAlignment="Center"
+                                      ToolTip="Uses the quiet uninstall the program offers (MSI and many others) - no questions from the uninstaller" />
+                            <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding ScanModes}" SelectedIndex="{Binding ScanIndex}" Width="240" Margin="16,0,0,0" MinHeight="28"
+                                      ToolTip="Fast: folders, shortcuts, the program's own registry keys, services and tasks. Deep: also nested folders, Temp and Documents, and every registry entry that points to the program (COM, file types, firewall, compatibility, shared files...)" />
+                            <CheckBox DockPanel.Dock="Right" Content="Create a restore point first" IsChecked="{Binding RestorePoint}" VerticalAlignment="Center" Margin="0,0,16,0"
+                                      ToolTip="A Windows restore point brings the PC back to the state before the uninstall (needs administrator rights)" />
+                            <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource DangerButton}" Content="Uninstall" Command="{Binding UninstallCommand}"
+                                    ToolTip="Runs the uninstaller of the marked programs (or the selected one), then looks for leftovers" />
+                            <Button DockPanel.Dock="Right" Content="Force removal" Command="{Binding ForceCommand}" Margin="0,0,8,0"
+                                    ToolTip="For a program whose uninstaller is missing or broken: removes its files, settings and entry without running it" />
+                            <Button DockPanel.Dock="Left" Content="Install with tracking..." Command="{Binding TrackInstallCommand}" Margin="0,0,8,0"
+                                    ToolTip="Runs an installer and records everything it adds, so the program can be removed completely later" />
+                            <Button DockPanel.Dock="Left" Content="Find old leftovers" Command="{Binding FindOldCommand}" Margin="0,0,8,0"
+                                    ToolTip="Folders, settings and shortcuts left by programs uninstalled earlier" />
+                            <Button DockPanel.Dock="Left" Content="Program folder" Command="{Binding ShowLocationCommand}" />
+                            <TextBlock />
+                        </DockPanel>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Tracked installs">
+                <Grid Margin="0,10,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,10"
+                               Text="Installations recorded with Install with tracking. Everything they added is removed together with the program - also programs that have no uninstall entry." />
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Traces}" SelectedItem="{Binding SelectedTrace}" SelectionMode="Single" IsReadOnly="True">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Program" Binding="{Binding Name}" Width="2*" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="Recorded" Binding="{Binding DateText}" Width="140" />
+                            <DataGridTextColumn Header="What it added" Binding="{Binding Contents}" Width="3*" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="State" Binding="{Binding State}" Width="150" ElementStyle="{StaticResource CellText}" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <DockPanel Grid.Row="2" Margin="0,12,0,0">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource DangerButton}" Content="Remove everything it added" Command="{Binding RemoveTracedCommand}" />
+                        <Button DockPanel.Dock="Right" Content="Forget" Command="{Binding ForgetTraceCommand}" Margin="0,0,8,0"
+                                ToolTip="Deletes only the record, nothing on the PC changes" />
+                        <TextBlock />
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Browser extensions">
+                <Grid Margin="0,10,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="{Binding ExtensionSummary}" Style="{StaticResource Muted}" Margin="0,0,0,10" />
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Extensions}" SelectedItem="{Binding SelectedExtension}" SelectionMode="Single" IsReadOnly="True">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Browser" Binding="{Binding Browser}" Width="150" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="Extension" Binding="{Binding Name}" Width="2*">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                        <Setter Property="ToolTip" Value="{Binding Description}" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Version" Binding="{Binding Version}" Width="90" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="State" Binding="{Binding State}" Width="55" />
+                            <DataGridTextColumn Header="Note" Binding="{Binding Flags}" Width="2*">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                                        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Suspicious}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                                                <Setter Property="FontWeight" Value="SemiBold" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="Size" Width="80" ElementStyle="{StaticResource RightCell}" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <DockPanel Grid.Row="2" Margin="0,12,0,0">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource DangerButton}" Content="Remove (Firefox)" Command="{Binding RemoveExtensionCommand}"
+                                ToolTip="Firefox add-ons can be removed from here while Firefox is closed" />
+                        <Button DockPanel.Dock="Right" Content="Open in browser" Command="{Binding OpenExtensionCommand}" Margin="0,0,8,0"
+                                ToolTip="Opens the extension's page in its browser - remove or turn it off there (Chrome, Edge and others protect their extension list)" />
+                        <Button DockPanel.Dock="Left" Style="{StaticResource AccentButton}" Content="Scan" Command="{Binding ScanExtensionsCommand}" />
+                        <TextBlock />
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- leftovers found after an uninstall -->
+        <Grid Grid.Row="1" Margin="0,14,0,0" Visibility="{Binding HasLeftovers, Converter={StaticResource BoolToVis}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Border Style="{StaticResource Card}" Padding="14,10" Background="{DynamicResource AccentSoftBrush}" BorderThickness="0" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="{Binding LeftoverTitle}" FontWeight="SemiBold" FontSize="15" Foreground="{DynamicResource AccentTextBrush}" />
+                    <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource AccentTextBrush}"
+                               Text="Sure = belongs to the program for certain (selected). Likely = named like the program - check before selecting. Files go to the Recycle Bin, the registry is backed up first." />
+                </StackPanel>
+            </Border>
+            <DataGrid Grid.Row="1" ItemsSource="{Binding Leftovers}">
+                <DataGrid.Columns>
+                    <DataGridTemplateColumn Width="36" CanUserSort="False">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Type" Binding="{Binding Kind}" Width="110" IsReadOnly="True" />
+                    <DataGridTextColumn Header="Location" Binding="{Binding Location}" Width="4*" IsReadOnly="True">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                                <Setter Property="ToolTip" Value="{Binding Location}" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Why" Binding="{Binding Reason}" Width="2*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                    <DataGridTextColumn Header="Match" Binding="{Binding Confidence}" Width="70" IsReadOnly="True">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                                <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSure}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" SortMemberPath="Size" Width="85" IsReadOnly="True" ElementStyle="{StaticResource RightCell}" />
+                </DataGrid.Columns>
+            </DataGrid>
+            <DockPanel Grid.Row="2" Margin="0,12,0,0">
+                <Button DockPanel.Dock="Right" Style="{StaticResource DangerButton}" Content="Remove selected" Command="{Binding DeleteLeftoversCommand}" />
+                <Button DockPanel.Dock="Right" Content="Keep all" Command="{Binding KeepLeftoversCommand}" Margin="0,0,8,0" />
+                <CheckBox DockPanel.Dock="Right" Content="Overwrite files securely" IsChecked="{Binding SecureLeftovers}" VerticalAlignment="Center" Margin="0,0,14,0"
+                          ToolTip="Files and folders are overwritten instead of going to the Recycle Bin - nothing can be recovered" />
+                <Button DockPanel.Dock="Left" Content="Only sure ones" Command="{Binding CheckSureCommand}" Margin="0,0,8,0" />
+                <Button DockPanel.Dock="Left" Content="Select all" Command="{Binding CheckAllCommand}" Margin="0,0,12,0" />
+                <TextBlock Text="{Binding LeftoverSummary}" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Grid>
     </Grid>
 </UserControl>

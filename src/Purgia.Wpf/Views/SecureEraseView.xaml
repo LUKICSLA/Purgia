@@ -1,0 +1,118 @@
+<UserControl x:Class="Purgia.Wpf.Views.SecureEraseView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Command="{Binding RefreshCommand}" ToolTip="Refresh drives" Padding="10,7" VerticalAlignment="Center">
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE72C;" FontSize="13" />
+            </Button>
+            <StackPanel>
+                <TextBlock Text="Secure erase" Style="{StaticResource PageTitle}" />
+                <TextBlock Style="{StaticResource PageSubtitle}"
+                           Text="Destroys data for good: files, folders, the free space with your deleted files, a whole partition or a whole disk are overwritten so no recovery program can bring anything back." />
+            </StackPanel>
+        </DockPanel>
+
+        <!-- method -->
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,14,0,10">
+            <StackPanel>
+                <DockPanel>
+                    <TextBlock Text="Method" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <ComboBox ItemsSource="{Binding Methods}" SelectedItem="{Binding Method}" DisplayMemberPath="Display" MinWidth="380" HorizontalAlignment="Left" />
+                </DockPanel>
+                <TextBlock Text="{Binding MethodNote}" Style="{StaticResource Muted}" FontSize="12" Margin="0,8,0,0" />
+            </StackPanel>
+        </Border>
+
+        <!-- SSD note -->
+        <Border Grid.Row="2" Style="{StaticResource WarningBox}" Margin="0,0,0,10" Visibility="{Binding SsdNote, Converter={StaticResource NullToCollapsed}}">
+            <DockPanel>
+                <CheckBox DockPanel.Dock="Right" Content="TRIM afterwards" IsChecked="{Binding Trim}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                <TextBlock Text="{Binding SsdNote}" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" />
+            </DockPanel>
+        </Border>
+
+        <TabControl Grid.Row="3" SelectedIndex="{Binding Tab}">
+            <TabItem Header="Files and folders">
+                <Grid Margin="0,10,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <ListBox ItemsSource="{Binding Paths}" SelectedItem="{Binding SelectedPath}" BorderBrush="{DynamicResource BorderBrush}"
+                             Background="{DynamicResource CardBrush}" Foreground="{DynamicResource TextBrush}" Padding="4" />
+                    <TextBlock Text="Add files or folders - or right-click them in Explorer and choose “Erase securely with Purgia” (turn it on in Settings)."
+                               Style="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Margin="20"
+                               Visibility="{Binding HasPaths, Converter={StaticResource InvBoolToVis}}" />
+                    <DockPanel Grid.Row="1" Margin="0,12,0,0">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource DangerButton}" Content="Erase for good" Command="{Binding EraseFilesCommand}" />
+                        <CheckBox DockPanel.Dock="Right" IsChecked="{Binding ConfirmFiles}" VerticalAlignment="Center" Margin="0,0,14,0"
+                                  Content="I understand the items cannot be recovered" FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}" />
+                        <Button DockPanel.Dock="Left" Content="Add files..." Command="{Binding AddFilesCommand}" Margin="0,0,8,0" />
+                        <Button DockPanel.Dock="Left" Content="Add folders..." Command="{Binding AddFolderCommand}" Margin="0,0,8,0" />
+                        <Button DockPanel.Dock="Left" Content="Remove from list" Command="{Binding RemoveCommand}" Margin="0,0,8,0" />
+                        <Button DockPanel.Dock="Left" Content="Clear" Command="{Binding ClearCommand}" />
+                        <TextBlock />
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Free space">
+                <StackPanel Margin="0,14,0,0">
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,12"
+                               Text="Overwrites only the free space of a drive - the places where your deleted files still lie. Files you keep are not touched." />
+                    <DockPanel>
+                        <TextBlock Text="Drive" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <ComboBox ItemsSource="{Binding Drives}" SelectedItem="{Binding FreeDrive}" MinWidth="420" HorizontalAlignment="Left" />
+                    </DockPanel>
+                    <CheckBox IsChecked="{Binding ConfirmFree}" Margin="0,16,0,0" FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}"
+                              Content="I understand that files deleted from this drive earlier can never be recovered afterwards" />
+                    <Button Style="{StaticResource DangerButton}" Content="Erase free space" Command="{Binding EraseFreeCommand}" HorizontalAlignment="Left" Margin="0,12,0,0" />
+                </StackPanel>
+            </TabItem>
+
+            <TabItem Header="Partition">
+                <StackPanel Margin="0,14,0,0">
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,12"
+                               Text="Overwrites every sector of a partition - files, folders, the file system itself. The drive Windows or Purgia runs from cannot be chosen." />
+                    <DockPanel>
+                        <TextBlock Text="Partition" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <ComboBox ItemsSource="{Binding Drives}" SelectedItem="{Binding Partition}" MinWidth="420" HorizontalAlignment="Left" />
+                    </DockPanel>
+                    <TextBlock Text="{Binding PartitionInfo}" TextWrapping="Wrap" Margin="0,12,0,0" Foreground="{DynamicResource DangerBrush}" FontWeight="SemiBold" />
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                        <TextBlock Text="Confirm" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <TextBox Text="{Binding PartitionConfirm, UpdateSourceTrigger=PropertyChanged}" Width="80" />
+                        <CheckBox Content="Format it again afterwards (same file system and name)" IsChecked="{Binding FormatAfter}" VerticalAlignment="Center" Margin="16,0,0,0" />
+                    </StackPanel>
+                    <Button Style="{StaticResource DangerButton}" Content="Erase partition" Command="{Binding ErasePartitionCommand}" HorizontalAlignment="Left" Margin="0,16,0,0" />
+                </StackPanel>
+            </TabItem>
+
+            <TabItem Header="Whole disk">
+                <StackPanel Margin="0,14,0,0">
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,12"
+                               Text="Removes all partitions and overwrites every sector of a disk - for a disk you sell, give away or throw out. The disk Windows starts from cannot be chosen." />
+                    <DockPanel>
+                        <TextBlock Text="Disk" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <ComboBox ItemsSource="{Binding Disks}" SelectedItem="{Binding Disk}" DisplayMemberPath="Display" MinWidth="420" HorizontalAlignment="Left" />
+                    </DockPanel>
+                    <TextBlock Text="{Binding DiskInfoText}" TextWrapping="Wrap" Margin="0,12,0,0" Foreground="{DynamicResource DangerBrush}" FontWeight="SemiBold" />
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                        <TextBlock Text="Confirm" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <TextBox Text="{Binding DiskConfirm, UpdateSourceTrigger=PropertyChanged}" Width="120" />
+                        <CheckBox Content="Make it usable again afterwards (one empty partition)" IsChecked="{Binding PrepareDisk}" VerticalAlignment="Center" Margin="16,0,0,0" />
+                    </StackPanel>
+                    <Button Style="{StaticResource DangerButton}" Content="Erase disk" Command="{Binding EraseDiskCommand}" HorizontalAlignment="Left" Margin="0,16,0,0" />
+                </StackPanel>
+            </TabItem>
+        </TabControl>
+    </Grid>
+</UserControl>

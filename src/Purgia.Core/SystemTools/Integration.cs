@@ -53,6 +53,83 @@ public static class ExplorerIntegration
     }
 }
 
+/// <summary>"Uninstall with Purgia" on programs and shortcuts (current user)</summary>
+public static class UninstallMenu
+{
+    private static readonly string[] Roots =
+    {
+        @"Software\Classes\exefile\shell\PurgiaUninstall",
+        @"Software\Classes\lnkfile\shell\PurgiaUninstall",
+    };
+
+    public static bool IsInstalled()
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        try { using var k = Registry.CurrentUser.OpenSubKey(Roots[0]); return k is not null; }
+        catch { return false; }
+    }
+
+    public static void Install(string exePath)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        foreach (var root in Roots)
+        {
+            using var k = Registry.CurrentUser.CreateSubKey(root);
+            k.SetValue("MUIVerb", "Uninstall with Purgia");
+            k.SetValue("Icon", $"\"{exePath}\",0");
+            using var cmd = k.CreateSubKey("command");
+            cmd.SetValue("", $"\"{exePath}\" --uninstall \"%1\"");
+        }
+        Log.Write("INTEGRATION uninstall menu added");
+    }
+
+    public static void Uninstall()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        foreach (var root in Roots)
+        {
+            try { Registry.CurrentUser.DeleteSubKeyTree(root, throwOnMissingSubKey: false); } catch { }
+        }
+        Log.Write("INTEGRATION uninstall menu removed");
+    }
+}
+
+/// <summary>"Erase securely with Purgia" on files, folders and drives (current user)</summary>
+public static class EraseMenu
+{
+    private static readonly string[] Roots =
+    {
+        @"Software\Classes\*\shell\PurgiaErase",
+        @"Software\Classes\Directory\shell\PurgiaErase",
+        @"Software\Classes\Drive\shell\PurgiaErase",
+    };
+
+    public static void Install(string exePath)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        foreach (var root in Roots)
+        {
+            using var k = Registry.CurrentUser.CreateSubKey(root);
+            k.SetValue("MUIVerb", "Erase securely with Purgia");
+            k.SetValue("Icon", $"\"{exePath}\",0");
+            k.SetValue("MultiSelectModel", "Player");
+            using var cmd = k.CreateSubKey("command");
+            cmd.SetValue("", $"\"{exePath}\" --erase \"%1\"");
+        }
+        Log.Write("INTEGRATION erase menu added");
+    }
+
+    public static void Uninstall()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        foreach (var root in Roots)
+        {
+            try { Registry.CurrentUser.DeleteSubKeyTree(root, throwOnMissingSubKey: false); } catch { }
+        }
+        Log.Write("INTEGRATION erase menu removed");
+    }
+}
+
 /// <summary>Monitor autostart (HKCU Run)</summary>
 public static class TrayAutostart
 {

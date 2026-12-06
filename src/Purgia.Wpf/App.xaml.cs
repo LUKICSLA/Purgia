@@ -39,6 +39,7 @@ public partial class App : Application
     private static void ApplyRuntimeSettings()
     {
         Log.Enabled = Settings.WriteLog;
+        Deleter.SecureMethod = Settings.SecureDeleteAll ? WipeMethods.Get(Settings.SecureDeleteWipe) : null;
         ScanTuning.MaxThreads = Settings.ScanThreads;
         ScanTuning.SetSkippedDirectories(Settings.SkipVirtualizedFolders
             ? ScanTuning.DefaultVirtualizedDirectories()
@@ -86,12 +87,40 @@ public partial class App : Application
             return;
         }
 
+        // several items erased from Explorer start Purgia once per item - the first window takes them all
+        int er = Array.FindIndex(args, a => a.Equals("--erase", StringComparison.OrdinalIgnoreCase));
+        string? eraseArg = er >= 0 && er + 1 < args.Length ? args[er + 1].Trim('"') : null;
+        bool forwarded = false;
+        try { forwarded = eraseArg is not null && EraseQueue.TryForward(eraseArg); }
+        catch (Exception ex) { Log.Write("ERASE QUEUE: " + ex.Message); }
+        if (forwarded)
+        {
+            Shutdown();
+            return;
+        }
+
         RecordFreeSpace();
         var window = new MainWindow();
         MainWindow = window;
         window.Show();
         if (window.DataContext is ViewModels.MainViewModel mainVm) _ = mainVm.CheckAppUpdateAsync();
         RefreshIntegrations();
+
+        EraseQueue.StartServer(path => Current.Dispatcher.BeginInvoke(() =>
+        {
+            (window.DataContext as ViewModels.MainViewModel)?.EraseFromCommandLine(path);
+            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+            window.Activate();
+        }));
+        if (eraseArg is not null)
+            window.Loaded += (_, _) => (window.DataContext as ViewModels.MainViewModel)?.EraseFromCommandLine(eraseArg);
+
+        int u = Array.FindIndex(args, a => a.Equals("--uninstall", StringComparison.OrdinalIgnoreCase));
+        if (u >= 0 && u + 1 < args.Length && File.Exists(args[u + 1].Trim('"')))
+        {
+            var file = args[u + 1].Trim('"');
+            window.Loaded += (_, _) => (window.DataContext as ViewModels.MainViewModel)?.UninstallFromCommandLine(file);
+        }
 
         int i = Array.FindIndex(args, a => a.Equals("--analyze", StringComparison.OrdinalIgnoreCase));
         if (i >= 0 && i + 1 < args.Length && Directory.Exists(args[i + 1].Trim('"')))
@@ -110,6 +139,8 @@ public partial class App : Application
         Task.Run(() =>
         {
             try { if (s.ExplorerContextMenu) ExplorerIntegration.Install(exe); } catch (Exception ex) { Log.Write("INTEGRATION refresh: " + ex.Message); }
+            try { if (s.ExplorerUninstallMenu) UninstallMenu.Install(exe); } catch (Exception ex) { Log.Write("INTEGRATION refresh: " + ex.Message); }
+            try { if (s.ExplorerEraseMenu) EraseMenu.Install(exe); } catch (Exception ex) { Log.Write("INTEGRATION refresh: " + ex.Message); }
             try { if (s.MonitorEnabled) TrayAutostart.Set(true, exe); } catch (Exception ex) { Log.Write("MONITOR refresh: " + ex.Message); }
             try
             {

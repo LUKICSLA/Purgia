@@ -16,6 +16,20 @@ public sealed class InstalledApp
     public string InstallLocation { get; init; } = "";
     public bool PerUser { get; init; }
     public bool Is32Bit { get; init; }
+    public string QuietUninstallString { get; init; } = "";
+    public string DisplayIcon { get; init; } = "";
+    /// <summary>Uninstall key: HKCU/HKLM + path (Wow6432Node included)</summary>
+    public RegistryHive Hive { get; init; } = RegistryHive.LocalMachine;
+    public string KeyPath { get; init; } = "";
+    public bool IsMsi { get; init; }
+
+    public string KeyId => $"{(Hive == RegistryHive.CurrentUser ? "HKCU" : "HKLM")}\\{KeyPath}";
+
+    /// <summary>Exe of the uninstaller (msiexec for MSI)</summary>
+    public string UninstallerPath => CommandLine.Split(UninstallString).File;
+
+    /// <summary>The uninstaller is gone - the program can only be removed by force</summary>
+    public bool UninstallerMissing => !IsMsi && UninstallerPath is { Length: > 0 } p && Path.IsPathRooted(p) && !File.Exists(p);
 }
 
 /// <summary>Installed programs (no system components or updates)</summary>
@@ -73,6 +87,9 @@ public static class InstalledApps
                         Name = name, Version = S("DisplayVersion"), Publisher = S("Publisher"), InstallDate = date,
                         SizeBytes = size, UninstallString = uninstall, InstallLocation = S("InstallLocation").Trim('"'),
                         PerUser = perUser, Is32Bit = is32,
+                        QuietUninstallString = S("QuietUninstallString"), DisplayIcon = S("DisplayIcon").Trim('"'),
+                        Hive = hive, KeyPath = path + "\\" + sub,
+                        IsMsi = S("WindowsInstaller") == "1" || uninstall.Contains("msiexec", StringComparison.OrdinalIgnoreCase),
                     });
                 }
                 catch { }
@@ -87,5 +104,17 @@ public static class InstalledApps
         var (file, args) = CommandLine.Split(app.UninstallString);
         Log.Write($"UNINSTALL {app.Name}: {app.UninstallString}");
         Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true })?.Dispose();
+    }
+
+    /// <summary>The uninstall entry still exists</summary>
+    public static bool StillInstalled(InstalledApp app)
+    {
+        if (!OperatingSystem.IsWindows() || app.KeyPath.Length == 0) return false;
+        try
+        {
+            using var k = RegistryKey.OpenBaseKey(app.Hive, RegistryView.Registry64).OpenSubKey(app.KeyPath);
+            return k is not null;
+        }
+        catch { return true; }
     }
 }

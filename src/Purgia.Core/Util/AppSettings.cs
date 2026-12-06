@@ -44,6 +44,19 @@ public sealed class AppSettings
     /// <summary>Context menu item</summary>
     public bool ExplorerContextMenu { get; set; }
 
+    /// <summary>"Uninstall with Purgia" on programs and shortcuts</summary>
+    public bool ExplorerUninstallMenu { get; set; }
+
+    /// <summary>"Erase securely with Purgia" on files, folders and drives</summary>
+    public bool ExplorerEraseMenu { get; set; }
+
+    /// <summary>Last method chosen on the Secure erase page</summary>
+    public string EraseMethod { get; set; } = "nist";
+
+    /// <summary>Overwrite everything Purgia deletes (Recycle Bin skipped)</summary>
+    public bool SecureDeleteAll { get; set; }
+    public string SecureDeleteWipe { get; set; } = "nist";
+
     /// <summary>Check for updates at startup</summary>
     public bool CheckForAppUpdates { get; set; } = true;
 

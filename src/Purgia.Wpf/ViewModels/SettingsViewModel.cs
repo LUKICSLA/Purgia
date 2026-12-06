@@ -27,6 +27,10 @@ public sealed class SettingsViewModel : ObservableObject
         ShowLiveLog = s.ShowLiveLog;
         LiveLogLines = s.LiveLogLines;
         ExplorerContextMenu = s.ExplorerContextMenu;
+        ExplorerUninstallMenu = s.ExplorerUninstallMenu;
+        ExplorerEraseMenu = s.ExplorerEraseMenu;
+        SecureDeleteAll = s.SecureDeleteAll;
+        SecureDeleteMethod = Purgia.Core.IO.WipeMethods.Get(s.SecureDeleteWipe);
         CheckForAppUpdates = s.CheckForAppUpdates;
         MonitorEnabled = s.MonitorEnabled;
         MonitorLowSpaceGb = s.MonitorLowSpaceGb;
@@ -59,6 +63,11 @@ public sealed class SettingsViewModel : ObservableObject
     public int ScanThreads { get; set; }
     public bool ShowLiveLog { get; set; }
     public bool ExplorerContextMenu { get; set; }
+    public bool ExplorerUninstallMenu { get; set; }
+    public bool ExplorerEraseMenu { get; set; }
+    public bool SecureDeleteAll { get; set; }
+    public Purgia.Core.IO.WipeMethod SecureDeleteMethod { get; set; }
+    public IReadOnlyList<Purgia.Core.IO.WipeMethod> WipeMethodList => Purgia.Core.IO.WipeMethods.All;
     public bool CheckForAppUpdates { get; set; }
     public string InstallText => UpdateService.IsInstalled
         ? $"Installed version {App.Version} · updates from {UpdateService.RepoUrl}/releases"
@@ -180,6 +189,11 @@ public sealed class SettingsViewModel : ObservableObject
         ScanThreads = Math.Clamp(ScanThreads, 1, 16),
         ShowLiveLog = ShowLiveLog,
         ExplorerContextMenu = ExplorerContextMenu,
+        ExplorerUninstallMenu = ExplorerUninstallMenu,
+        ExplorerEraseMenu = ExplorerEraseMenu,
+        SecureDeleteAll = SecureDeleteAll,
+        SecureDeleteWipe = SecureDeleteMethod.Id,
+        EraseMethod = App.Settings.EraseMethod,
         CheckForAppUpdates = CheckForAppUpdates,
         MonitorEnabled = MonitorEnabled,
         MonitorLowSpaceGb = Math.Clamp(MonitorLowSpaceGb, 1, 2000),

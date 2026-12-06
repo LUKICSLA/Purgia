@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Purgia - free disk cleanup, analysis, recovery and defrag for Windows</title>
-  <meta name="description" content="Free, open-source disk cleaner, disk analyzer, file recovery, defragmentation and performance optimizer for Windows 10 and 11. No ads, no telemetry.">
+  <title>Purgia - free disk cleanup, recovery, uninstaller and secure erase for Windows</title>
+  <meta name="description" content="Free, open-source disk cleaner, disk analyzer, file recovery, defragmentation, complete uninstaller, secure erase and performance optimizer for Windows 10 and 11. No ads, no telemetry.">
   <meta name="theme-color" content="#0b0e12">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/icon-96.png">
   <meta property="og:title" content="Purgia - Clean disk. Fast PC.">
-  <meta property="og:description" content="Disk cleanup, analysis, file recovery, defragmentation and performance in one free app for Windows.">
+  <meta property="og:description" content="Disk cleanup, analysis, file recovery, defragmentation, uninstaller, secure erase and performance in one free app for Windows.">
   <meta property="og:image" content="assets/og-image.png">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary_large_image">
@@ -47,7 +47,7 @@
       <div>
         <p class="eyebrow" data-i18n="hero.eyebrow">Free &amp; open source · Windows 10 / 11</p>
         <h1 data-i18n="hero.title">Clean disk.<br><span class="grad">Fast PC.</span></h1>
-        <p class="lead" data-i18n="hero.lead">Purgia cleans junk, shows what takes up your disk, brings deleted files back, defragments drives and puts background apps to sleep. One app, no ads, no telemetry.</p>
+        <p class="lead" data-i18n="hero.lead">Purgia cleans junk, shows what takes up your disk, brings deleted files back, removes programs completely and erases data for good. One app, no ads, no telemetry.</p>
         <div class="cta">
           <a class="btn btn-primary" href="https://github.com/LUKICSLA/Purgia/releases/latest" data-dl>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>
@@ -55,7 +55,7 @@
           </a>
           <a class="btn btn-ghost" href="#features" data-i18n="hero.more">What can it do?</a>
         </div>
-        <p class="meta"><span id="ver">v1.0.4</span> · <span data-i18n="hero.meta">installer or portable zip, no .NET needed</span></p>
+        <p class="meta"><span id="ver">v1.0.5</span> · <span data-i18n="hero.meta">installer or portable zip, no .NET needed</span></p>
       </div>
 
       <div class="demo" aria-hidden="true">
@@ -81,7 +81,7 @@
 
   <!-- Why -->
   <section class="why wrap">
-    <p data-i18n="why">Most PCs need four or five separate tools: a cleaner, a disk analyzer, a recovery program, a defragmenter and something for startup apps. <strong>Purgia is all of them</strong> - free, open source and careful about what it deletes.</p>
+    <p data-i18n="why">Most PCs end up with a pile of separate tools: a cleaner, a disk analyzer, a recovery program, a defragmenter, an uninstaller, a file shredder. <strong>Purgia is all of them</strong> - free, open source and careful about what it deletes.</p>
   </section>
 
   <!-- Features -->
@@ -140,21 +140,51 @@
         </ul>
       </article>
       <article class="card">
+        <div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="m15 15 5 5M20 15l-5 5"/></svg></div>
+        <h3 data-i18n="feat.uninst.t">Complete uninstall</h3>
+        <ul data-i18n="feat.uninst.l">
+          <li>Leftovers found after every uninstall - fast or deep registry scan</li>
+          <li>Several programs at once, silent where possible</li>
+          <li>Force removal of broken programs, install with tracking</li>
+          <li>Restore point first, old leftovers, right-click in Explorer</li>
+        </ul>
+      </article>
+      <article class="card">
+        <div class="ico"><svg viewBox="0 0 24 24"><path d="M6 12V4h9l3 3v5"/><path d="M4 12h16M6 15v6M9 15v5M12 15v6M15 15v5M18 15v6"/></svg></div>
+        <h3 data-i18n="feat.erase.t">Secure erase</h3>
+        <ul data-i18n="feat.erase.l">
+          <li>NIST 800-88, DoD 5220.22-M, Gutmann and 12 more standards</li>
+          <li>Files, folders, free space, partitions and whole disks</li>
+          <li>Last pass read back and verified, TRIM on SSDs</li>
+          <li>Right-click in Explorer, or overwrite everything Purgia deletes</li>
+        </ul>
+      </article>
+      <article class="card">
         <div class="ico"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
-        <h3 data-i18n="feat.more.t">Space, privacy, automation</h3>
+        <h3 data-i18n="feat.priv.t">Privacy</h3>
+        <ul data-i18n="feat.priv.l">
+          <li>Browser extensions that can read every website found</li>
+          <li>GPS location removed from photos without quality loss</li>
+          <li>History, sessions and cookies - only when you choose</li>
+          <li>No account, no telemetry, nothing sent anywhere</li>
+        </ul>
+      </article>
+      <article class="card">
+        <div class="ico"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5M12 8v4l3 2"/></svg></div>
+        <h3 data-i18n="feat.more.t">Space &amp; automation</h3>
         <ul data-i18n="feat.more.l">
           <li>Folder compression and moving folders to another drive</li>
-          <li>GPS location removed from photos without quality loss</li>
           <li>Tray monitor that cleans when the drive runs low</li>
+          <li>Scheduled cleanup and defragmentation</li>
           <li>Light and dark theme, follows Windows</li>
         </ul>
       </article>
     </div>
     <div class="stats">
       <div class="stat"><b>62</b><span data-i18n="stat.cats">cleanup categories</span></div>
+      <div class="stat"><b>15</b><span data-i18n="stat.erase">secure erase standards</span></div>
       <div class="stat"><b>3</b><span data-i18n="stat.fs">file systems for recovery and defrag</span></div>
       <div class="stat"><b>0</b><span data-i18n="stat.data">bytes of your data sent anywhere</span></div>
-      <div class="stat"><b>GPL-3.0</b><span data-i18n="stat.lic">open source, free forever</span></div>
     </div>
   </section>
 
@@ -167,6 +197,8 @@
       <div class="sec"><strong data-i18n="sec.bin.t">Recycle Bin first</strong><span data-i18n="sec.bin">Tools move files to the Recycle Bin by default; temporary files only after 24 h</span></div>
       <div class="sec"><strong data-i18n="sec.reg.t">Registry backups</strong><span data-i18n="sec.reg">Every registry fix is backed up and can be restored with one click</span></div>
       <div class="sec"><strong data-i18n="sec.rec.t">Recovery only reads</strong><span data-i18n="sec.rec">The source drive is never written to; files are saved to another drive</span></div>
+      <div class="sec"><strong data-i18n="sec.left.t">Leftovers checked twice</strong><span data-i18n="sec.left">A folder that holds another installed program is never offered; unsure items stay unselected</span></div>
+      <div class="sec"><strong data-i18n="sec.wipe.t">No erase by mistake</strong><span data-i18n="sec.wipe">The Windows drive is refused; partitions and disks are confirmed by typing them</span></div>
       <div class="sec"><strong data-i18n="sec.uac.t">No admin by default</strong><span data-i18n="sec.uac">Starts without UAC - administrator rights only when a tool needs them</span></div>
     </div>
     <p class="note" data-i18n="sec.note">Every deleted file is written to a log in %LocalAppData%\Purgia\logs.</p>

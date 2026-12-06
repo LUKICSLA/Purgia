@@ -956,6 +956,242 @@ try
         Check(back.SleepingApps.Single().Changes.Single().Previous == "delayed-auto" && back.MonitorKeepAppsAsleep,
             "app sleep: sleep record survives saving settings");
     }
+
+    // ---- uninstaller: names, leftover folders, shortcuts, tracing
+    {
+        Check(Purgia.Core.SystemTools.Leftovers.CleanName("7-Zip 23.01 (x64)") == "7-Zip"
+              && Purgia.Core.SystemTools.Leftovers.CleanName("Mozilla Firefox (x64 en-US)") == "Mozilla Firefox"
+              && Purgia.Core.SystemTools.Leftovers.CleanName("Notepad++ (64-bit x64)") == "Notepad++"
+              && Purgia.Core.SystemTools.Leftovers.CleanName("Zoom Workplace 6.2.11") == "Zoom Workplace",
+            "uninstall: program name without version and architecture");
+        var nk = Purgia.Core.SystemTools.Leftovers.NameKeys("Mozilla Firefox (x64 en-US)", "Mozilla");
+        Check(nk.Contains("mozillafirefox") && nk.Contains("firefox") && !nk.Contains("mozilla")
+              && Purgia.Core.SystemTools.Leftovers.NameKeys("Python 3.12.1 (64-bit)", "Python Software Foundation").All(k => k != "python")
+              && Purgia.Core.SystemTools.Leftovers.PublisherKey("Igor Pavlov") == "igorpavlov"
+              && Purgia.Core.SystemTools.Leftovers.PublisherKey("Acme Software Ltd.") == "acmesoftware"
+              && Purgia.Core.SystemTools.Leftovers.PublisherKey("Microsoft Corporation") == "",
+            "uninstall: name keys skip generic names, publisher suffixes removed");
+
+        var ur = Path.Combine(root, "uninst");
+        var pf = Path.Combine(ur, "ProgramFiles"); var ad = Path.Combine(ur, "AppData");
+        foreach (var d in new[] { Path.Combine(pf, "Tool Pro"), Path.Combine(pf, "Shared Suite", "bin"), Path.Combine(pf, "Acme", "Gizmo"), Path.Combine(pf, "Acme", "Other"),
+                                  Path.Combine(ad, "Gizmo"), Path.Combine(ad, "Tool Pro", "cache"), Path.Combine(ad, "Unrelated"), Path.Combine(pf, "Tool Pro Plugins") })
+            Directory.CreateDirectory(d);
+        File.WriteAllBytes(Path.Combine(ad, "Tool Pro", "cache", "a.bin"), new byte[1234]);
+        var roots = new[] { new Purgia.Core.SystemTools.Leftovers.Root(pf, true), new Purgia.Core.SystemTools.Leftovers.Root(ad, false) };
+        var tool = new Purgia.Core.SystemTools.LeftoverTarget { Name = "Tool Pro 2.4 (x64)", Publisher = "ToolCo", InstallLocation = Path.Combine(pf, "Tool Pro") };
+        var tf = Purgia.Core.SystemTools.Leftovers.FindFolders(tool, roots, new[] { Path.Combine(pf, "Shared Suite") });
+        Check(tf.Count == 2
+              && tf.Any(l => l.Path == Path.Combine(pf, "Tool Pro") && l.Confidence == Purgia.Core.SystemTools.LeftoverConfidence.High)
+              && tf.Any(l => l.Path == Path.Combine(ad, "Tool Pro") && l.Confidence == Purgia.Core.SystemTools.LeftoverConfidence.Medium && l.Size == 1234),
+            "uninstall: install folder sure, same-named AppData folder likely, similar names ignored");
+        var giz = new Purgia.Core.SystemTools.LeftoverTarget { Name = "Gizmo", Publisher = "Acme Inc." };
+        var gf = Purgia.Core.SystemTools.Leftovers.FindFolders(giz, roots, Array.Empty<string>());
+        Check(gf.Any(l => l.Path == Path.Combine(pf, "Acme", "Gizmo")) && gf.Any(l => l.Path == Path.Combine(ad, "Gizmo")) && !gf.Any(l => l.Path == Path.Combine(pf, "Acme")),
+            "uninstall: program folder found inside its publisher's folder, publisher folder kept");
+        var shared = new Purgia.Core.SystemTools.LeftoverTarget { Name = "Suite Tool", InstallLocation = pf, Exes = { Path.Combine(pf, "Shared Suite", "bin", "x.exe") } };
+        var sf = Purgia.Core.SystemTools.Leftovers.FindFolders(shared, roots, new[] { Path.Combine(pf, "Shared Suite", "bin", "y.exe") });
+        Check(sf.Count == 0, "uninstall: never a root folder or a folder holding another program");
+
+        // .lnk with LinkInfo (local base path + suffix)
+        var target = @"C:\Apps\Tool\tool.exe";
+        var li = new List<byte>();
+        void U32(List<byte> b, uint v) => b.AddRange(BitConverter.GetBytes(v));
+        var basePath = System.Text.Encoding.Latin1.GetBytes(target + "\0");
+        U32(li, (uint)(0x1C + basePath.Length + 1)); U32(li, 0x1C); U32(li, 1); U32(li, 0x1C); U32(li, 0x1C); U32(li, 0); U32(li, (uint)(0x1C + basePath.Length));
+        li.AddRange(basePath); li.Add(0);
+        var lnk = new byte[0x4C]; BitConverter.GetBytes(0x4Cu).CopyTo(lnk, 0); BitConverter.GetBytes(0x2u).CopyTo(lnk, 0x14);
+        Check(Purgia.Core.SystemTools.Leftovers.ShortcutTarget(lnk.Concat(li).ToArray()) == target
+              && Purgia.Core.SystemTools.Leftovers.ShortcutTarget(new byte[10]) is null,
+            "uninstall: shortcut target read from the .lnk file");
+
+        var before = new Purgia.Core.SystemTools.InstallTracer.Snapshot();
+        var after = new Purgia.Core.SystemTools.InstallTracer.Snapshot();
+        foreach (var f in new[] { @"C:\PF\Old", @"C:\PF\Vendor" }) { before.Folders.Add(f); after.Folders.Add(f); }
+        foreach (var f in new[] { @"C:\PF\New", @"C:\PF\New\sub", @"C:\PF\Vendor\App" }) after.Folders.Add(f);
+        after.Files.Add(@"C:\Desk\App.lnk"); after.Files.Add(@"C:\PF\New\x.lnk");
+        before.Keys.Add(@"HKCU\Software\Vendor"); after.Keys.Add(@"HKCU\Software\Vendor"); after.Keys.Add(@"HKCU\Software\Vendor\App"); after.Keys.Add(@"HKCU\Software\Vendor\App\Sub");
+        after.Values.Add(@"HKCU\Run|AppTray"); after.Services.Add("AppSvc"); after.Tasks.Add(@"\AppUpdate");
+        after.UninstallKeys.Add(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\App");
+        var tr = Purgia.Core.SystemTools.InstallTracer.Diff(before, after, "App", "setup.exe");
+        Check(tr.Count(Purgia.Core.SystemTools.LeftoverKind.Folder) == 2 && tr.Items.Any(x => x.Path == @"C:\PF\Vendor\App")
+              && tr.Count(Purgia.Core.SystemTools.LeftoverKind.File) == 1 && tr.Count(Purgia.Core.SystemTools.LeftoverKind.RegistryKey) == 1
+              && tr.Items.Any(x => x.Kind == Purgia.Core.SystemTools.LeftoverKind.RegistryValue && x.ValueName == "AppTray")
+              && tr.Count(Purgia.Core.SystemTools.LeftoverKind.Service) == 1 && tr.Count(Purgia.Core.SystemTools.LeftoverKind.Task) == 1 && tr.UninstallKeys.Count == 1,
+            "uninstall: install tracking keeps only what is new (top-most folders and keys)");
+
+        var msi = new Purgia.Core.SystemTools.InstalledApp { Name = "M", IsMsi = true, UninstallString = "MsiExec.exe /X{11111111-2222-3333-4444-555555555555}",
+            KeyPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{11111111-2222-3333-4444-555555555555}" };
+        var nsis = new Purgia.Core.SystemTools.InstalledApp { Name = "N", UninstallString = "\"" + Path.Combine(ur, "missing", "uninst.exe") + "\"" };
+        Check(Purgia.Core.SystemTools.AppUninstaller.QuietCommand(msi) == "msiexec.exe /x {11111111-2222-3333-4444-555555555555} /qb /norestart"
+              && Purgia.Core.SystemTools.AppUninstaller.QuietCommand(nsis) is null && nsis.UninstallerMissing && !msi.UninstallerMissing
+              && Purgia.Core.SystemTools.AppUninstaller.IsSetupProcessName("Au_") && Purgia.Core.SystemTools.AppUninstaller.IsSetupProcessName("_iu14D2N")
+              && Purgia.Core.SystemTools.AppUninstaller.IsSetupProcessName("unins000") && !Purgia.Core.SystemTools.AppUninstaller.IsSetupProcessName("explorer")
+              && !Purgia.Core.SystemTools.AppUninstaller.IsSetupProcessName("msiexec"),
+            "uninstall: silent command, missing uninstaller, waiting for setup helpers");
+    }
+
+    // ---- uninstaller extras: old leftovers, owner of a file, browser extensions
+    {
+        var apps = new List<Purgia.Core.SystemTools.InstalledApp>
+        {
+            new() { Name = "Visual Studio Code", Publisher = "Microsoft Corporation", InstallLocation = @"C:\Users\u\AppData\Local\Programs\Microsoft VS Code\" },
+            new() { Name = "7-Zip 23.01 (x64)", Publisher = "Igor Pavlov", InstallLocation = @"C:\Program Files\7-Zip\", DisplayIcon = @"C:\Program Files\7-Zip\7zFM.exe" },
+        };
+        var known = Purgia.Core.SystemTools.Leftovers.KnownNames(apps);
+        Check(Purgia.Core.SystemTools.Leftovers.IsKnownName("Code", known) && Purgia.Core.SystemTools.Leftovers.IsKnownName("7-Zip", known)
+              && Purgia.Core.SystemTools.Leftovers.IsKnownName("Microsoft VS Code", known) && Purgia.Core.SystemTools.Leftovers.IsKnownName("Igor Pavlov", known)
+              && Purgia.Core.SystemTools.Leftovers.IsKnownName("WindowsPowerShell", known) && Purgia.Core.SystemTools.Leftovers.IsKnownName("NVIDIA Corporation", known)
+              && !Purgia.Core.SystemTools.Leftovers.IsKnownName("OldGame Studio", known) && !Purgia.Core.SystemTools.Leftovers.IsKnownName("Fooview", known),
+            "old leftovers: names of installed programs, publishers and Windows are known");
+
+        var orr = Path.Combine(root, "oldleft");
+        var opf = Path.Combine(orr, "PF"); var oad = Path.Combine(orr, "AD");
+        foreach (var d in new[] { Path.Combine(opf, "Fooview"), Path.Combine(opf, "Barplayer", "bin"), Path.Combine(opf, "Emptyapp"), Path.Combine(opf, "7-Zip"),
+                                  Path.Combine(oad, "Fooview"), Path.Combine(oad, "Activeapp"), Path.Combine(oad, "Code") })
+            Directory.CreateDirectory(d);
+        File.WriteAllText(Path.Combine(opf, "Fooview", "settings.ini"), "x");
+        File.WriteAllText(Path.Combine(opf, "Barplayer", "bin", "bar.exe"), "MZ");
+        var oldFile = Path.Combine(oad, "Fooview", "data.db"); File.WriteAllText(oldFile, "oldF");
+        File.SetLastWriteTimeUtc(oldFile, DateTime.UtcNow.AddDays(-400));
+        File.WriteAllText(Path.Combine(oad, "Activeapp", "now.db"), "new");
+        File.WriteAllText(Path.Combine(oad, "Code", "oldF.json"), "x"); File.SetLastWriteTimeUtc(Path.Combine(oad, "Code", "oldF.json"), DateTime.UtcNow.AddDays(-400));
+        var oroots = new[] { new Purgia.Core.SystemTools.Leftovers.Root(opf, true), new Purgia.Core.SystemTools.Leftovers.Root(oad, false) };
+        var oldF = Purgia.Core.SystemTools.Leftovers.FindOldFolders(oroots, known, Array.Empty<string>(), TimeSpan.FromDays(180), DateTime.UtcNow);
+        string OP(string p) => Purgia.Core.IO.PathSafety.Normalize(p);
+        Check(oldF.Count == 3
+              && oldF.Any(l => l.Path == OP(Path.Combine(opf, "Emptyapp")) && l.Confidence == Purgia.Core.SystemTools.LeftoverConfidence.High)
+              && oldF.Any(l => l.Path == OP(Path.Combine(opf, "Fooview")) && l.Confidence == Purgia.Core.SystemTools.LeftoverConfidence.Medium)
+              && oldF.Any(l => l.Path == OP(Path.Combine(oad, "Fooview")))
+              && !oldF.Any(l => l.Path.Contains("Barplayer") || l.Path.Contains("Activeapp") || l.Path.EndsWith("Code") || l.Path.EndsWith("7-Zip")),
+            "old leftovers: exe-less and empty program folders, long unused data; portable, active and installed ones kept");
+
+        var fpf = Path.Combine(root, "ownerPF");
+        var ownApps = new List<Purgia.Core.SystemTools.InstalledApp>
+        {
+            new() { Name = "Zipper", InstallLocation = Path.Combine(fpf, "Zipper") },
+            new() { Name = "Viewer", DisplayIcon = Path.Combine(fpf, "Viewer", "bin", "view.exe") + ",0" },
+            new() { Name = "Broken", InstallLocation = fpf },
+        };
+        var owner = Purgia.Core.SystemTools.AppUninstaller.FindOwner(ownApps, Path.Combine(fpf, "Zipper", "zg.exe"), new[] { fpf });
+        var owner2 = Purgia.Core.SystemTools.AppUninstaller.FindOwner(ownApps, Path.Combine(fpf, "Viewer", "bin", "helper.exe"), new[] { fpf });
+        var none = Purgia.Core.SystemTools.AppUninstaller.FindOwner(ownApps, Path.Combine(fpf, "Other", "x.exe"), new[] { fpf });
+        Check(owner?.Name == "Zipper" && owner2?.Name == "Viewer" && none is null, "context menu: program found from its exe (never from a root folder)");
+
+        // Chromium profile with one store extension (localized name) and one sideloaded all-sites extension, plus a component
+        var cud = Path.Combine(root, "chromium", "User Data", "Default");
+        string Ext(string id, string ver, string manifest)
+        {
+            var d = Path.Combine(cud, "Extensions", id, ver);
+            Directory.CreateDirectory(d);
+            File.WriteAllText(Path.Combine(d, "manifest.json"), manifest);
+            return d;
+        }
+        var a = new string('a', 32); var b = new string('b', 32); var c = new string('c', 32);
+        var ad1 = Ext(a, "1.2_0", """{"name":"__MSG_appName__","version":"1.2","default_locale":"en","update_url":"https://clients2.google.com/service/update2/crx","permissions":["storage"]}""");
+        Directory.CreateDirectory(Path.Combine(ad1, "_locales", "en"));
+        File.WriteAllText(Path.Combine(ad1, "_locales", "en", "messages.json"), """{"appName":{"message":"Nice Helper"}}""");
+        Ext(b, "0.9_0", """{"name":"Coupon Finder","version":"0.9","host_permissions":["<all_urls>"]}""");
+        Ext(c, "1.0", """{"name":"Hidden Component","version":"1.0"}""");
+        File.WriteAllText(Path.Combine(cud, "Preferences"), """{"profile":{"name":"Work"},"extensions":{"settings":{"BBB":{"state":0,"location":4},"CCC":{"location":5}}}}""".Replace("BBB", b).Replace("CCC", c));
+        var exts = Purgia.Core.SystemTools.BrowserExtensions.ReadChromiumProfile(new("Chrome", Path.GetDirectoryName(cud)!, "", "chrome"), cud);
+        Check(exts.Count == 2 && exts.Any(e => e.Name == "Nice Helper" && e.Enabled && !e.OutsideStore && !e.AllSites && e.Profile == "Work")
+              && exts.Any(e => e.Name == "Coupon Finder" && !e.Enabled && e.OutsideStore && e.AllSites && e.PageUrl == $"chrome://extensions/?id={b}"),
+            "browser extensions: Chromium names, state, store origin and all-sites access; components hidden");
+
+        var ffp = Path.Combine(root, "ff", "abcd.default-release");
+        Directory.CreateDirectory(ffp);
+        var xpi = Path.Combine(ffp, "extensions", "x@y.xpi"); Directory.CreateDirectory(Path.GetDirectoryName(xpi)!); File.WriteAllBytes(xpi, new byte[77]);
+        File.WriteAllText(Path.Combine(ffp, "extensions.json"), """
+            {"addons":[{"id":"x@y","type":"extension","location":"app-profile","version":"3.1","active":true,"signedState":2,"path":XPI,
+              "defaultLocale":{"name":"Tab Saver"},"userPermissions":{"origins":["<all_urls>"]}},
+             {"id":"sys@mozilla","type":"extension","location":"app-system-defaults","version":"1"}]}
+            """.Replace("XPI", System.Text.Json.JsonSerializer.Serialize(xpi)));
+        var ffx = Purgia.Core.SystemTools.BrowserExtensions.ReadFirefoxProfile(ffp, "");
+        Check(ffx.Count == 1 && ffx[0].Name == "Tab Saver" && ffx[0].AllSites && !ffx[0].OutsideStore && ffx[0].Size == 77 && ffx[0].Profile == "default-release",
+            "browser extensions: Firefox user add-ons, system add-ons hidden");
+    }
+
+    // ---- secure erase and deep leftover scan
+    {
+        var W = Purgia.Core.IO.WipeMethods.All;
+        int PassesOf(string id) => Purgia.Core.IO.WipeMethods.Get(id).Passes.Count;
+        var g = Purgia.Core.IO.WipeMethods.Get("gutmann").Passes;
+        Check(PassesOf("gutmann") == 35 && PassesOf("dod-ece") == 7 && PassesOf("rcmp") == 7 && PassesOf("schneier") == 7 && PassesOf("vsitr") == 7 && PassesOf("dod-e") == 3 && PassesOf("hmg-enhanced") == 3
+              && PassesOf("af5020") == 3 && PassesOf("ar380") == 3 && PassesOf("gost") == 2 && PassesOf("hmg-baseline") == 1 && PassesOf("random") == 1 && Purgia.Core.IO.WipeMethods.Get("headtail").HeadAndTailOnly
+              && g[4].Pattern.SequenceEqual(new byte[] { 0x55 }) && g[6].Pattern.SequenceEqual(new byte[] { 0x92, 0x49, 0x24 }) && g[9].Pattern[0] == 0x00 && g[24].Pattern[0] == 0xFF
+              && g[30].Pattern.SequenceEqual(new byte[] { 0xDB, 0x6D, 0xB6 }) && g[0].Kind == Purgia.Core.IO.PassKind.Random && g[34].Kind == Purgia.Core.IO.PassKind.Random
+              && W.Select(m => m.Id).Distinct().Count() == W.Count,
+            "secure erase: standards have the right passes (Gutmann 35 with its patterns, DoD, RCMP, VSITR, GOST...)");
+
+        using (var rs = new Purgia.Core.IO.RandomStream())
+        {
+            var a1 = new byte[100]; var a2 = new byte[60]; var a3 = new byte[40];
+            rs.Fill(a1, 100, 1000); rs.Fill(a2, 60, 1000); rs.Fill(a3, 40, 1060);
+            Check(a1.Take(60).SequenceEqual(a2) && a1.Skip(60).SequenceEqual(a3) && a1.Any(b => b != 0),
+                "secure erase: random data can be produced again for any offset (so it can be verified)");
+        }
+
+        var mem = new byte[10000];
+        var dod = Purgia.Core.IO.WipeMethods.Get("dod-e");
+        var regions = Purgia.Core.IO.Wiper.Regions(mem.Length, dod);
+        bool ok = Purgia.Core.IO.Wiper.Overwrite((pos, b, n) => Array.Copy(b, 0, mem, pos, n), (pos, b, n) => { Array.Copy(mem, pos, b, 0, n); return n; }, () => { }, regions, dod, null, CancellationToken.None, chunk: 4096);
+        var nist = Purgia.Core.IO.WipeMethods.Get("nist");
+        bool okNist = Purgia.Core.IO.Wiper.Overwrite((pos, b, n) => Array.Copy(b, 0, mem, pos, n), (pos, b, n) => { Array.Copy(mem, pos, b, 0, n); return n; }, () => { }, regions, nist, null, CancellationToken.None, chunk: 4096);
+        bool zeros = mem.All(b => b == 0);
+        bool bad = Purgia.Core.IO.Wiper.Overwrite((pos, b, n) => { }, (pos, b, n) => { Array.Copy(mem, pos, b, 0, n); b[0] ^= 1; return n; }, () => { }, regions, nist, null, CancellationToken.None, chunk: 4096);
+        var vsitr = Purgia.Core.IO.WipeMethods.Get("vsitr");
+        Purgia.Core.IO.Wiper.Overwrite((pos, b, n) => Array.Copy(b, 0, mem, pos, n), null, () => { }, regions, vsitr, null, CancellationToken.None, chunk: 4096);
+        var ht = Purgia.Core.IO.Wiper.Regions(100_000, Purgia.Core.IO.WipeMethods.Get("headtail"));
+        Check(ok && okNist && zeros && !bad && mem.All(b => b == 0xAA) && ht.Count == 2 && ht[1].Start == 100_000 - 16384
+              && Purgia.Core.IO.Wiper.Planned(1000, dod) == 4000 && Purgia.Core.IO.Wiper.Planned(1000, vsitr) == 7000,
+            "secure erase: every pass written, last pass read back, a wrong read-back is caught");
+
+        var wr = Path.Combine(root, "wipe");
+        var keep = Path.Combine(root, "wipekeep");
+        Directory.CreateDirectory(Path.Combine(wr, "sub", "deep")); Directory.CreateDirectory(keep);
+        File.WriteAllText(Path.Combine(wr, "a.txt"), "secret one");
+        File.WriteAllBytes(Path.Combine(wr, "sub", "deep", "b.bin"), new byte[70_000]);
+        File.WriteAllText(Path.Combine(keep, "outside.txt"), "must survive");
+        string? wLinkKind = CreateDirectoryLink(Path.Combine(wr, "sub", "link"), keep);
+        var wSingle = Path.Combine(root, "single.doc"); File.WriteAllText(wSingle, "top secret");
+        bool fileOk = Purgia.Core.IO.Wiper.WipeFile(wSingle, dod, null, CancellationToken.None, out var ferr, checkSafety: false);
+        var fr = Purgia.Core.IO.Wiper.WipeFolder(wr, nist, null, CancellationToken.None, checkSafety: false);
+        Check(fileOk && ferr is null && !File.Exists(wSingle) && !Directory.Exists(wr) && fr.Files == 2 && fr.Failed == 0
+              && File.Exists(Path.Combine(keep, "outside.txt")) && File.ReadAllText(Path.Combine(keep, "outside.txt")) == "must survive",
+            $"secure erase: file and folder tree erased, link target untouched ({wLinkKind ?? "no link"})");
+
+        var wAuto = Path.Combine(root, "autowipe.tmp"); File.WriteAllText(wAuto, "cache");
+        Purgia.Core.IO.Deleter.SecureMethod = Purgia.Core.IO.WipeMethods.Get("random");
+        var dres = new Purgia.Core.IO.DeleteResult();
+        bool autoOk = Purgia.Core.IO.Deleter.TryDeleteFile(wAuto, 5, dres);
+        Purgia.Core.IO.Deleter.SecureMethod = null;
+        Check(autoOk && !File.Exists(wAuto) && dres.FilesDeleted == 1, "secure erase: everything Purgia deletes can be overwritten automatically");
+
+        var wDisks = Purgia.Core.IO.Wiper.ParseDisks("""
+            [{"Number":0,"Name":"Samsung 990","Size":1000204886016,"Bus":"NVMe","IsSystem":true,"IsBoot":true,"Media":"SSD","Letters":["C"]},
+             {"Number":2,"Name":"USB Stick","Size":32000000000,"Bus":"USB","IsSystem":false,"IsBoot":false,"Media":"Unspecified","Letters":"E"}]
+            """);
+        Check(wDisks.Count == 2 && Purgia.Core.IO.Wiper.DiskRefusal(wDisks[0]) is not null && wDisks[0].IsSsd && wDisks[1].Letters.Single() == "E"
+              && wDisks[1].Display.Contains("USB Stick") && !wDisks[1].IsSsd,
+            "secure erase: disks listed, the Windows disk refused");
+
+        var refs = new List<(string Path, Purgia.Core.SystemTools.LeftoverConfidence Confidence)> { (@"C:\Program Files\Tool\", Purgia.Core.SystemTools.LeftoverConfidence.High), (@"C:\Users\u\AppData\Roaming\Tool\", Purgia.Core.SystemTools.LeftoverConfidence.Medium) };
+        Check(Purgia.Core.SystemTools.Leftovers.References("\"C:\\Program Files\\Tool\\tool.exe\" --open \"%1\"", refs) == Purgia.Core.SystemTools.LeftoverConfidence.High
+              && Purgia.Core.SystemTools.Leftovers.References(@"c:\program files\tool", refs) == Purgia.Core.SystemTools.LeftoverConfidence.High
+              && Purgia.Core.SystemTools.Leftovers.References(@"C:\Users\u\AppData\Roaming\Tool\cfg.ini", refs) == Purgia.Core.SystemTools.LeftoverConfidence.Medium
+              && Purgia.Core.SystemTools.Leftovers.References(@"C:\Program Files\Toolbox\x.exe", refs) is null
+              && Purgia.Core.SystemTools.Leftovers.References(null, refs) is null,
+            "deep scan: registry values pointing into the program's folders are recognized (not similar names)");
+        var dr = Path.Combine(root, "deeproots"); var dpf = Path.Combine(dr, "PF");
+        Directory.CreateDirectory(Path.Combine(dpf, "Gone"));
+        var tgt = new Purgia.Core.SystemTools.LeftoverTarget { Name = "Gone", InstallLocation = Path.Combine(dpf, "Gone2"), Exes = { Path.Combine(dpf, "Gone2", "bin", "g.exe") } };
+        var rp = Purgia.Core.SystemTools.Leftovers.ReferencePaths(tgt,
+            new[] { new Purgia.Core.SystemTools.Leftover { Kind = Purgia.Core.SystemTools.LeftoverKind.Folder, Path = Path.Combine(dpf, "Gone"), Confidence = Purgia.Core.SystemTools.LeftoverConfidence.Medium } },
+            new[] { dpf }, new[] { Path.Combine(dpf, "Gone2", "bin", "shared.exe") });
+        Check(rp.Count == 1 && rp[0].Path.EndsWith("Gone" + "\\") && rp[0].Confidence == Purgia.Core.SystemTools.LeftoverConfidence.Medium,
+            "deep scan: reference folders include found folders, never a folder holding another program");
+    }
 }
 catch (Exception ex)
 {

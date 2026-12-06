@@ -600,6 +600,40 @@ public static class RegistryCleaner
         }
     }
 
+    /// <summary>Exports keys ("HKLM\..." / "HKCU\...") into one backup in the backup folder; returns the keys that were saved</summary>
+    public static HashSet<string> BackupKeys(IEnumerable<string> fullKeys, List<string> errors, out string? backupFile)
+    {
+        backupFile = null;
+        var saved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!OperatingSystem.IsWindows()) return saved;
+        Directory.CreateDirectory(BackupDirectory);
+        var tmpDir = Path.Combine(Path.GetTempPath(), "purgia_reg_" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(tmpDir);
+        var exports = new List<string>();
+        try
+        {
+            int i = 0;
+            foreach (var key in fullKeys.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var file = Path.Combine(tmpDir, $"{i++}.reg");
+                var (code, output) = RunReg($"export \"{key}\" \"{file}\" /y /reg:64");
+                if (code == 0 && File.Exists(file)) { exports.Add(File.ReadAllText(file)); saved.Add(key); }
+                else errors.Add($"Backup failed ({key}): {output.Trim()}");
+            }
+            if (exports.Count > 0)
+            {
+                backupFile = Path.Combine(BackupDirectory, $"purgia_uninstall_{DateTime.Now:yyyy-MM-dd_HHmmss}.reg");
+                File.WriteAllText(backupFile, MergeRegExports(exports), Encoding.Unicode);
+                Log.Write($"REGBACKUP {backupFile}");
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(tmpDir, true); } catch { }
+        }
+        return saved;
+    }
+
     /// <summary>Merges reg exports (one header)</summary>
     public static string MergeRegExports(IEnumerable<string> exports)
     {

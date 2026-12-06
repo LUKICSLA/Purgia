@@ -31,6 +31,8 @@ public static class Program
     private static void CleanupBeforeUninstall()
     {
         try { ExplorerIntegration.Uninstall(); } catch { }
+        try { UninstallMenu.Uninstall(); } catch { }
+        try { EraseMenu.Uninstall(); } catch { }
         try { TrayAutostart.Set(false, ""); } catch { }
         try { AutoClean.Remove(); } catch { }
         try

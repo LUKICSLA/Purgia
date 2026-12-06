@@ -51,6 +51,20 @@
                     </StackPanel>
                 </Border>
 
+                <!-- secure deletion -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Secure deletion" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                        <CheckBox IsChecked="{Binding SecureDeleteAll}" Content="Overwrite everything Purgia deletes, so it cannot be recovered" />
+                        <StackPanel Orientation="Horizontal" Margin="22,8,0,0">
+                            <TextBlock Text="Method" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <ComboBox ItemsSource="{Binding WipeMethodList}" SelectedItem="{Binding SecureDeleteMethod}" DisplayMemberPath="Display" Width="330" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="22,6,0,0"
+                                   Text="Applies to cleanup, tools and uninstall leftovers. The Recycle Bin is skipped and deleting takes longer - one pass is enough; many passes over thousands of cache files only cost time. On SSDs, TRIM after deleting matters more than passes." />
+                    </StackPanel>
+                </Border>
+
                 <!-- exclusions -->
                 <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                     <StackPanel>
@@ -205,8 +219,10 @@
 
                         <TextBlock Text="Explorer" Style="{StaticResource SectionTitle}" Margin="0,16,0,8" />
                         <CheckBox IsChecked="{Binding ExplorerContextMenu}" Content="Add “Analyze with Purgia” to the context menu of folders and drives" />
+                        <CheckBox IsChecked="{Binding ExplorerUninstallMenu}" Margin="0,6,0,0" Content="Add “Uninstall with Purgia” to the context menu of programs and shortcuts" />
+                        <CheckBox IsChecked="{Binding ExplorerEraseMenu}" Margin="0,6,0,0" Content="Add “Erase securely with Purgia” to the context menu of files, folders and drives" />
                         <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="22,4,0,0"
-                                   Text="On Windows 11 the item is under “Show more options” (Shift + F10). It points to the current location of Purgia.exe." />
+                                   Text="On Windows 11 the items are under “Show more options” (Shift + F10). They point to the current location of Purgia.exe." />
                     </StackPanel>
                 </Border>
 

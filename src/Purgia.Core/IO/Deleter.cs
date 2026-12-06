@@ -45,9 +45,27 @@ public sealed class DeleteResult
 
 public static class Deleter
 {
+    /// <summary>When set, everything Purgia deletes is overwritten first with this method (Recycle Bin skipped)</summary>
+    public static WipeMethod? SecureMethod { get; set; }
+
     /// <summary>Deletes a file permanently; locked files are skipped</summary>
     public static bool TryDeleteFile(string path, long size, DeleteResult result)
     {
+        if (SecureMethod is { } m)
+        {
+            if (Wiper.WipeFile(path, m, null, CancellationToken.None, out var error, checkSafety: false, renames: 1))
+            {
+                result.FilesDeleted++;
+                result.BytesFreed += size;
+                return true;
+            }
+            if (!File.Exists(path)) return false;
+            result.FilesFailed++;
+            result.AddError(error ?? $"In use: {path}");
+            result.AddLocked(path);
+            LiveLog.Warn($"In use, skipped  {path}");
+            return false;
+        }
         try
         {
             File.Delete(path);
@@ -182,6 +200,25 @@ public static class Deleter
     {
         error = null;
         if (paths.Count == 0) return true;
+        if (SecureMethod is { } m)
+        {
+            // secure deletion is on: overwrite instead - a copy in the Recycle Bin would defeat it
+            var errors = new List<string>();
+            foreach (var p in paths)
+            {
+                if (Directory.Exists(p))
+                {
+                    if (PathSafety.IsProtectedDirectory(p)) { errors.Add($"Protected folder: {p}"); continue; }
+                    var r = Wiper.WipeFolder(p, m, null, CancellationToken.None, checkSafety: false);
+                    errors.AddRange(r.Errors.Take(3));
+                    if (Directory.Exists(p)) errors.Add($"Not fully removed: {p}");
+                }
+                else if (File.Exists(p) && !Wiper.WipeFile(p, m, null, CancellationToken.None, out var err, checkSafety: false, renames: 1))
+                    errors.Add(err ?? p);
+            }
+            error = errors.Count > 0 ? string.Join("; ", errors.Take(5)) : null;
+            return errors.Count == 0;
+        }
         if (!OperatingSystem.IsWindows())
         {
             error = "The Recycle Bin is only available on Windows.";

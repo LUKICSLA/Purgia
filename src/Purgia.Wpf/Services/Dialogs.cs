@@ -59,6 +59,22 @@ public static class Dialogs
         return ok == true ? dlg.FileName : null;
     }
 
+    public static string[] OpenFiles(string title = "Select files")
+    {
+        var dlg = new OpenFileDialog { Filter = "All files|*.*", Title = title, CheckFileExists = true, Multiselect = true };
+        var owner = Owner;
+        bool? ok = owner is null ? dlg.ShowDialog() : dlg.ShowDialog(owner);
+        return ok == true ? dlg.FileNames : Array.Empty<string>();
+    }
+
+    public static string[] PickFolders(string title = "Select folders")
+    {
+        var dlg = new OpenFolderDialog { Title = title, Multiselect = true };
+        var owner = Owner;
+        bool? ok = owner is null ? dlg.ShowDialog() : dlg.ShowDialog(owner);
+        return ok == true ? dlg.FolderNames : Array.Empty<string>();
+    }
+
     /// <summary>Opens Explorer and selects the file/folder</summary>
     public static void ShowInExplorer(string path)
     {

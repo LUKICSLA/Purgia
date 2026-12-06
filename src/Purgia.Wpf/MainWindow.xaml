@@ -35,6 +35,7 @@
         <DataTemplate DataType="{x:Type vm:UpdatesViewModel}"><views:UpdatesView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:DriversViewModel}"><views:DriversView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:PerformanceViewModel}"><views:PerformanceView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:SecureEraseViewModel}"><views:SecureEraseView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:RecoveryViewModel}"><views:RecoveryView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:PreviousVersionsViewModel}"><views:PreviousVersionsView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:DeletionHistoryViewModel}"><views:DeletionHistoryView /></DataTemplate>

@@ -57,6 +57,32 @@ public partial class SettingsWindow : Window
                 updated.ExplorerContextMenu = old.ExplorerContextMenu;
             }
         }
+        if (updated.ExplorerEraseMenu != old.ExplorerEraseMenu)
+        {
+            try
+            {
+                if (updated.ExplorerEraseMenu) EraseMenu.Install(exe);
+                else EraseMenu.Uninstall();
+            }
+            catch (Exception ex)
+            {
+                Dialogs.Error($"The context menu could not be changed: {ex.Message}");
+                updated.ExplorerEraseMenu = old.ExplorerEraseMenu;
+            }
+        }
+        if (updated.ExplorerUninstallMenu != old.ExplorerUninstallMenu)
+        {
+            try
+            {
+                if (updated.ExplorerUninstallMenu) UninstallMenu.Install(exe);
+                else UninstallMenu.Uninstall();
+            }
+            catch (Exception ex)
+            {
+                Dialogs.Error($"The context menu could not be changed: {ex.Message}");
+                updated.ExplorerUninstallMenu = old.ExplorerUninstallMenu;
+            }
+        }
 
         bool rulesChanged = System.Text.Json.JsonSerializer.Serialize(updated.CustomRules) != System.Text.Json.JsonSerializer.Serialize(old.CustomRules);
         App.ReplaceSettings(updated);
