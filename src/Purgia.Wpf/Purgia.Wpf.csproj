@@ -13,7 +13,7 @@
     <AssemblyName>Purgia</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\purgia.ico</ApplicationIcon>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Authors>Lukáš "LUKI" Maár</Authors>
     <Product>Purgia</Product>
     <Description>Disk cleanup and analysis for Windows</Description>
