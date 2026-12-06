@@ -4,7 +4,7 @@ name: Build & test
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "LICENSE"]
+    paths-ignore: ["**.md", "LICENSE", "web/**", ".github/workflows/pages.yml"]
   pull_request:
   workflow_dispatch:
 
