@@ -32,6 +32,8 @@ public sealed class SettingsViewModel : ObservableObject
         MonitorLowSpaceGb = s.MonitorLowSpaceGb;
         MonitorJunkGb = s.MonitorJunkGb;
         MonitorCleanBrowsersOnClose = s.MonitorCleanBrowsersOnClose;
+        MonitorAutoCleanLowSpace = s.MonitorAutoCleanLowSpace;
+        MonitorKeepAppsAsleep = s.MonitorKeepAppsAsleep;
         AutoCleanIndex = s.AutoCleanSchedule switch { "Daily" => 1, "Weekly" => 2, _ => 0 };
         LastAutoCleanText = string.IsNullOrEmpty(s.LastAutoCleanText) ? "Has not run yet." : s.LastAutoCleanText;
         Exclusions = new ObservableCollection<string>(s.Exclusions);
@@ -78,6 +80,8 @@ public sealed class SettingsViewModel : ObservableObject
     public int MonitorLowSpaceGb { get; set; }
     public int MonitorJunkGb { get; set; }
     public bool MonitorCleanBrowsersOnClose { get; set; }
+    public bool MonitorAutoCleanLowSpace { get; set; }
+    public bool MonitorKeepAppsAsleep { get; set; }
     public int AutoCleanIndex { get; set; }
     public string[] AutoCleanOptions { get; } = { "Off", "Daily (12:00)", "Weekly (Sunday 12:00)" };
     public string LastAutoCleanText { get; }
@@ -178,12 +182,18 @@ public sealed class SettingsViewModel : ObservableObject
         MonitorLowSpaceGb = Math.Clamp(MonitorLowSpaceGb, 1, 2000),
         MonitorJunkGb = Math.Clamp(MonitorJunkGb, 1, 500),
         MonitorCleanBrowsersOnClose = MonitorCleanBrowsersOnClose,
+        MonitorAutoCleanLowSpace = MonitorAutoCleanLowSpace,
+        MonitorKeepAppsAsleep = MonitorKeepAppsAsleep,
         AutoCleanSchedule = AutoCleanIndex switch { 1 => "Daily", 2 => "Weekly", _ => "Off" },
         StatsBytesFreed = App.Settings.StatsBytesFreed,
         StatsFilesDeleted = App.Settings.StatsFilesDeleted,
         StatsRuns = App.Settings.StatsRuns,
         StatsLastRunUtc = App.Settings.StatsLastRunUtc,
         LastAutoCleanText = App.Settings.LastAutoCleanText,
+        LastDefragText = App.Settings.LastDefragText,
+        MovedFolders = App.Settings.MovedFolders.ToList(),
+        SleepingApps = App.Settings.SleepingApps.ToList(),
+        FreeSpaceHistory = App.Settings.FreeSpaceHistory.ToList(),
         LiveLogLines = Math.Clamp(LiveLogLines, 3, 15),
         SkipVirtualizedFolders = SkipVirtualizedFolders,
         Exclusions = Exclusions.ToList(),

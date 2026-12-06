@@ -1,0 +1,61 @@
+<UserControl x:Class="Purgia.Wpf.Views.FolderMoverView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Purgia.Wpf">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="Move to another drive" Style="{StaticResource PageTitle}" />
+            <TextBlock Style="{StaticResource PageSubtitle}"
+                       Text="Frees a full drive: a big folder moves to another drive and a link stays in its place, so programs, games and shortcuts keep working with the old path." />
+        </StackPanel>
+
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,16,0,0" Padding="16">
+            <StackPanel IsEnabled="{Binding IsIdle}">
+                <DockPanel>
+                    <TextBlock Text="Folder" Width="70" VerticalAlignment="Center" />
+                    <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" />
+                    <TextBox Text="{Binding Folder, UpdateSourceTrigger=PropertyChanged}" />
+                </DockPanel>
+                <DockPanel Margin="0,10,0,0">
+                    <TextBlock Text="Move to" Width="70" VerticalAlignment="Center" />
+                    <ComboBox ItemsSource="{Binding Targets}" SelectedItem="{Binding Target}" DisplayMemberPath="Label" />
+                </DockPanel>
+                <Border Margin="0,12,0,0" Padding="12,8" CornerRadius="8" Background="{StaticResource AccentSoftBrush}">
+                    <TextBlock Text="{Binding Info}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                </Border>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                    <Button Content="Check" Command="{Binding CheckCommand}" Margin="0,0,8,0" ToolTip="Measures the folder and shows whether a program has it open" />
+                    <Button Style="{StaticResource AccentButton}" Content="Move" Command="{Binding MoveCommand}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <TextBlock Grid.Row="2" Text="Moved folders" FontWeight="SemiBold" FontSize="15" Margin="0,18,0,8" />
+
+        <Grid Grid.Row="3">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <DataGrid ItemsSource="{Binding Moved}" SelectedItem="{Binding SelectedMoved}" local:Behaviors.DoubleClickCommand="{Binding OpenCommand}">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Original place (link)" Binding="{Binding Original}" Width="2*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                    <DataGridTextColumn Header="Now stored in" Binding="{Binding Target}" Width="2*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                    <DataGridTextColumn Header="Size" Binding="{Binding Size, Converter={StaticResource Bytes}}" Width="90" IsReadOnly="True" ElementStyle="{StaticResource RightCell}" />
+                    <DataGridTextColumn Header="Moved" Binding="{Binding MovedUtc, Converter={StaticResource Date}}" Width="125" IsReadOnly="True" />
+                </DataGrid.Columns>
+            </DataGrid>
+            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                <Button Content="Open" Command="{Binding OpenCommand}" Margin="0,0,8,0" />
+                <Button Content="Move back" Command="{Binding MoveBackCommand}" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>

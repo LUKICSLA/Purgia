@@ -1,0 +1,48 @@
+<UserControl x:Class="Purgia.Wpf.Views.CompressionView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+            <TextBlock Text="Compression" Style="{StaticResource PageTitle}" />
+            <TextBlock Style="{StaticResource PageSubtitle}"
+                       Text="Frees space without deleting anything: files are stored compressed by Windows and open normally. Games and programs often shrink by 20–60 %." />
+
+            <Border Style="{StaticResource Card}" Margin="0,16,0,0" Padding="16">
+                <StackPanel>
+                    <TextBlock Text="Compress a folder" FontWeight="SemiBold" FontSize="15" />
+                    <DockPanel Margin="0,10,0,0" IsEnabled="{Binding IsIdle}">
+                        <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" />
+                        <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding Suggestions}" SelectedItem="{Binding Folder}" Width="200" Margin="6,0,0,0"
+                                  ToolTip="Typical folders with games and programs" />
+                        <TextBox Text="{Binding Folder, UpdateSourceTrigger=PropertyChanged}" />
+                    </DockPanel>
+                    <DockPanel Margin="0,10,0,0" IsEnabled="{Binding IsIdle}">
+                        <TextBlock Text="Method" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox ItemsSource="{Binding AlgorithmOptions}" SelectedIndex="{Binding AlgorithmIndex}" Width="330" HorizontalAlignment="Left" />
+                    </DockPanel>
+                    <Border Margin="0,12,0,0" Padding="12,8" CornerRadius="8" Background="{StaticResource AccentSoftBrush}">
+                        <TextBlock Text="{Binding Result}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                    </Border>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0" HorizontalAlignment="Right">
+                        <Button Content="Uncompress" Command="{Binding UncompressCommand}" Margin="0,0,8,0" />
+                        <Button Content="Estimate" Command="{Binding EstimateCommand}" Margin="0,0,8,0"
+                                ToolTip="Reads samples of every file and estimates the saving – changes nothing" />
+                        <Button Style="{StaticResource AccentButton}" Content="Compress" Command="{Binding CompressCommand}" />
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap"
+                               Text="Good for: games, installed programs, old projects, archives of documents. Not useful for: photos, videos, music and ZIP files (already compressed) or folders that change often. Needs an NTFS drive." />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0" Padding="16">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="{Binding CompactOsButton}" Command="{Binding CompactOsCommand}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                    <StackPanel>
+                        <TextBlock Text="Compact OS (Windows system files)" FontWeight="SemiBold" FontSize="15" />
+                        <TextBlock Text="{Binding CompactOsText}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

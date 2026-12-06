@@ -166,6 +166,10 @@
                             <TextBox Text="{Binding MonitorJunkGb}" Width="50" Margin="8,0" />
                             <TextBlock Text="GB (checked every 6 h)" VerticalAlignment="Center" />
                         </StackPanel>
+                        <CheckBox IsChecked="{Binding MonitorAutoCleanLowSpace}" Margin="22,4,0,0"
+                                  Content="When the system drive runs low, clean it automatically (the automatic cleanup categories, at most every 6 h)" />
+                        <CheckBox IsChecked="{Binding MonitorKeepAppsAsleep}" Margin="22,4,0,0"
+                                  Content="Put sleeping apps back to sleep when they switch their startup entries, tasks or services on again" />
                         <CheckBox IsChecked="{Binding MonitorCleanBrowsersOnClose}" Margin="22,4,0,0"
                                   Content="Automatically clean a browser's cache after it is closed" />
                         <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="22,4,0,0"

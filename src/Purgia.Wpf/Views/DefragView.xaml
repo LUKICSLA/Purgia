@@ -106,7 +106,7 @@
                         ToolTip="Defragments the whole drive with the selected method – no need to analyze first" />
                 <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding Modes}" SelectedIndex="{Binding ModeIndex}" Width="250" Margin="0,0,8,0"
                           IsEnabled="{Binding IsIdle}"
-                          ToolTip="Quick: files with 5+ fragments up to 1 GB · Full: every fragmented file, then files are packed to the start of the drive so free space forms one block (files over 1 GB stay in place)" />
+                          ToolTip="Quick: files with 5+ fragments up to 1 GB · Full: every fragmented file, then files are packed to the start of the drive so free space forms one block (files over 1 GB stay in place) · Large files to the end: files over 1 GB move to the end of the drive, the fast start stays for files used often" />
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <CheckBox Content="Weekly quick defragmentation of hard drives while the PC is idle" IsChecked="{Binding ScheduleEnabled}"
                               IsEnabled="{Binding IsIdle}"

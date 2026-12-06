@@ -288,6 +288,20 @@ try
           "free space plan only moves files down and never onto their own clusters");
     Check(new[] { "NTFS", "FAT", "FAT32", "exFAT" }.All(Defragmenter.IsSupportedFormat) && !Defragmenter.IsSupportedFormat("ReFS") && !Defragmenter.IsSupportedFormat("CDFS"),
           "defragmentation supports NTFS, FAT32 and exFAT");
+    // 64 clusters: free 10-19 and 40-63; A at 0 (8), B at 20 (12), C at 33 (4)
+    var ebits = new byte[8];
+    Array.Fill(ebits, (byte)0xFF);
+    foreach (var c in Enumerable.Range(10, 10).Concat(Enumerable.Range(40, 24))) ebits[c >> 3] &= (byte)~(1 << (c & 7));
+    var largeFiles = new[] { new Defragmenter.PlacedFile(0, 0, 8), new Defragmenter.PlacedFile(1, 20, 12), new Defragmenter.PlacedFile(2, 33, 4) };
+    Check(Defragmenter.PlanMoveToEnd(ebits, 64, largeFiles).SequenceEqual(new (int, long)[] { (1, 52), (0, 44), (2, 40) })
+          && Defragmenter.PlanMoveToEnd(ebits, 64, largeFiles, (52, 64)).SequenceEqual(new (int, long)[] { (1, 40), (0, 12) }),
+          "large files to the end: biggest gets the very end, flush placement, the MFT zone is avoided");
+    var atEnd = new byte[8];
+    Array.Fill(atEnd, (byte)0xFF);
+    for (int c = 0; c < 10; c++) atEnd[c >> 3] &= (byte)~(1 << (c & 7));
+    Check(Defragmenter.PlanMoveToEnd(atEnd, 64, new[] { new Defragmenter.PlacedFile(0, 56, 8) }).Count == 0
+          && DefragOptions.Layout is { MoveLargeToEnd: true, ConsolidateFreeSpace: true },
+          "a file never moves towards the start when sent to the end");
     Check(DefragOptions.Quick.MinFragments == 5 && !DefragOptions.Quick.ConsolidateFreeSpace && DefragOptions.Full.ConsolidateFreeSpace,
           "defragmentation presets");
     Mk(P("shred", "secret.txt"), 5000, fill: 42);
@@ -679,6 +693,36 @@ try
           && drvResults.Count == 2 && drvResults[0].Succeeded && !drvResults[1].Succeeded && drvReboot,
           "Windows Update driver list, installed drivers and install results parsed");
 
+    Console.WriteLine("Move to another drive, compression:");
+    var game = P("mv", "Game");
+    Mk(Path.Combine(game, "game.exe"), 50_000, fill: 3);
+    Mk(Path.Combine(game, "data", "level1.pak"), 120_000, fill: 4);
+    Mk(Path.Combine(game, "data", "readme.txt"), 500, fill: 5);
+    File.SetAttributes(Path.Combine(game, "data", "readme.txt"), FileAttributes.ReadOnly);
+    var store = P("mv2");
+    Directory.CreateDirectory(store);
+    var movedGame = Purgia.Core.IO.FolderMover.Move(game, store, null, null, default, allowSameDrive: true);
+    var gameDir = new DirectoryInfo(game);
+    Check(movedGame.Size == 170_500 && Directory.Exists(Path.Combine(store, "Game")) && (gameDir.Attributes & FileAttributes.ReparsePoint) != 0
+          && File.ReadAllBytes(Path.Combine(game, "data", "level1.pak")).Length == 120_000 && !Directory.Exists(game + ".purgia-moving"),
+          "folder moved to the other drive, the old path is a link and still works, the original is gone");
+    Check(Purgia.Core.IO.FolderMover.Refusal(game, P("mv3"), allowSameDrive: true) is { } again && again.Contains("link")
+          && Purgia.Core.IO.FolderMover.Refusal(P("mv2"), P("mv2", "Game"), allowSameDrive: true) is not null,
+          "a link is not moved again, the target cannot be inside the folder");
+    File.SetAttributes(Path.Combine(store, "Game", "data", "readme.txt"), FileAttributes.Normal);
+    Purgia.Core.IO.FolderMover.MoveBack(movedGame, null, default);
+    Check((new DirectoryInfo(game).Attributes & FileAttributes.ReparsePoint) == 0 && File.Exists(Path.Combine(game, "game.exe"))
+          && new FileInfo(Path.Combine(game, "data", "level1.pak")).Length == 120_000 && !Directory.Exists(Path.Combine(store, "Game")),
+          "folder moved back, the link replaced by the real folder");
+
+    var cf = P("compress");
+    File.WriteAllText(Path.Combine(Directory.CreateDirectory(cf).FullName, "log.txt"), string.Concat(Enumerable.Repeat("2026-12-06 INFO everything is fine\n", 4000)));
+    Mk(Path.Combine(cf, "photo.jpg"), 100_000);
+    var est = Purgia.Core.Analysis.FolderCompression.Estimate(cf, default);
+    Check(est.Files == 2 && est.Savings > 100_000 && est.EstimatedOnDisk >= 100_000
+          && Purgia.Core.Analysis.FolderCompression.Refusal(Path.GetPathRoot(cf)!) is not null,
+          $"compression estimate: text shrinks, JPEG counted as is, whole drive refused (saves {est.Savings:N0} B)");
+
     Console.WriteLine("File repair, downloads tidy, photo privacy:");
     var longJpeg = Cat(jpeg[..^2], Enumerable.Range(0, 200).Select(i => (byte)(i % 200 + 1)).ToArray(), new byte[] { 0xFF, 0xD9 });
     var fixedJpeg = Purgia.Core.Recovery.FileRepair.Repair(longJpeg[..^60]); // cut inside the image data
@@ -869,6 +913,49 @@ try
     var midZip = Cat(Ascii("PK"), new byte[] { 3, 4 }, new byte[22], new byte[] { 5, 0, 0, 0 }, Ascii("x.txt"), junk);
     Check(Purgia.Core.Recovery.CarveFormats.TryCarve(Purgia.Core.Recovery.CarveReader.FromBytes(midZip)) is null,
         "ZIP fragment without a matching central directory is rejected");
+
+    // ---- performance optimizer (app sleep)
+    {
+        var roots = new[] { @"C:\Program Files", @"C:\Program Files (x86)", @"C:\Users\u\AppData\Local\Programs", @"C:\Users\u\AppData\Local", @"C:\Users\u\AppData\Roaming" };
+        Check(Purgia.Core.SystemTools.AppSleep.ExeOf("\"C:\\Program Files\\Spot ify\\Spotify.exe\" --minimized") == @"C:\Program Files\Spot ify\Spotify.exe"
+              && Purgia.Core.SystemTools.AppSleep.ExeOf(@"C:\Program Files\Zoom\bin\Zoom.exe /background") == @"C:\Program Files\Zoom\bin\Zoom.exe",
+            "app sleep: exe from quoted and unquoted command lines");
+        Check(Purgia.Core.SystemTools.AppSleep.AppKey(@"C:\Program Files\Zoom\bin\Zoom.exe", roots) == "Zoom"
+              && Purgia.Core.SystemTools.AppSleep.AppKey(@"C:\Users\u\AppData\Local\Programs\Discord\Update.exe", roots) == "Discord"
+              && Purgia.Core.SystemTools.AppSleep.AppKey(@"C:\Users\u\AppData\Local\Microsoft\OneDrive\OneDrive.exe", roots) == @"Microsoft\OneDrive"
+              && Purgia.Core.SystemTools.AppSleep.AppKey(@"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.2.3.0_x64__zpd\Spotify.exe", roots) == "SpotifyAB.SpotifyMusic"
+              && Purgia.Core.SystemTools.AppSleep.AppKey(@"D:\Tools\thing.exe", roots) == "thing",
+            "app sleep: items grouped by install folder (vendor and Store folders split)");
+        var json = """
+            [{"Kind":"Task","Name":"ZoomUpdate","Id":"\\|ZoomUpdate","State":"Ready","Exe":"C:\\Program Files\\Zoom\\bin\\upd.exe","Mem":0},
+             {"Kind":"Task","Name":"ZoomOld","Id":"\\|ZoomOld","State":"Disabled","Exe":"C:\\Program Files\\Zoom\\bin\\old.exe","Mem":0},
+             {"Kind":"Service","Name":"Zoom Sharing","Id":"ZoomShare","State":"Running","Exe":"\"C:\\Program Files\\Zoom\\bin\\svc.exe\" -k","Mem":0},
+             {"Kind":"Process","Name":"Zoom.exe","Id":"42","State":"Running","Exe":"C:\\Program Files\\Zoom\\bin\\Zoom.exe","Mem":104857600},
+             {"Kind":"Process","Name":"notepad++.exe","Id":"7","State":"Running","Exe":"C:\\Program Files\\Notepad++\\notepad++.exe","Mem":5000},
+             {"Kind":"Service","Name":"NVIDIA Display","Id":"NVDisplay","State":"Running","Exe":"C:\\Program Files\\NVIDIA Corporation\\Display\\nvc.exe","Mem":0},
+             {"Kind":"Bogus","Name":"x","Id":"1","Exe":"a.exe"}]
+            """;
+        var items = Purgia.Core.SystemTools.AppSleep.ParseItems(json);
+        var appsList = Purgia.Core.SystemTools.AppSleep.Group(items, roots, Array.Empty<Purgia.Core.SystemTools.SleepingApp>());
+        var zoom = appsList.FirstOrDefault(a => a.Key == "Zoom");
+        Check(items.Count == 6 && zoom is { Tasks: 1, Services: 1, Running: true, Protected: false } && zoom.Memory == 104857600
+              && !appsList.Any(a => a.Key == "Notepad++") && appsList.Any(a => a.Key == "NVIDIA Corporation" && a.Protected),
+            "app sleep: parse + group (disabled task not counted, window-only apps left out, hardware helper protected)");
+        Check(!Purgia.Core.SystemTools.AppSleep.IsProtected(@"C:\Program Files\Reset\ResetHelper.exe IntelliJ Command")
+              && Purgia.Core.SystemTools.AppSleep.IsProtected(@"C:\Program Files\ESET\ESET Security\ekrn.exe"),
+            "app sleep: protection matches whole words only");
+        var rec = new Purgia.Core.SystemTools.SleepingApp { Key = "zoom", Name = "Zoom", IncludeServices = false };
+        var asleep = Purgia.Core.SystemTools.AppSleep.Group(items, roots, new[] { rec });
+        var onlySvc = new Purgia.Core.SystemTools.BackgroundApp { Key = "x", Name = "x" };
+        onlySvc.Items.Add(new Purgia.Core.SystemTools.BackgroundItem(Purgia.Core.SystemTools.BackgroundKind.Service, "s", "s", "s.exe", true));
+        Check(asleep.First().Key == "Zoom" && asleep.First().Sleeping && Purgia.Core.SystemTools.AppSleep.NeedsSleep(asleep.First(), rec)
+              && !Purgia.Core.SystemTools.AppSleep.NeedsSleep(onlySvc, rec) && Purgia.Core.SystemTools.AppSleep.NeedsSleep(onlySvc, new Purgia.Core.SystemTools.SleepingApp()),
+            "app sleep: sleeping apps first, re-enabled items detected (services only when included)");
+        var settingsJson = System.Text.Json.JsonSerializer.Serialize(new Purgia.Core.Util.AppSettings { SleepingApps = { new() { Key = "Zoom", Changes = { new() { Kind = Purgia.Core.SystemTools.BackgroundKind.Service, Id = "ZoomShare", Previous = "delayed-auto" } } } } });
+        var back = System.Text.Json.JsonSerializer.Deserialize<Purgia.Core.Util.AppSettings>(settingsJson)!;
+        Check(back.SleepingApps.Single().Changes.Single().Previous == "delayed-auto" && back.MonitorKeepAppsAsleep,
+            "app sleep: sleep record survives saving settings");
+    }
 }
 catch (Exception ex)
 {

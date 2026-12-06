@@ -31,6 +31,8 @@ public sealed class DefragOptions
     public int MinFragments { get; init; } = 2;
     public long MaxFileSize { get; init; } = long.MaxValue;
     public bool ConsolidateFreeSpace { get; init; }
+    /// <summary>Files over <see cref="MaxConsolidateFileSize"/> go to the end of the drive, so the start stays for files used often</summary>
+    public bool MoveLargeToEnd { get; init; }
     /// <summary>Larger files stay where they are during consolidation</summary>
     public long MaxConsolidateFileSize { get; init; } = 1L << 30;
 
@@ -38,6 +40,8 @@ public sealed class DefragOptions
     public static DefragOptions Quick => new() { MinFragments = 5, MaxFileSize = 1L << 30 };
     /// <summary>All fragmented files + free space consolidation</summary>
     public static DefragOptions Full => new() { ConsolidateFreeSpace = true };
+    /// <summary>Full + large files to the end of the drive</summary>
+    public static DefragOptions Layout => new() { ConsolidateFreeSpace = true, MoveLargeToEnd = true };
 }
 
 public sealed class DefragRunResult
@@ -48,6 +52,7 @@ public sealed class DefragRunResult
     public long FragmentsBefore { get; set; }
     public long FragmentsAfter { get; set; }
     public int MovedForFreeSpace { get; set; }
+    public int MovedToEnd { get; set; }
     /// <summary>Largest free block in clusters</summary>
     public long LargestFreeBefore { get; set; }
     public long LargestFreeAfter { get; set; }
@@ -561,7 +566,34 @@ public static class Defragmenter
     }
 
     /// <summary>File placement used by the free space planner</summary>
-    public readonly record struct PlacedFile(int Id, long Start, long Clusters);
+    public readonly record struct PlacedFile(int Id, long Start, long Clusters, long End = 0)
+    {
+        /// <summary>First cluster after the file (its highest extent)</summary>
+        public long Last => End > 0 ? End : Start + Clusters;
+    }
+
+    /// <summary>Plans moves of files to the end of the drive (largest file gets the very end); a file only moves behind its current position</summary>
+    public static List<(int Id, long Target)> PlanMoveToEnd(byte[] bits, long clusters, IEnumerable<PlacedFile> files, (long Start, long End)? reserved = null)
+    {
+        var masked = (byte[])bits.Clone();
+        if (reserved is { } z) MarkUsed(masked, clusters, z.Start, z.End - z.Start);
+        var runs = FreeRuns(masked, clusters);
+        var plan = new List<(int, long)>();
+        foreach (var f in files.Where(f => f.Clusters > 0).OrderByDescending(f => f.Clusters))
+        {
+            for (int i = runs.Count - 1; i >= 0; i--)
+            {
+                var (start, len) = runs[i];
+                if (len < f.Clusters) continue;
+                long target = start + len - f.Clusters; // flush with the end of the free run
+                if (target < f.Last) break; // runs further down only lead backwards
+                plan.Add((f.Id, target));
+                runs[i] = (start, len - f.Clusters);
+                break;
+            }
+        }
+        return plan;
+    }
 
     /// <summary>Plans moves that pack files towards the start of the drive (first fit, farthest file first)</summary>
     public static List<(int Id, long Target)> PlanConsolidation(byte[] bits, long clusters, IEnumerable<PlacedFile> files,
@@ -659,6 +691,51 @@ public static class Defragmenter
         return moved;
     }
 
+    /// <summary>Moves files of at least <paramref name="minFileBytes"/> to the end of the drive (admin); returns how many moved</summary>
+    public static int MoveLargeFilesToEnd(string drive, long minFileBytes, IProgress<string>? progress, CancellationToken ct)
+    {
+        drive = drive[..2];
+        LiveLog.Section($"Moving files over {ByteSize.Format(minFileBytes)} to the end of {drive}");
+        EnableManageVolumePrivilege();
+        using var vol = OpenVolume(drive, Native.GENERIC_READ);
+        var zone = GetMftZone(vol);
+        var (bits, clusters) = ReadVolumeBitmap(drive);
+
+        var paths = new List<string>();
+        var files = new List<PlacedFile>();
+        const FileAttributes skip = FileAttributes.Compressed | FileAttributes.SparseFile | FileAttributes.Encrypted;
+        foreach (var f in SafeWalker.EnumerateFiles(drive + "\\", "*", true, ct, d => progress?.Report(d)))
+        {
+            if ((f.Attributes & skip) != 0 || f.Length < minFileBytes) continue;
+            List<Extent> ext;
+            try { ext = GetExtents(f.Path).Where(e => e.Lcn >= 0).ToList(); } catch { continue; }
+            if (ext.Count == 0) continue;
+            files.Add(new PlacedFile(paths.Count, ext.Min(e => e.Lcn), ext.Sum(e => e.Length), ext.Max(e => e.Lcn + e.Length)));
+            paths.Add(f.Path);
+        }
+        LiveLog.Info($"Large files: {files.Count:N0}");
+
+        int moved = 0;
+        foreach (var (id, target) in PlanMoveToEnd(bits, clusters, files, zone))
+        {
+            ct.ThrowIfCancellationRequested();
+            progress?.Report(paths[id]);
+            try
+            {
+                using var file = OpenFile(paths[id]);
+                if (file.IsInvalid) continue;
+                var ext = GetExtents(file).Where(e => e.Lcn >= 0).ToList();
+                // skip files that changed since the plan
+                if (ext.Count == 0 || ext.Min(e => e.Lcn) != files[id].Start || ext.Sum(e => e.Length) != files[id].Clusters) continue;
+                if (MoveExtentsTo(vol, file, ext, target, out _)) moved++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception) { }
+        }
+        Log.Write($"LARGE TO END {drive}: moved {moved} files");
+        LiveLog.Done($"Moved {moved:N0} large files to the end of the drive");
+        return moved;
+    }
+
     public static int GetClusterSize(string drive, long clusters)
     {
         try { return clusters > 0 ? (int)Math.Max(512, new DriveInfo(drive).TotalSize / clusters) : 4096; }
@@ -700,6 +777,9 @@ public static class Defragmenter
             }
         }
 
+        // large files first leave the middle free, then the rest is packed to the start
+        if (options.MoveLargeToEnd)
+            result.MovedToEnd = MoveLargeFilesToEnd(drive, options.MaxConsolidateFileSize, progress, ct);
         if (options.ConsolidateFreeSpace)
             result.MovedForFreeSpace = ConsolidateFreeSpace(drive, options.MaxConsolidateFileSize, progress, ct);
 

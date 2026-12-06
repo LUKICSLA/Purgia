@@ -20,11 +20,14 @@ public sealed class MainViewModel : ObservableObject
         LargeFiles = new LargeFilesViewModel();
         Duplicates = new DuplicatesViewModel();
         DownloadsTidy = new DownloadsTidyViewModel();
+        Compression = new CompressionViewModel();
+        FolderMover = new FolderMoverViewModel();
         PhotoPrivacy = new PhotoPrivacyViewModel();
         EmptyFolders = new EmptyFoldersViewModel();
         Projects = new ProjectsViewModel();
         Registry = new RegistryViewModel();
         Startup = new StartupViewModel();
+        Performance = new PerformanceViewModel();
         Apps = new AppsViewModel();
         Health = new HealthViewModel();
         Updates = new UpdatesViewModel();
@@ -38,7 +41,7 @@ public sealed class MainViewModel : ObservableObject
 
         Pages = new ObservableCollection<PageViewModel>
         {
-            Dashboard, Cleaner, Registry, Startup, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, Health, Tools,
+            Dashboard, Cleaner, Registry, Startup, Performance, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, Compression, FolderMover, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, Health, Tools,
         };
         _currentPage = Dashboard;
 
@@ -55,6 +58,8 @@ public sealed class MainViewModel : ObservableObject
     public LargeFilesViewModel LargeFiles { get; }
     public DuplicatesViewModel Duplicates { get; }
     public DownloadsTidyViewModel DownloadsTidy { get; }
+    public CompressionViewModel Compression { get; }
+    public FolderMoverViewModel FolderMover { get; }
     public PhotoPrivacyViewModel PhotoPrivacy { get; }
     public EmptyFoldersViewModel EmptyFolders { get; }
     public ProjectsViewModel Projects { get; }
@@ -64,6 +69,7 @@ public sealed class MainViewModel : ObservableObject
     public HealthViewModel Health { get; }
     public UpdatesViewModel Updates { get; }
     public DriversViewModel Drivers { get; }
+    public PerformanceViewModel Performance { get; }
     public RecoveryViewModel Recovery { get; }
     public PreviousVersionsViewModel PreviousVersions { get; }
     public DeletionHistoryViewModel DeletionHistory { get; }

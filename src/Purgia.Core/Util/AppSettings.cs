@@ -58,6 +58,14 @@ public sealed class AppSettings
 
     /// <summary>Clean browser cache after closing</summary>
     public bool MonitorCleanBrowsersOnClose { get; set; }
+    /// <summary>Clean the auto-clean categories by itself when the system drive runs low</summary>
+    public bool MonitorAutoCleanLowSpace { get; set; }
+    /// <summary>Folders moved to another drive (a junction stays at the original path)</summary>
+    public List<IO.MovedFolder> MovedFolders { get; set; } = new();
+    /// <summary>Apps put to sleep by the performance optimizer, with what to restore</summary>
+    public List<SystemTools.SleepingApp> SleepingApps { get; set; } = new();
+    /// <summary>Put sleeping apps back to sleep when they switch their background items on again</summary>
+    public bool MonitorKeepAppsAsleep { get; set; } = true;
 
     // ---- statistics (not settings, just stored state)
     public long StatsBytesFreed { get; set; }

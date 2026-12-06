@@ -41,7 +41,7 @@ public sealed class TrayMonitor : IDisposable
         _icon.BalloonTipClicked += (_, _) => OnBalloonClicked();
 
         _slowTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(15) };
-        _slowTimer.Tick += (_, _) => { App.ReloadSettings(); App.RecordFreeSpace(); CheckLowSpace(); _ = CheckJunkAsync(); _ = CheckAppUpdateAsync(); };
+        _slowTimer.Tick += (_, _) => { App.ReloadSettings(); App.RecordFreeSpace(); CheckLowSpace(); _ = CheckJunkAsync(); _ = KeepAppsAsleepAsync(); _ = CheckAppUpdateAsync(); };
         _slowTimer.Start();
 
         _browserTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
@@ -114,14 +114,25 @@ public sealed class TrayMonitor : IDisposable
 
     // ------------------------------------------------------------------ low disk space
 
+    private DateTime _lastLowSpaceClean = DateTime.MinValue;
+    private bool _lowSpaceCleaning;
+
     private void CheckLowSpace()
     {
         long limit = Math.Max(1, App.Settings.MonitorLowSpaceGb) * 1024L * 1024 * 1024;
+        var systemDrive = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows)) ?? "C:\\";
         foreach (var d in DriveInfo.GetDrives())
         {
             try
             {
                 if (!d.IsReady || d.DriveType != DriveType.Fixed || d.AvailableFreeSpace >= limit) continue;
+                // caches and temporary files live on the system drive - cleaning helps only there
+                if (App.Settings.MonitorAutoCleanLowSpace && d.Name.Equals(systemDrive, StringComparison.OrdinalIgnoreCase)
+                    && !_lowSpaceCleaning && DateTime.UtcNow - _lastLowSpaceClean > TimeSpan.FromHours(6))
+                {
+                    _ = CleanLowSpaceAsync(d.Name, limit);
+                    continue;
+                }
                 if (_lowSpaceNotified.TryGetValue(d.Name, out var last) && DateTime.UtcNow - last < TimeSpan.FromHours(12)) continue;
                 _lowSpaceNotified[d.Name] = DateTime.UtcNow;
                 Notify($"Drive {d.Name.TrimEnd('\\')} is running out of space",
@@ -130,6 +141,55 @@ public sealed class TrayMonitor : IDisposable
             }
             catch { }
         }
+    }
+
+    /// <summary>Runs the automatic cleanup and reports how much it freed</summary>
+    private async Task CleanLowSpaceAsync(string drive, long limit)
+    {
+        _lowSpaceCleaning = true;
+        _lastLowSpaceClean = DateTime.UtcNow;
+        try
+        {
+            var options = new CleanOptions { TempMinAgeHours = App.Settings.TempMinAgeHours, Exclusions = App.Settings.Exclusions.ToList() };
+            var r = await Task.Run(() => Purgia.Core.SystemTools.AutoClean.RunNow(App.Settings.CategorySelection, options, CancellationToken.None, App.Settings.CustomRules));
+            long free = new DriveInfo(drive).AvailableFreeSpace;
+            Log.Write($"LOW SPACE auto-clean {drive}: freed {r.BytesFreed} B");
+            Log.Flush();
+            _lowSpaceNotified[drive] = DateTime.UtcNow;
+            Notify($"Drive {drive.TrimEnd('\\')} was low on space",
+                $"Purgia cleaned cache and temporary files and freed {ByteSize.Format(r.BytesFreed)}. Free now: {ByteSize.Format(free)}." +
+                (free < limit ? " It is still low – click for a quick check of what else can be freed." : ""),
+                free < limit ? PendingAction.QuickCheck : PendingAction.None, free < limit ? WinForms.ToolTipIcon.Warning : WinForms.ToolTipIcon.Info);
+        }
+        catch (Exception ex) { Log.Write("ERROR low space auto-clean: " + ex.Message); }
+        finally { _lowSpaceCleaning = false; }
+    }
+
+    // ------------------------------------------------------------------ sleeping apps
+
+    private DateTime _lastSleepCheck = DateTime.MinValue;
+    private bool _sleepCheckRunning;
+
+    /// <summary>Apps often switch their startup entries back on after an update - put them to sleep again</summary>
+    private async Task KeepAppsAsleepAsync()
+    {
+        if (!App.Settings.MonitorKeepAppsAsleep || App.Settings.SleepingApps.Count == 0) return;
+        if (_sleepCheckRunning || DateTime.UtcNow - _lastSleepCheck < TimeSpan.FromHours(1)) return;
+        _sleepCheckRunning = true;
+        _lastSleepCheck = DateTime.UtcNow;
+        try
+        {
+            int before = App.Settings.SleepingApps.Sum(a => a.Changes.Count);
+            int again = await Purgia.Core.SystemTools.AppSleep.KeepAsleepAsync(App.Settings.SleepingApps, CancellationToken.None);
+            if (again > 0)
+            {
+                if (App.Settings.SleepingApps.Sum(a => a.Changes.Count) != before) App.SaveSettings();
+                Log.Write($"KEEP ASLEEP: {again} items switched off again");
+                Log.Flush();
+            }
+        }
+        catch (Exception ex) { Log.Write("ERROR keep asleep: " + ex.Message); }
+        finally { _sleepCheckRunning = false; }
     }
 
     // ------------------------------------------------------------------ accumulated junk files

@@ -999,7 +999,9 @@ public sealed class DefragViewModel : PageViewModel
     {
         "Quick - badly fragmented files",
         "Full - all files + free space",
+        "Full + large files to the end",
         "Consolidate free space only",
+        "Large files to the end only",
     };
     public int ModeIndex { get => _modeIndex; set => SetProperty(ref _modeIndex, value); }
     public ICommand DefragDriveCommand { get; }
@@ -1056,7 +1058,9 @@ public sealed class DefragViewModel : PageViewModel
         {
             0 => "defragment badly fragmented files (5+ fragments, up to 1 GB)",
             1 => "defragment all fragmented files and then pack files towards the start of the drive to merge free space",
-            _ => "pack files towards the start of the drive to merge free space",
+            2 => "defragment all fragmented files, move files over 1 GB (videos, disk images, game archives) to the end of the drive and pack the rest towards the start – the start, the fastest part of a hard drive, stays for files used often",
+            3 => "pack files towards the start of the drive to merge free space",
+            _ => "move files over 1 GB (videos, disk images, game archives) to the end of the drive",
         };
         if (!Dialogs.Confirm($"Purgia will {what} on {_drive}.\n\nIt may take a long time; the PC can be used meanwhile and the operation can be cancelled at any time. Files opened exclusively by running programs are skipped.\n\nContinue?", "Defragment drive"))
             return;
@@ -1067,7 +1071,12 @@ public sealed class DefragViewModel : PageViewModel
         await RunBusyAsync($"Defragmenting {_drive}…", async ct =>
         {
             var progress = new SyncProgress(p => _live = p);
-            if (mode == 2)
+            if (mode == 4)
+            {
+                moved = await Task.Run(() => Defragmenter.MoveLargeFilesToEnd(_drive, new DefragOptions().MaxConsolidateFileSize, progress, ct), ct);
+                Summary = $"Moved {moved:N0} large files to the end of the drive";
+            }
+            else if (mode == 3)
             {
                 var (bits, clusters) = await Task.Run(() => Defragmenter.ReadVolumeBitmap(_drive), ct);
                 long before = Defragmenter.LargestFreeRun(bits, clusters);
@@ -1079,9 +1088,10 @@ public sealed class DefragViewModel : PageViewModel
             }
             else
             {
-                var options = mode == 0 ? DefragOptions.Quick : DefragOptions.Full;
+                var options = mode switch { 0 => DefragOptions.Quick, 1 => DefragOptions.Full, _ => DefragOptions.Layout };
                 result = await Task.Run(() => Defragmenter.DefragmentDrive(_drive, options, progress, ct), ct);
                 Summary = $"Defragmented {result.Defragmented:N0} of {result.Candidates:N0} files · fragments {result.FragmentsBefore:N0} → {result.FragmentsAfter:N0}" +
+                          (options.MoveLargeToEnd ? $" · {result.MovedToEnd:N0} large files to the end" : "") +
                           (options.ConsolidateFreeSpace ? $" · moved {result.MovedForFreeSpace:N0} files" : "") +
                           $" · largest free block {ByteSize.Format(result.LargestFreeBefore * result.ClusterSize)} → {ByteSize.Format(result.LargestFreeAfter * result.ClusterSize)}";
             }
