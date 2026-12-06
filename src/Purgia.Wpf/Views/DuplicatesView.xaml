@@ -18,7 +18,7 @@
         <DockPanel Grid.Row="1" Margin="0,16,0,12" IsEnabled="{Binding IsIdle}">
             <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding FindCommand}" Content="Search" Margin="8,0,0,0" />
             <TextBox DockPanel.Dock="Right" Text="{Binding MinSizeKb, UpdateSourceTrigger=LostFocus}" Width="80" Margin="6,0,0,0" />
-            <TextBlock DockPanel.Dock="Right" Text="min. KB" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{StaticResource MutedBrush}" />
+            <TextBlock DockPanel.Dock="Right" Text="min. KB" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource MutedBrush}" />
             <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" />
             <ComboBox DockPanel.Dock="Left" ItemsSource="{Binding ModeOptions}" SelectedItem="{Binding Mode}" Width="190" Margin="0,0,8,0" />
             <ComboBox DockPanel.Dock="Left" ItemsSource="{Binding SimilarityOptions}" SelectedItem="{Binding Similarity}" Width="210" Margin="0,0,8,0"
@@ -33,7 +33,7 @@
                 <GroupStyle>
                     <GroupStyle.HeaderTemplate>
                         <DataTemplate>
-                            <Border Background="#F1F5F9" Padding="10,6" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
+                            <Border Background="{DynamicResource ControlHoverBrush}" Padding="10,6" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
                                 <TextBlock Text="{Binding Name.Header}" FontWeight="SemiBold" />
                             </Border>
                         </DataTemplate>
@@ -63,7 +63,7 @@
                 <DataGridTextColumn Header="Folder" Binding="{Binding Folder}" Width="3*" IsReadOnly="True">
                     <DataGridTextColumn.ElementStyle>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
-                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                             <Setter Property="ToolTip" Value="{Binding Path}" />
                         </Style>
                     </DataGridTextColumn.ElementStyle>

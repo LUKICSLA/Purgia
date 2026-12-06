@@ -42,9 +42,9 @@
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                        <Border Background="{StaticResource WarningSoftBrush}" CornerRadius="4" Padding="5,0" Margin="8,0,0,0"
+                                        <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="4" Padding="5,0" Margin="8,0,0,0"
                                                 Visibility="{Binding FileMissing, Converter={StaticResource BoolToVis}}">
-                                            <TextBlock Text="file missing" FontSize="11" Foreground="{StaticResource WarningBrush}" />
+                                            <TextBlock Text="file missing" FontSize="11" Foreground="{DynamicResource WarningBrush}" />
                                         </Border>
                                     </StackPanel>
                                 </DataTemplate>
@@ -55,7 +55,7 @@
                         <DataGridTextColumn Header="Command" Binding="{Binding Command}" Width="3*" IsReadOnly="True">
                             <DataGridTextColumn.ElementStyle>
                                 <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
-                                    <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                                     <Setter Property="ToolTip" Value="{Binding Command}" />
                                 </Style>
                             </DataGridTextColumn.ElementStyle>
@@ -69,7 +69,7 @@
                         <Button DockPanel.Dock="Right" Command="{Binding RefreshTasksCommand}" ToolTip="Refresh" Padding="10,5">
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE72C;" FontSize="12" />
                         </Button>
-                        <TextBlock Text="{Binding TasksSummary}" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                        <TextBlock Text="{Binding TasksSummary}" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                     </DockPanel>
                     <DataGrid ItemsSource="{Binding Tasks}" SelectionMode="Single" IsReadOnly="True">
                         <DataGrid.Columns>
@@ -93,7 +93,7 @@
                             <DataGridTextColumn Header="Command" Binding="{Binding Command}" Width="3*">
                                 <DataGridTextColumn.ElementStyle>
                                     <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
-                                        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                                         <Setter Property="ToolTip" Value="{Binding Command}" />
                                     </Style>
                                 </DataGridTextColumn.ElementStyle>
@@ -122,7 +122,7 @@
                                     <DataGridTextColumn Header="File / service" Binding="{Binding Name}" Width="*">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
-                                                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                                             </Style>
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
@@ -149,7 +149,7 @@
 
         <DockPanel Grid.Row="2" Margin="0,12,0,0">
             <Button DockPanel.Dock="Right" Content="Open location" Command="{Binding ShowInExplorerCommand}" />
-            <TextBlock DockPanel.Dock="Right" Margin="0,0,14,0" VerticalAlignment="Center" Foreground="{StaticResource WarningBrush}"
+            <TextBlock DockPanel.Dock="Right" Margin="0,0,14,0" VerticalAlignment="Center" Foreground="{DynamicResource WarningBrush}"
                        Text="Items for all users can be changed after running as administrator."
                        Visibility="{Binding IsElevated, Converter={StaticResource InvBoolToVis}}" />
             <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />

@@ -19,9 +19,9 @@
         <DockPanel Grid.Row="1" Margin="0,16,0,12" IsEnabled="{Binding IsIdle}">
             <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding FindCommand}" Content="Search" Margin="8,0,0,0" />
             <TextBox DockPanel.Dock="Right" Text="{Binding TopN, UpdateSourceTrigger=LostFocus}" Width="70" Margin="6,0,0,0" />
-            <TextBlock DockPanel.Dock="Right" Text="max. count" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{StaticResource MutedBrush}" />
+            <TextBlock DockPanel.Dock="Right" Text="max. count" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource MutedBrush}" />
             <TextBox DockPanel.Dock="Right" Text="{Binding MinSizeMb, UpdateSourceTrigger=LostFocus}" Width="70" Margin="6,0,0,0" />
-            <TextBlock DockPanel.Dock="Right" Text="min. MB" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{StaticResource MutedBrush}" />
+            <TextBlock DockPanel.Dock="Right" Text="min. MB" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource MutedBrush}" />
             <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" />
             <TextBox Text="{Binding RootPath, UpdateSourceTrigger=PropertyChanged}" />
         </DockPanel>
@@ -45,7 +45,7 @@
                 <DataGridTextColumn Header="Folder" Binding="{Binding Folder}" Width="3*" IsReadOnly="True">
                     <DataGridTextColumn.ElementStyle>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
-                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                             <Setter Property="ToolTip" Value="{Binding Path}" />
                         </Style>
                     </DataGridTextColumn.ElementStyle>

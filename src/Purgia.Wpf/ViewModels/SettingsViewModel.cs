@@ -34,6 +34,7 @@ public sealed class SettingsViewModel : ObservableObject
         MonitorCleanBrowsersOnClose = s.MonitorCleanBrowsersOnClose;
         MonitorAutoCleanLowSpace = s.MonitorAutoCleanLowSpace;
         MonitorKeepAppsAsleep = s.MonitorKeepAppsAsleep;
+        ThemeIndex = s.Theme switch { "light" => 1, "dark" => 2, _ => 0 };
         AutoCleanIndex = s.AutoCleanSchedule switch { "Daily" => 1, "Weekly" => 2, _ => 0 };
         LastAutoCleanText = string.IsNullOrEmpty(s.LastAutoCleanText) ? "Has not run yet." : s.LastAutoCleanText;
         Exclusions = new ObservableCollection<string>(s.Exclusions);
@@ -83,6 +84,8 @@ public sealed class SettingsViewModel : ObservableObject
     public bool MonitorAutoCleanLowSpace { get; set; }
     public bool MonitorKeepAppsAsleep { get; set; }
     public int AutoCleanIndex { get; set; }
+    public int ThemeIndex { get; set; }
+    public string[] ThemeOptions { get; } = { "Like Windows", "Light", "Dark" };
     public string[] AutoCleanOptions { get; } = { "Off", "Daily (12:00)", "Weekly (Sunday 12:00)" };
     public string LastAutoCleanText { get; }
     public string AutoCleanCategoriesText => "Will be cleaned: " + string.Join(", ",
@@ -184,6 +187,7 @@ public sealed class SettingsViewModel : ObservableObject
         MonitorCleanBrowsersOnClose = MonitorCleanBrowsersOnClose,
         MonitorAutoCleanLowSpace = MonitorAutoCleanLowSpace,
         MonitorKeepAppsAsleep = MonitorKeepAppsAsleep,
+        Theme = ThemeIndex switch { 1 => "light", 2 => "dark", _ => "system" },
         AutoCleanSchedule = AutoCleanIndex switch { 1 => "Daily", 2 => "Weekly", _ => "Off" },
         StatsBytesFreed = App.Settings.StatsBytesFreed,
         StatsFilesDeleted = App.Settings.StatsFilesDeleted,

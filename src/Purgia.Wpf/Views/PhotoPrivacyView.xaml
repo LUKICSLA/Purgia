@@ -47,7 +47,7 @@
                 <DataGridTextColumn Header="Folder" Binding="{Binding Folder}" Width="2*" IsReadOnly="True">
                     <DataGridTextColumn.ElementStyle>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
-                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                             <Setter Property="ToolTip" Value="{Binding Path}" />
                         </Style>
                     </DataGridTextColumn.ElementStyle>

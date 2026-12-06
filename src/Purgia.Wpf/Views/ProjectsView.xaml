@@ -41,7 +41,7 @@
                 <DataGridTextColumn Header="Path" Binding="{Binding Path}" Width="*" IsReadOnly="True">
                     <DataGridTextColumn.ElementStyle>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
-                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                             <Setter Property="ToolTip" Value="{Binding Path}" />
                         </Style>
                     </DataGridTextColumn.ElementStyle>
@@ -58,7 +58,7 @@
                     ToolTip="Checks artifacts that have not changed for longer than the given number of days." />
             <TextBlock DockPanel.Dock="Right" Text="days" VerticalAlignment="Center" Margin="4,0,8,0" />
             <TextBox DockPanel.Dock="Right" Text="{Binding OlderThanDays, UpdateSourceTrigger=PropertyChanged}" Width="50" />
-            <TextBlock DockPanel.Dock="Right" Text="unchanged ≥" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{StaticResource MutedBrush}" />
+            <TextBlock DockPanel.Dock="Right" Text="unchanged ≥" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource MutedBrush}" />
             <TextBlock Text="{Binding SelectionText}" VerticalAlignment="Center" FontWeight="SemiBold" />
         </DockPanel>
     </Grid>

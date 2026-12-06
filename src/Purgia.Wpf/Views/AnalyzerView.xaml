@@ -35,7 +35,7 @@
             <!-- tree -->
             <Border Style="{StaticResource Card}" Padding="0">
                 <DockPanel>
-                    <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="10,8">
+                    <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="10,8">
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                 <Button Command="{Binding ShowInExplorerCommand}" Padding="10,5" Margin="0,0,6,0">
@@ -46,13 +46,13 @@
                                 </Button>
                                 <Button Command="{Binding DeleteCommand}" Padding="10,5">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" Margin="0,0,6,0" Foreground="{StaticResource DangerBrush}" />
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" Margin="0,0,6,0" Foreground="{DynamicResource DangerBrush}" />
                                         <TextBlock Text="Delete" />
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
                             <TextBlock Text="{Binding Selected.FullPath}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                       Foreground="{StaticResource MutedBrush}" ToolTip="{Binding Selected.FullPath}" />
+                                       Foreground="{DynamicResource MutedBrush}" ToolTip="{Binding Selected.FullPath}" />
                         </DockPanel>
                     </Border>
 
@@ -71,26 +71,26 @@
                                 <StackPanel Orientation="Horizontal" ToolTip="{Binding FullPath}">
                                     <ProgressBar Style="{StaticResource SlimBar}" Width="60" Value="{Binding Share, Mode=OneWay}" Margin="0,0,8,0" />
                                     <TextBlock Text="{Binding SizeText}" Width="72" TextAlignment="Right" FontWeight="SemiBold" />
-                                    <TextBlock Text="{Binding ShareText}" Width="56" TextAlignment="Right" Foreground="{StaticResource MutedBrush}" Margin="0,0,6,0" />
+                                    <TextBlock Text="{Binding ShareText}" Width="56" TextAlignment="Right" Foreground="{DynamicResource MutedBrush}" Margin="0,0,6,0" />
                                     <TextBlock Text="{Binding DeltaText}" Width="72" TextAlignment="Right" FontSize="11.5" Margin="0,0,10,0" VerticalAlignment="Center"
                                                ToolTip="Change since the previous analysis">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
-                                                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding DeltaKind}" Value="up">
-                                                        <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
                                                     </DataTrigger>
                                                     <DataTrigger Binding="{Binding DeltaKind}" Value="down">
-                                                        <Setter Property="Foreground" Value="#059669" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
                                         </TextBlock.Style>
                                     </TextBlock>
-                                    <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" FontSize="13" Margin="0,0,6,0" Foreground="{StaticResource MutedBrush}" />
+                                    <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" FontSize="13" Margin="0,0,6,0" Foreground="{DynamicResource MutedBrush}" />
                                     <TextBlock Text="{Binding Name}" />
-                                    <TextBlock Text="{Binding FilesText, StringFormat='  ({0} files)'}" Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                    <TextBlock Text="{Binding FilesText, StringFormat='  ({0} files)'}" Foreground="{DynamicResource MutedBrush}" FontSize="11"
                                                VerticalAlignment="Center" Visibility="{Binding IsDirectory, Converter={StaticResource BoolToVis}}" />
                                 </StackPanel>
                             </HierarchicalDataTemplate>
@@ -110,10 +110,10 @@
                                 </Button>
                                 <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding TreemapNode.FullPath}">
                                     <Run Text="{Binding TreemapNode.Name, Mode=OneWay}" FontWeight="SemiBold" />
-                                    <Run Text="{Binding TreemapNode.SizeText, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" />
+                                    <Run Text="{Binding TreemapNode.SizeText, Mode=OneWay}" Foreground="{DynamicResource MutedBrush}" />
                                 </TextBlock>
                             </DockPanel>
-                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="4" ClipToBounds="True">
+                            <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" ClipToBounds="True">
                                 <controls:TreemapControl Node="{Binding TreemapNode}" DrillCommand="{Binding DrillCommand}" />
                             </Border>
                         </DockPanel>
@@ -134,7 +134,7 @@
                                     <DataGridTextColumn Header="Growth" Binding="{Binding DeltaText}" SortMemberPath="Delta" Width="85">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock" BasedOn="{StaticResource RightCell}">
-                                                <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
                                                 <Setter Property="FontWeight" Value="SemiBold" />
                                             </Style>
                                         </DataGridTextColumn.ElementStyle>

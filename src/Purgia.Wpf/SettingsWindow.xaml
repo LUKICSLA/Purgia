@@ -4,7 +4,7 @@
         Title="Settings – Purgia" Width="620" Height="700" MinWidth="520" MinHeight="520"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="CanResizeWithGrip"
         Icon="Assets/purgia.ico"
-        Background="{StaticResource WindowBgBrush}" FontFamily="Segoe UI" FontSize="13"
+        Background="{DynamicResource WindowBgBrush}" FontFamily="Segoe UI" FontSize="13"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
     <DockPanel Margin="20">
         <!-- buttons -->
@@ -12,12 +12,25 @@
             <Button DockPanel.Dock="Right" Content="Cancel" IsCancel="True" Margin="8,0,0,0" MinWidth="90" />
             <Button DockPanel.Dock="Right" Content="Save" Style="{StaticResource AccentButton}" IsDefault="True" Click="Save_Click" MinWidth="90" />
             <Button DockPanel.Dock="Left" Content="Defaults" Command="{Binding ResetCommand}" />
-            <TextBlock Text="{Binding AboutText}" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="{StaticResource MutedBrush}" FontSize="12" />
+            <TextBlock Text="{Binding AboutText}" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="{DynamicResource MutedBrush}" FontSize="12" />
         </DockPanel>
 
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
                 <TextBlock Text="Settings" Style="{StaticResource PageTitle}" Margin="0,0,0,14" />
+
+                <!-- appearance -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Appearance" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Theme" VerticalAlignment="Center" />
+                            <ComboBox ItemsSource="{Binding ThemeOptions}" SelectedIndex="{Binding ThemeIndex}" Width="180" Margin="8,0,0,0" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,6,0,0"
+                                   Text="Like Windows follows the app mode in Windows settings (Personalization > Colors) and switches with it." />
+                    </StackPanel>
+                </Border>
 
                 <!-- deletion -->
                 <Border Style="{StaticResource Card}" Margin="0,0,0,12">
@@ -45,7 +58,7 @@
                         <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,4,0,8"
                                    Text="Folders that Purgia never deletes, neither when cleaning nor in tools." />
                         <ListBox ItemsSource="{Binding Exclusions}" SelectedItem="{Binding SelectedExclusion}" Height="110"
-                                 BorderBrush="{StaticResource BorderBrush}" FontFamily="Consolas" FontSize="12" />
+                                 BorderBrush="{DynamicResource BorderBrush}" FontFamily="Consolas" FontSize="12" />
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                             <Button Content="Add folder…" Command="{Binding AddExclusionCommand}" Margin="0,0,8,0" />
                             <Button Content="Remove" Command="{Binding RemoveExclusionCommand}" />
@@ -59,12 +72,12 @@
                         <TextBlock Text="Custom cleanup rules" Style="{StaticResource SectionTitle}" />
                         <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,4,0,8" TextWrapping="Wrap"
                                    Text="Your own folders to clean – e.g. a download folder of an app, render outputs or old logs. Each rule appears as a category in Cleanup (group Custom rules), with a preview before deleting. System folders cannot be used." />
-                        <ListBox ItemsSource="{Binding CustomRules}" SelectedItem="{Binding SelectedRule}" Height="100" BorderBrush="{StaticResource BorderBrush}">
+                        <ListBox ItemsSource="{Binding CustomRules}" SelectedItem="{Binding SelectedRule}" Height="100" BorderBrush="{DynamicResource BorderBrush}">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Margin="0,2">
                                         <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
-                                        <TextBlock Text="{Binding Summary}" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                                        <TextBlock Text="{Binding Summary}" FontSize="11" Foreground="{DynamicResource MutedBrush}" />
                                     </StackPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
@@ -93,7 +106,7 @@
                                 <CheckBox Content="Include subfolders" IsChecked="{Binding NewRuleSubfolders}" VerticalAlignment="Center" Margin="0,0,16,0" />
                                 <TextBlock Text="only files older than" VerticalAlignment="Center" />
                                 <TextBox Text="{Binding NewRuleMinAgeDays}" Width="50" Margin="8,0" />
-                                <TextBlock Text="days (0 = any)" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock Text="days (0 = any)" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                             </StackPanel>
                         </Grid>
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
@@ -110,11 +123,11 @@
                         <CheckBox IsChecked="{Binding SkipVirtualizedFolders}" Margin="0,0,0,4"
                                   Content="Skip virtualized folders (Store apps, Windows Sandbox, containers)" />
                         <TextBlock Text="{Binding VirtualizedFoldersText}" FontFamily="Consolas" FontSize="11" Margin="22,0,0,10"
-                                   Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                                   Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" />
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="Number of threads when scanning" VerticalAlignment="Center" />
                             <TextBox Text="{Binding ScanThreads}" Width="50" Margin="8,0" />
-                            <TextBlock Text="(1 – 16)" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                            <TextBlock Text="(1 – 16)" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                         </StackPanel>
                         <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,4,0,0"
                                    Text="1 = safest. On some Windows 11 PCs intensive parallel scanning triggers a bindflt.sys driver bug and a blue screen. Only increase the number of threads if scanning works reliably for you." />
@@ -205,7 +218,7 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="Number of lines" VerticalAlignment="Center" />
                             <TextBox Text="{Binding LiveLogLines}" Width="50" Margin="8,0" />
-                            <TextBlock Text="(3 – 15)" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                            <TextBlock Text="(3 – 15)" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                         </StackPanel>
                         <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,4,0,0"
                                    Text="Shows what is happening right now – scanned folders, deleted files, skipped (in-use) files and results." />

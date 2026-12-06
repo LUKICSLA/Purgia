@@ -58,6 +58,8 @@ public sealed class AppSettings
 
     /// <summary>Clean browser cache after closing</summary>
     public bool MonitorCleanBrowsersOnClose { get; set; }
+    /// <summary>Colour theme: "system", "light" or "dark"</summary>
+    public string Theme { get; set; } = "system";
     /// <summary>Clean the auto-clean categories by itself when the system drive runs low</summary>
     public bool MonitorAutoCleanLowSpace { get; set; }
     /// <summary>Folders moved to another drive (a junction stays at the original path)</summary>

@@ -20,7 +20,7 @@
                 </Button>
                 <Button Style="{StaticResource AccentButton}" Command="{Binding FixCommand}" Padding="18,7">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE90F;" FontSize="13" Margin="0,0,6,0" Foreground="White" />
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE90F;" FontSize="13" Margin="0,0,6,0" />
                         <TextBlock Text="Fix selected" />
                     </StackPanel>
                 </Button>
@@ -33,7 +33,7 @@
         </DockPanel>
 
         <Border Grid.Row="1" Style="{StaticResource WarningBox}" Margin="0,14,0,12" Padding="12,8">
-            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}"
+            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}"
                        Text="Note: registry cleaning does not noticeably speed up your PC – invalid entries do not slow Windows down. It is mainly useful for tidiness (apps list, startup entries) and privacy. Risky areas (COM/ActiveX, file associations) are intentionally not handled by Purgia." />
         </Border>
 
@@ -72,11 +72,11 @@
                                         <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}" VerticalAlignment="Top" Margin="0,2,10,0" />
                                         <StackPanel Grid.Column="1">
                                             <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
-                                            <TextBlock Text="HKLM part requires admin" FontSize="11" Foreground="{StaticResource WarningBrush}"
+                                            <TextBlock Text="HKLM part requires admin" FontSize="11" Foreground="{DynamicResource WarningBrush}"
                                                        Visibility="{Binding PartlyAdmin, Converter={StaticResource BoolToVis}}" />
                                         </StackPanel>
                                         <TextBlock Grid.Column="2" Text="{Binding CountText}" FontWeight="SemiBold" Margin="8,0,0,0"
-                                                   Foreground="{StaticResource AccentBrush}" />
+                                                   Foreground="{DynamicResource AccentBrush}" />
                                     </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -99,7 +99,7 @@
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>
                                 <DataTemplate>
-                                    <Border Background="#F1F5F9" Padding="10,6" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
+                                    <Border Background="{DynamicResource ControlHoverBrush}" Padding="10,6" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
                                         <TextBlock FontWeight="SemiBold">
                                             <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  (" /><Run Text="{Binding ItemCount, Mode=OneWay}" /><Run Text=")" />
                                         </TextBlock>
@@ -121,7 +121,7 @@
                         <DataGridTextColumn Header="Key / value" Binding="{Binding Location}" Width="3*" IsReadOnly="True">
                             <DataGridTextColumn.ElementStyle>
                                 <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
-                                    <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                                     <Setter Property="FontFamily" Value="Consolas" />
                                     <Setter Property="FontSize" Value="11.5" />
                                     <Setter Property="ToolTip" Value="{Binding Location}" />
@@ -131,7 +131,7 @@
                         <DataGridTextColumn Header="Data" Binding="{Binding Data}" Width="2*" IsReadOnly="True">
                             <DataGridTextColumn.ElementStyle>
                                 <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
-                                    <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                                     <Setter Property="ToolTip" Value="{Binding Data}" />
                                 </Style>
                             </DataGridTextColumn.ElementStyle>

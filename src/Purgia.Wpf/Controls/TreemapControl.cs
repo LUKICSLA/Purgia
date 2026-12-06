@@ -24,7 +24,7 @@ public sealed class TreemapControl : FrameworkElement
 
     private static readonly Color[] Palette =
     {
-        Color.FromRgb(0x0F, 0x76, 0x6E), Color.FromRgb(0x25, 0x63, 0xEB), Color.FromRgb(0x7C, 0x3A, 0xED),
+        Color.FromRgb(0x0B, 0x7A, 0x75), Color.FromRgb(0x25, 0x63, 0xEB), Color.FromRgb(0x7C, 0x3A, 0xED),
         Color.FromRgb(0xDB, 0x27, 0x77), Color.FromRgb(0xEA, 0x58, 0x0C), Color.FromRgb(0xCA, 0x8A, 0x04),
         Color.FromRgb(0x16, 0xA3, 0x4A), Color.FromRgb(0x08, 0x91, 0xB2), Color.FromRgb(0x4F, 0x46, 0xE5),
         Color.FromRgb(0xC0, 0x26, 0xD3),
@@ -41,6 +41,8 @@ public sealed class TreemapControl : FrameworkElement
         _tip.PlacementTarget = this;
         Cursor = Cursors.Hand;
         SizeChanged += (_, _) => Invalidate();
+        Loaded += (_, _) => Services.ThemeManager.Changed += InvalidateVisual;
+        Unloaded += (_, _) => Services.ThemeManager.Changed -= InvalidateVisual;
     }
 
     private void Invalidate()
@@ -146,19 +148,20 @@ public sealed class TreemapControl : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
-        dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, ActualWidth, ActualHeight));
+        var card = Services.ThemeManager.Brush("CardBrush");
+        dc.DrawRectangle(card, null, new Rect(0, 0, ActualWidth, ActualHeight));
         EnsureLayout();
 
         if (_layout.Count == 0)
         {
-            var empty = Text(Node is null ? "Run an analysis – the usage map will appear here." : "The folder is empty.", 13, Brushes.Gray);
+            var empty = Text(Node is null ? "Run an analysis – the usage map will appear here." : "The folder is empty.", 13, Services.ThemeManager.Brush("MutedBrush"));
             dc.DrawText(empty, new Point((ActualWidth - empty.Width) / 2, (ActualHeight - empty.Height) / 2));
             return;
         }
 
-        var border = new Pen(Brushes.White, 1.5);
+        var border = new Pen(card, 1.5);
         border.Freeze();
-        var hoverPen = new Pen(Brushes.Black, 2);
+        var hoverPen = new Pen(Services.ThemeManager.Brush("TextBrush"), 2);
         hoverPen.Freeze();
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 

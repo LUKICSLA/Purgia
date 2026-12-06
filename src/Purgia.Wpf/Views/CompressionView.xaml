@@ -20,7 +20,7 @@
                         <TextBlock Text="Method" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <ComboBox ItemsSource="{Binding AlgorithmOptions}" SelectedIndex="{Binding AlgorithmIndex}" Width="330" HorizontalAlignment="Left" />
                     </DockPanel>
-                    <Border Margin="0,12,0,0" Padding="12,8" CornerRadius="8" Background="{StaticResource AccentSoftBrush}">
+                    <Border Margin="0,12,0,0" Padding="12,8" CornerRadius="8" Background="{DynamicResource AccentSoftBrush}">
                         <TextBlock Text="{Binding Result}" TextWrapping="Wrap" FontWeight="SemiBold" />
                     </Border>
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,0" HorizontalAlignment="Right">

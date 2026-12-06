@@ -5,7 +5,7 @@
         <StackPanel>
             <TextBlock Text="Overview" Style="{StaticResource PageTitle}" />
             <TextBlock Text="{Binding Summary}" Style="{StaticResource PageSubtitle}" />
-            <TextBlock Text="{Binding StatsText}" Style="{StaticResource PageSubtitle}" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding StatsText}" Style="{StaticResource PageSubtitle}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" />
 
             <!-- quick check -->
             <Border Style="{StaticResource Card}" Margin="0,18,0,0" Padding="22">
@@ -23,7 +23,7 @@
                         <Button Grid.Column="1" Style="{StaticResource AccentButton}" Command="{Binding QuickCheckCommand}"
                                 Padding="20,10" Margin="20,0,0,0" FontSize="14">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Style="{StaticResource Icon}" Text="&#xE945;" Margin="0,0,8,0" Foreground="White" />
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE945;" Margin="0,0,8,0" />
                                 <TextBlock Text="Quick check" />
                             </StackPanel>
                         </Button>
@@ -39,7 +39,7 @@
                     <ItemsControl ItemsSource="{Binding Findings}" Margin="0,14,0,0">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border x:Name="Row" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,10">
+                                <Border x:Name="Row" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,10">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
@@ -48,7 +48,7 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock x:Name="Ico" Style="{StaticResource Icon}" Text="&#xE73E;" FontSize="16" Margin="0,2,12,0"
-                                                   VerticalAlignment="Top" Foreground="{StaticResource AccentBrush}" />
+                                                   VerticalAlignment="Top" Foreground="{DynamicResource AccentBrush}" />
                                         <StackPanel Grid.Column="1">
                                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
                                             <TextBlock Text="{Binding Detail}" Style="{StaticResource Muted}" FontSize="12" Margin="0,2,0,0" />
@@ -62,7 +62,7 @@
                                 <DataTemplate.Triggers>
                                     <DataTrigger Binding="{Binding IsWarning}" Value="True">
                                         <Setter TargetName="Ico" Property="TextBlock.Text" Value="&#xE7BA;" />
-                                        <Setter TargetName="Ico" Property="TextBlock.Foreground" Value="{StaticResource DangerBrush}" />
+                                        <Setter TargetName="Ico" Property="TextBlock.Foreground" Value="{DynamicResource DangerBrush}" />
                                     </DataTrigger>
                                 </DataTemplate.Triggers>
                             </DataTemplate>
@@ -84,16 +84,16 @@
                             <Ellipse StrokeThickness="6">
                                 <Ellipse.Style>
                                     <Style TargetType="Ellipse">
-                                        <Setter Property="Stroke" Value="#CBD5E1" />
+                                        <Setter Property="Stroke" Value="{DynamicResource ControlBorderBrush}" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding HealthLevelKey}" Value="ok">
-                                                <Setter Property="Stroke" Value="#10B981" />
+                                                <Setter Property="Stroke" Value="{DynamicResource DotOkBrush}" />
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding HealthLevelKey}" Value="warn">
-                                                <Setter Property="Stroke" Value="#F59E0B" />
+                                                <Setter Property="Stroke" Value="{DynamicResource DotWarnBrush}" />
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding HealthLevelKey}" Value="bad">
-                                                <Setter Property="Stroke" Value="#DC2626" />
+                                                <Setter Property="Stroke" Value="{DynamicResource DotBadBrush}" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -118,7 +118,7 @@
                     <ItemsControl ItemsSource="{Binding HealthItems}" Margin="0,14,0,0">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,9">
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,9">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
@@ -126,12 +126,12 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <Ellipse x:Name="Dot" Width="10" Height="10" Fill="#10B981" Margin="2,5,12,0" VerticalAlignment="Top" />
+                                        <Ellipse x:Name="Dot" Width="10" Height="10" Fill="{DynamicResource DotOkBrush}" Margin="2,5,12,0" VerticalAlignment="Top" />
                                         <StackPanel Grid.Column="1">
                                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
                                             <TextBlock Text="{Binding Detail}" Style="{StaticResource Muted}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap" />
                                         </StackPanel>
-                                        <TextBlock Grid.Column="2" Text="{Binding PenaltyText}" Foreground="{StaticResource MutedBrush}" FontWeight="SemiBold"
+                                        <TextBlock Grid.Column="2" Text="{Binding PenaltyText}" Foreground="{DynamicResource MutedBrush}" FontWeight="SemiBold"
                                                    VerticalAlignment="Center" Margin="16,0" />
                                         <Button Grid.Column="3" Content="{Binding ActionText}" Command="{Binding ActionCommand}" MinWidth="110"
                                                 VerticalAlignment="Center" Visibility="{Binding HasAction, Converter={StaticResource BoolToVis}}" />
@@ -139,13 +139,13 @@
                                 </Border>
                                 <DataTemplate.Triggers>
                                     <DataTrigger Binding="{Binding LevelKey}" Value="warn">
-                                        <Setter TargetName="Dot" Property="Ellipse.Fill" Value="#F59E0B" />
+                                        <Setter TargetName="Dot" Property="Ellipse.Fill" Value="{DynamicResource DotWarnBrush}" />
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding LevelKey}" Value="bad">
-                                        <Setter TargetName="Dot" Property="Ellipse.Fill" Value="#DC2626" />
+                                        <Setter TargetName="Dot" Property="Ellipse.Fill" Value="{DynamicResource DotBadBrush}" />
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding LevelKey}" Value="unknown">
-                                        <Setter TargetName="Dot" Property="Ellipse.Fill" Value="#94A3B8" />
+                                        <Setter TargetName="Dot" Property="Ellipse.Fill" Value="{DynamicResource DotIdleBrush}" />
                                     </DataTrigger>
                                 </DataTemplate.Triggers>
                             </DataTemplate>
@@ -173,10 +173,10 @@
                             <StackPanel>
                                 <DockPanel>
                                     <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" Text="&#xEDA2;" FontSize="22"
-                                               Foreground="{StaticResource AccentBrush}" Margin="0,0,10,0" />
+                                               Foreground="{DynamicResource AccentBrush}" Margin="0,0,10,0" />
                                     <StackPanel>
                                         <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Foreground="{StaticResource MutedBrush}" FontSize="12">
+                                        <TextBlock Foreground="{DynamicResource MutedBrush}" FontSize="12">
                                             <Run Text="{Binding TypeText, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Format, Mode=OneWay}" />
                                         </TextBlock>
                                     </StackPanel>
@@ -187,18 +187,18 @@
                                             <Setter Property="Height" Value="10" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsLow}" Value="True">
-                                                    <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </ProgressBar.Style>
                                 </ProgressBar>
                                 <DockPanel>
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding PercentText}" Foreground="{StaticResource MutedBrush}" FontSize="12" />
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding PercentText}" Foreground="{DynamicResource MutedBrush}" FontSize="12" />
                                     <TextBlock Text="{Binding UsageText}" FontSize="12" />
                                 </DockPanel>
                                 <TextBlock Text="{Binding ForecastText}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap" FontWeight="SemiBold"
-                                           Foreground="{StaticResource DangerBrush}"
+                                           Foreground="{DynamicResource DangerBrush}"
                                            Visibility="{Binding HasForecast, Converter={StaticResource BoolToVis}}"
                                            ToolTip="Trend of the daily free space over the last 30 days" />
                                 <Button Content="Analyze usage" Margin="0,12,0,0" HorizontalAlignment="Left" Padding="12,5"
@@ -215,28 +215,28 @@
             <UniformGrid Columns="4">
                 <Button Command="{Binding GoLargeFilesCommand}" Margin="0,0,10,0" Padding="16" HorizontalContentAlignment="Left">
                     <StackPanel HorizontalAlignment="Left" Width="200">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" FontSize="20" HorizontalAlignment="Left" Foreground="{StaticResource AccentBrush}" />
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" FontSize="20" HorizontalAlignment="Left" Foreground="{DynamicResource AccentBrush}" />
                         <TextBlock Text="Large files" FontWeight="SemiBold" Margin="0,8,0,2" />
                         <TextBlock Text="Forgotten ISOs, videos, installers and backups." Style="{StaticResource Muted}" FontSize="12" />
                     </StackPanel>
                 </Button>
                 <Button Command="{Binding GoDuplicatesCommand}" Margin="0,0,10,0" Padding="16">
                     <StackPanel HorizontalAlignment="Left" Width="200">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;" FontSize="20" HorizontalAlignment="Left" Foreground="{StaticResource AccentBrush}" />
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;" FontSize="20" HorizontalAlignment="Left" Foreground="{DynamicResource AccentBrush}" />
                         <TextBlock Text="Duplicates" FontWeight="SemiBold" Margin="0,8,0,2" />
                         <TextBlock Text="Identical files verified by content (SHA-256)." Style="{StaticResource Muted}" FontSize="12" />
                     </StackPanel>
                 </Button>
                 <Button Command="{Binding GoProjectsCommand}" Margin="0,0,10,0" Padding="16">
                     <StackPanel HorizontalAlignment="Left" Width="200">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE943;" FontSize="20" HorizontalAlignment="Left" Foreground="{StaticResource AccentBrush}" />
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE943;" FontSize="20" HorizontalAlignment="Left" Foreground="{DynamicResource AccentBrush}" />
                         <TextBlock Text="Projects" FontWeight="SemiBold" Margin="0,8,0,2" />
                         <TextBlock Text="bin/obj, node_modules, Unity Library, Unreal Intermediate…" Style="{StaticResource Muted}" FontSize="12" />
                     </StackPanel>
                 </Button>
                 <Button Command="{Binding GoToolsCommand}" Padding="16">
                     <StackPanel HorizontalAlignment="Left" Width="200">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE90F;" FontSize="20" HorizontalAlignment="Left" Foreground="{StaticResource AccentBrush}" />
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE90F;" FontSize="20" HorizontalAlignment="Left" Foreground="{DynamicResource AccentBrush}" />
                         <TextBlock Text="System tools" FontWeight="SemiBold" Margin="0,8,0,2" />
                         <TextBlock Text="WinSxS, hibernation, restore points, Windows.old." Style="{StaticResource Muted}" FontSize="12" />
                     </StackPanel>

@@ -7,6 +7,7 @@
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 Disk cleanup, analysis, file recovery and defragmentation for Windows 10/11 in one free tool.
+Website: [lukicsla.github.io/Purgia](https://lukicsla.github.io/Purgia/)
 C# / WPF / .NET 10, no NuGet packages except Velopack.
 
 Purgia does not send any data anywhere. The only network request is an optional check for new versions on GitHub,
@@ -42,7 +43,7 @@ which you can turn off in Settings.
 | **Projects** | bin/obj, .vs, node_modules, target, Gradle build, Python cache, **Unity Library/Temp/obj/Logs, Godot .godot, Unreal Intermediate/DDC** - only when a project file sits next to it. “Unchanged ≥ N days” filter. |
 | **System tools** | DISM WinSxS analysis/cleanup (incl. ResetBase), deep Windows Update cleanup, hibernation on/off, restore points, TRIM/defrag, flush DNS, wipe free space (cipher /w), Windows Disk Cleanup (Windows.old), Storage Sense. **Which app is locking a file or folder** (Windows Restart Manager) with polite closing of those apps. **Repair a damaged photo or document** (JPEG, PNG, Office, ZIP). |
 
-**Also:** smart background monitoring (tray icon, low-space and junk notifications, optional automatic cleanup when the system drive runs low, keeps sleeping apps asleep, browser cache cleanup after the browser closes), secure delete (content overwrite), automatic cleanup via Task Scheduler (daily/weekly, no window, safe categories only), “Analyze with Purgia” in the folder context menu, freed-space statistics and CSV export.
+**Also:** smart background monitoring (tray icon, low-space and junk notifications, optional automatic cleanup when the system drive runs low, keeps sleeping apps asleep, browser cache cleanup after the browser closes), secure delete (content overwrite), automatic cleanup via Task Scheduler (daily/weekly, no window, safe categories only), “Analyze with Purgia” in the folder context menu, freed-space statistics and CSV export, light and dark theme (follows Windows or set in Settings).
 
 Command line: `Purgia.exe --analyze "C:\path"` · `Purgia.exe --auto-clean` · `Purgia.exe --tray`
 
@@ -112,8 +113,8 @@ release. Add notes and publish it; installed copies only see published releases 
 (only a small delta package is downloaded).
 
 ```powershell
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.0.3
+git push origin v1.0.3
 ```
 
 The update source is set in `UpdateService.RepoUrl` (`https://github.com/LUKICSLA/Purgia`, must be public).
@@ -128,6 +129,7 @@ src/Purgia.Wpf           - WPF interface (MVVM without libraries)
 tests/…SmokeTests        - core smoke tests
 tests/…Recovery.NtfsTest - recovery integration test on real NTFS, FAT32 and exFAT images
 tools/release.ps1        - Velopack packaging and upload
+web/                     - website (GitHub Pages, deployed by .github/workflows/pages.yml)
 .github/workflows        - CI (build + tests) and the release workflow
 ```
 

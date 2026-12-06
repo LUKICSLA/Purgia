@@ -60,6 +60,7 @@ public partial class SettingsWindow : Window
 
         bool rulesChanged = System.Text.Json.JsonSerializer.Serialize(updated.CustomRules) != System.Text.Json.JsonSerializer.Serialize(old.CustomRules);
         App.ReplaceSettings(updated);
+        if (updated.Theme != old.Theme) ThemeManager.Apply(ThemeManager.Parse(updated.Theme));
         if (rulesChanged) App.RaiseCustomRulesChanged();
 
         // background monitoring

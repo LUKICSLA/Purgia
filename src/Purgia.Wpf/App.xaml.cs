@@ -63,6 +63,7 @@ public partial class App : Application
 
         DispatcherUnhandledException += OnUnhandled;
         base.OnStartup(e);
+        ThemeManager.Apply(ThemeManager.Parse(Settings.Theme));
 
         var args = e.Args;
         if (args.Any(a => a.Equals("--auto-clean", StringComparison.OrdinalIgnoreCase)))

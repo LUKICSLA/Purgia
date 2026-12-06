@@ -30,13 +30,13 @@
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                                        <Border Background="{StaticResource WarningSoftBrush}" CornerRadius="4" Padding="5,0" Margin="8,0,0,0"
+                                        <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="4" Padding="5,0" Margin="8,0,0,0"
                                                 Visibility="{Binding AdminMissing, Converter={StaticResource BoolToVis}}">
-                                            <TextBlock Text="admin" FontSize="11" Foreground="{StaticResource WarningBrush}" />
+                                            <TextBlock Text="admin" FontSize="11" Foreground="{DynamicResource WarningBrush}" />
                                         </Border>
                                     </StackPanel>
                                     <TextBlock Text="{Binding Description}" Style="{StaticResource Muted}" FontSize="12" Margin="0,3,0,0" />
-                                    <TextBlock Text="{Binding Warning}" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}"
+                                    <TextBlock Text="{Binding Warning}" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}"
                                                Visibility="{Binding Warning, Converter={StaticResource NullToCollapsed}}" />
                                 </StackPanel>
                             </DockPanel>

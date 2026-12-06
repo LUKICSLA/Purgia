@@ -14,7 +14,7 @@
                 <Button Content="Task Manager" Command="{Binding TaskManagerCommand}" Margin="0,0,8,0" />
                 <Button Style="{StaticResource AccentButton}" Command="{Binding ScanCommand}" Padding="18,7">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE72C;" FontSize="13" Margin="0,0,6,0" Foreground="White" />
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE72C;" FontSize="13" Margin="0,0,6,0" />
                         <TextBlock Text="Scan" />
                     </StackPanel>
                 </Button>
@@ -26,8 +26,8 @@
             </StackPanel>
         </DockPanel>
 
-        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,14,0,12" Padding="14,10" Background="{StaticResource AccentSoftBrush}" BorderThickness="0">
-            <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" Foreground="#134E4A" TextWrapping="Wrap" />
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,14,0,12" Padding="14,10" Background="{DynamicResource AccentSoftBrush}" BorderThickness="0">
+            <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" Foreground="{DynamicResource AccentTextBrush}" TextWrapping="Wrap" />
         </Border>
 
         <Grid Grid.Row="2">

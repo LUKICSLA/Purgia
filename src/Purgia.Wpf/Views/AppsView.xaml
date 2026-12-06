@@ -25,7 +25,7 @@
         </DockPanel>
 
         <DockPanel Grid.Row="1" Margin="0,16,0,12">
-            <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" Margin="0,0,8,0" Foreground="{StaticResource MutedBrush}" />
+            <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" Margin="0,0,8,0" Foreground="{DynamicResource MutedBrush}" />
             <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search by name or publisher" />
         </DockPanel>
 

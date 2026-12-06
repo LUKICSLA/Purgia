@@ -21,7 +21,7 @@
                 <Button Style="{StaticResource AccentButton}" Command="{Binding ScanCommand}" Padding="18,7" Margin="0,0,8,0"
                         ToolTip="Quick scan: reads the MFT table – finds deleted files including their names and folders">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" FontSize="13" Margin="0,0,6,0" Foreground="White" />
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" FontSize="13" Margin="0,0,6,0" />
                         <TextBlock Text="Search for deleted files" />
                     </StackPanel>
                 </Button>
@@ -34,7 +34,7 @@
             </StackPanel>
             <StackPanel>
                 <TextBlock Style="{StaticResource PageTitle}">
-                    <Run Text="File recovery" /><Run Text="{Binding SourceInfo, Mode=OneWay, StringFormat='   {0}'}" FontSize="13" FontWeight="Normal" Foreground="{StaticResource MutedBrush}" />
+                    <Run Text="File recovery" /><Run Text="{Binding SourceInfo, Mode=OneWay, StringFormat='   {0}'}" FontSize="13" FontWeight="Normal" Foreground="{DynamicResource MutedBrush}" />
                 </TextBlock>
                 <TextBlock Style="{StaticResource PageSubtitle}"
                            Text="Finds deleted files on NTFS, FAT32 and exFAT drives, USB sticks and memory cards (even after the Recycle Bin was emptied, including deleted folders and fragmented files), shows a preview, checks their integrity and recovers them. The deep scan searches the free space for files by their content – even on a formatted or RAW drive." />
@@ -42,26 +42,26 @@
         </DockPanel>
 
         <Border Grid.Row="1" Style="{StaticResource WarningBox}" Margin="0,14,0,0" Padding="12,8">
-            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}"
+            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}"
                        Text="The sooner you recover, the better the chance. Until you recover the files, do not save or install anything on this drive. Save recovered files preferably to another drive (e.g. a USB stick). The disk is only read – Purgia does not change it in any way." />
         </Border>
 
         <StackPanel Grid.Row="2" Margin="0,12,0,10">
-            <Border Style="{StaticResource Card}" Padding="14,10" Background="{StaticResource AccentSoftBrush}" BorderThickness="0">
-                <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" Foreground="#134E4A" TextWrapping="Wrap" />
+            <Border Style="{StaticResource Card}" Padding="14,10" Background="{DynamicResource AccentSoftBrush}" BorderThickness="0">
+                <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" Foreground="{DynamicResource AccentTextBrush}" TextWrapping="Wrap" />
             </Border>
             <DockPanel Margin="0,10,0,0">
                 <CheckBox DockPanel.Dock="Right" Content="Hide overwritten" IsChecked="{Binding HideOverwritten}" Margin="12,0,0,0" VerticalAlignment="Center" />
                 <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding DateOptions}" SelectedItem="{Binding DateFilter}" Width="130" Margin="8,0,0,0"
                           ToolTip="Last modification time of the deleted file" />
                 <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding TypeOptions}" SelectedItem="{Binding TypeFilter}" Width="150" Margin="8,0,0,0" />
-                <TextBlock Style="{StaticResource Icon}" Text="&#xE71C;" Margin="0,0,8,0" Foreground="{StaticResource MutedBrush}" />
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE71C;" Margin="0,0,8,0" Foreground="{DynamicResource MutedBrush}" />
                 <TextBox Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged, Delay=300}" ToolTip="Filter by name or folder" />
             </DockPanel>
             <DockPanel Margin="0,8,0,0">
                 <Button DockPanel.Dock="Right" Content="Search content" Command="{Binding SearchContentCommand}" Margin="8,0,0,0"
                         ToolTip="Reads the shown files (up to 32 MB each) and keeps only those that contain the text – also inside Word, Excel, PowerPoint, OpenDocument and PDF files. Clear the box to show all again." />
-                <TextBlock Text="Contains text" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{StaticResource MutedBrush}" />
+                <TextBlock Text="Contains text" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource MutedBrush}" />
                 <TextBox Text="{Binding ContentQuery, UpdateSourceTrigger=PropertyChanged}" ToolTip="Text inside the deleted files, e.g. a name, an invoice number or a phrase" />
             </DockPanel>
             <WrapPanel Margin="0,10,0,0">
@@ -102,18 +102,18 @@
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Ellipse x:Name="Dot" Width="9" Height="9" Fill="#10B981" Margin="0,0,7,0" />
+                                <Ellipse x:Name="Dot" Width="9" Height="9" Fill="{DynamicResource DotOkBrush}" Margin="0,0,7,0" />
                                 <TextBlock Text="{Binding ChanceText}" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding ChanceKey}" Value="warn">
-                                    <Setter TargetName="Dot" Property="Ellipse.Fill" Value="#F59E0B" />
+                                    <Setter TargetName="Dot" Property="Ellipse.Fill" Value="{DynamicResource DotWarnBrush}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding ChanceKey}" Value="bad">
-                                    <Setter TargetName="Dot" Property="Ellipse.Fill" Value="#DC2626" />
+                                    <Setter TargetName="Dot" Property="Ellipse.Fill" Value="{DynamicResource DotBadBrush}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding ChanceKey}" Value="unknown">
-                                    <Setter TargetName="Dot" Property="Ellipse.Fill" Value="#94A3B8" />
+                                    <Setter TargetName="Dot" Property="Ellipse.Fill" Value="{DynamicResource DotIdleBrush}" />
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
@@ -136,13 +136,13 @@
                         <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IntegrityKey}" Value="ok">
-                                    <Setter Property="Foreground" Value="#059669" />
+                                    <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding IntegrityKey}" Value="bad">
-                                    <Setter Property="Foreground" Value="#DC2626" />
+                                    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding IntegrityKey}" Value="unknown">
-                                    <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
@@ -153,7 +153,7 @@
                 <DataGridTextColumn Header="Original folder" Binding="{Binding Folder}" Width="3*" IsReadOnly="True">
                     <DataGridTextColumn.ElementStyle>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
-                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                             <Setter Property="ToolTip" Value="{Binding Folder}" />
                         </Style>
                     </DataGridTextColumn.ElementStyle>
@@ -166,9 +166,9 @@
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="Preview" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
                     <TextBlock DockPanel.Dock="Bottom" Text="{Binding PreviewInfo}" TextWrapping="Wrap" FontSize="12"
-                               Foreground="{StaticResource MutedBrush}" Margin="0,10,0,0" />
+                               Foreground="{DynamicResource MutedBrush}" Margin="0,10,0,0" />
                     <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewMessage}" TextWrapping="Wrap" Margin="0,0,0,6"
-                               Foreground="{StaticResource MutedBrush}"
+                               Foreground="{DynamicResource MutedBrush}"
                                Visibility="{Binding PreviewMessage, Converter={StaticResource NullToCollapsed}}" />
                     <Grid>
                         <Image Source="{Binding PreviewImage}" Stretch="Uniform" StretchDirection="DownOnly" VerticalAlignment="Top"

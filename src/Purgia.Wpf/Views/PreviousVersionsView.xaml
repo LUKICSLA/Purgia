@@ -17,7 +17,7 @@
                        Text="Deleted and overwritten files from Windows restore points (shadow copies) – works even when the disk space was already reused." />
         </StackPanel>
 
-        <Border Grid.Row="1" Margin="0,14,0,0" Padding="12,8" CornerRadius="8" Background="{StaticResource AccentSoftBrush}">
+        <Border Grid.Row="1" Margin="0,14,0,0" Padding="12,8" CornerRadius="8" Background="{DynamicResource AccentSoftBrush}">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Content="System Protection…" Command="{Binding OpenProtectionCommand}" Margin="8,0,0,0"
                         ToolTip="Turn on restore points for a drive (SystemPropertiesProtection)" />

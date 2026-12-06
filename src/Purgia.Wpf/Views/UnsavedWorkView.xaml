@@ -19,7 +19,7 @@
             </StackPanel>
         </DockPanel>
 
-        <Border Grid.Row="1" Margin="0,14,0,12" Padding="12,8" CornerRadius="8" Background="{StaticResource AccentSoftBrush}">
+        <Border Grid.Row="1" Margin="0,14,0,12" Padding="12,8" CornerRadius="8" Background="{DynamicResource AccentSoftBrush}">
             <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontWeight="SemiBold" />
         </Border>
 
@@ -43,7 +43,7 @@
                 <DataGridTextColumn Header="Backup file" Binding="{Binding Path}" Width="2*" IsReadOnly="True">
                     <DataGridTextColumn.ElementStyle>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
-                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                             <Setter Property="ToolTip" Value="{Binding Path}" />
                         </Style>
                     </DataGridTextColumn.ElementStyle>
@@ -59,7 +59,7 @@
             <Button DockPanel.Dock="Right" Content="Uncheck" Command="{Binding CheckNoneCommand}" Margin="0,0,8,0" />
             <Button DockPanel.Dock="Right" Content="Check all" Command="{Binding CheckAllCommand}" Margin="0,0,8,0" />
             <TextBlock Text="Tip: Word opens .asd files via File → Open; Excel AutoRecover files open directly." VerticalAlignment="Center"
-                       Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                       Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" />
         </DockPanel>
     </Grid>
 </UserControl>

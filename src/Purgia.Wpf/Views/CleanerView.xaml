@@ -19,7 +19,7 @@
                 </Button>
                 <Button Style="{StaticResource AccentButton}" Command="{Binding CleanCommand}" Padding="18,7">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" Margin="0,0,6,0" Foreground="White" />
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" Margin="0,0,6,0" />
                         <TextBlock Text="Clean" />
                     </StackPanel>
                 </Button>
@@ -32,14 +32,14 @@
         </DockPanel>
 
         <!-- summary + selection -->
-        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,16,0,12" Padding="14,10" Background="{StaticResource AccentSoftBrush}" BorderThickness="0">
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,16,0,12" Padding="14,10" Background="{DynamicResource AccentSoftBrush}" BorderThickness="0">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button Content="Recommended" Command="{Binding SelectRecommendedCommand}" Padding="10,4" Margin="0,0,6,0" />
                     <Button Content="All" Command="{Binding SelectAllCommand}" Padding="10,4" Margin="0,0,6,0" />
                     <Button Content="None" Command="{Binding SelectNoneCommand}" Padding="10,4" />
                 </StackPanel>
-                <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#134E4A" />
+                <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource AccentTextBrush}" />
             </DockPanel>
         </Border>
 
@@ -59,7 +59,7 @@
                                 <StackPanel Margin="0,0,0,6">
                                     <!-- group -->
                                     <DockPanel Margin="14,10,16,4">
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
                                         <CheckBox IsChecked="{Binding IsAllChecked, Mode=TwoWay}" IsThreeState="False" Margin="0,0,10,0" />
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" />
                                     </DockPanel>
@@ -80,29 +80,29 @@
                                                         <StackPanel Grid.Column="1">
                                                             <StackPanel Orientation="Horizontal">
                                                                 <TextBlock Text="{Binding Name}" />
-                                                                <Border Background="{StaticResource WarningSoftBrush}" CornerRadius="4" Padding="5,0" Margin="8,0,0,0"
+                                                                <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="4" Padding="5,0" Margin="8,0,0,0"
                                                                         Visibility="{Binding AdminMissing, Converter={StaticResource BoolToVis}}"
                                                                         ToolTip="Without administrator rights this is only cleaned partially.">
-                                                                    <TextBlock Text="admin" FontSize="11" Foreground="{StaticResource WarningBrush}" />
+                                                                    <TextBlock Text="admin" FontSize="11" Foreground="{DynamicResource WarningBrush}" />
                                                                 </Border>
                                                             </StackPanel>
-                                                            <TextBlock Text="{Binding RunningText}" FontSize="11" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap"
+                                                            <TextBlock Text="{Binding RunningText}" FontSize="11" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap"
                                                                        Visibility="{Binding RunningText, Converter={StaticResource NullToCollapsed}}" />
-                                                            <TextBlock Text="{Binding Status}" FontSize="11" Foreground="{StaticResource AccentBrush}" TextWrapping="Wrap"
+                                                            <TextBlock Text="{Binding Status}" FontSize="11" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap"
                                                                        Visibility="{Binding Status, Converter={StaticResource NullToCollapsed}}" />
                                                         </StackPanel>
                                                         <StackPanel Grid.Column="2" HorizontalAlignment="Right" Margin="10,0,0,0">
                                                             <TextBlock Text="{Binding SizeText}" FontWeight="SemiBold" HorizontalAlignment="Right" />
-                                                            <TextBlock Text="{Binding CountText}" FontSize="11" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" />
+                                                            <TextBlock Text="{Binding CountText}" FontSize="11" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Right" />
                                                         </StackPanel>
                                                     </Grid>
                                                 </Border>
                                                 <DataTemplate.Triggers>
                                                     <Trigger SourceName="Row" Property="UIElement.IsMouseOver" Value="True">
-                                                        <Setter TargetName="Row" Property="Border.Background" Value="{StaticResource RowHoverBrush}" />
+                                                        <Setter TargetName="Row" Property="Border.Background" Value="{DynamicResource RowHoverBrush}" />
                                                     </Trigger>
                                                     <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                        <Setter TargetName="Row" Property="Border.Background" Value="{StaticResource RowSelectedBrush}" />
+                                                        <Setter TargetName="Row" Property="Border.Background" Value="{DynamicResource RowSelectedBrush}" />
                                                     </DataTrigger>
                                                 </DataTemplate.Triggers>
                                             </DataTemplate>
@@ -129,10 +129,10 @@
                         <TextBlock Text="{Binding Description}" Style="{StaticResource Muted}" Margin="0,4,0,0"
                                    Visibility="{Binding Description, Converter={StaticResource NullToCollapsed}}" />
                         <Border Style="{StaticResource WarningBox}" Margin="0,8,0,0" Visibility="{Binding Warning, Converter={StaticResource NullToCollapsed}}">
-                            <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" />
+                            <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" />
                         </Border>
                         <Border Style="{StaticResource WarningBox}" Margin="0,8,0,0" Visibility="{Binding AdminMissing, Converter={StaticResource BoolToVis}}">
-                            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}"
+                            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}"
                                        Text="For a full cleanup run Purgia as administrator (button at the bottom left)." />
                         </Border>
                     </StackPanel>
@@ -148,7 +148,7 @@
                         </ItemsControl.Template>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="11" Foreground="{StaticResource MutedBrush}"
+                                <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource MutedBrush}"
                                            TextTrimming="CharacterEllipsis" ToolTip="{Binding}" />
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>

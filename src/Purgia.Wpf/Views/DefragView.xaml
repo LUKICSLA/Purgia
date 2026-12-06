@@ -31,10 +31,10 @@
         <Border Grid.Row="1" Margin="0,14,0,0" Padding="12,8" CornerRadius="8">
             <Border.Style>
                 <Style TargetType="Border">
-                    <Setter Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding IsSsd}" Value="True">
-                            <Setter Property="Background" Value="{StaticResource WarningSoftBrush}" />
+                            <Setter Property="Background" Value="{DynamicResource WarningSoftBrush}" />
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
@@ -47,14 +47,14 @@
             <StackPanel>
                 <DockPanel Margin="0,0,0,8">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                        <Rectangle Width="10" Height="10" Fill="#E2E8F0" Margin="0,0,4,0" />
-                        <TextBlock Text="free" FontSize="11" Margin="0,0,12,0" Foreground="{StaticResource MutedBrush}" />
-                        <Rectangle Width="10" Height="10" Fill="#0F766E" Margin="0,0,4,0" />
-                        <TextBlock Text="used" FontSize="11" Margin="0,0,12,0" Foreground="{StaticResource MutedBrush}" />
-                        <Rectangle Width="10" Height="10" Fill="#DC2626" Margin="0,0,4,0" />
-                        <TextBlock Text="fragmented" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                        <Rectangle Width="10" Height="10" Fill="{DynamicResource MapFreeBrush}" Margin="0,0,4,0" />
+                        <TextBlock Text="free" FontSize="11" Margin="0,0,12,0" Foreground="{DynamicResource MutedBrush}" />
+                        <Rectangle Width="10" Height="10" Fill="{DynamicResource MapUsedBrush}" Margin="0,0,4,0" />
+                        <TextBlock Text="used" FontSize="11" Margin="0,0,12,0" Foreground="{DynamicResource MutedBrush}" />
+                        <Rectangle Width="10" Height="10" Fill="{DynamicResource MapFragmentedBrush}" Margin="0,0,4,0" />
+                        <TextBlock Text="fragmented" FontSize="11" Foreground="{DynamicResource MutedBrush}" />
                     </StackPanel>
-                    <TextBlock Text="{Binding MapText}" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding MapText}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" />
                 </DockPanel>
                 <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <controls:DriveMapControl Cells="{Binding MapCells}" Marked="{Binding MapMarked}" />
@@ -76,7 +76,7 @@
                     <DataGridTextColumn.ElementStyle>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource RightCell}">
                             <Setter Property="FontWeight" Value="SemiBold" />
-                            <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
                         </Style>
                     </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
@@ -111,7 +111,7 @@
                     <CheckBox Content="Weekly quick defragmentation of hard drives while the PC is idle" IsChecked="{Binding ScheduleEnabled}"
                               IsEnabled="{Binding IsIdle}"
                               ToolTip="Task Scheduler runs Purgia with --defrag on Wednesday after 10 minutes of inactivity; SSDs are skipped and it stops when you return" />
-                    <TextBlock Text="{Binding LastScheduledText}" Margin="12,0,0,0" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding LastScheduledText}" Margin="12,0,0,0" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                 </StackPanel>
             </DockPanel>
         </StackPanel>
