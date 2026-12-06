@@ -6,7 +6,7 @@
 [![Latest release](https://img.shields.io/github/v/release/LUKICSLA/Purgia)](https://github.com/LUKICSLA/Purgia/releases/latest)
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
-Disk cleanup, analysis, file recovery, defragmentation, complete uninstall, secure erase and performance tools for Windows 10/11 in one free tool.
+Disk cleanup, analysis, file recovery, defragmentation, complete uninstall, secure erase, metadata removal and performance tools for Windows 10/11 in one free tool.
 Website: [lukicsla.github.io/Purgia](https://lukicsla.github.io/Purgia/)
 C# / WPF / .NET 10, no NuGet packages except Velopack.
 
@@ -38,7 +38,7 @@ which you can turn off in Settings.
 | **Downloads tidy** | Downloads you no longer need: **installers of programs that are already installed** (product name from the file version info matched against installed apps), **archives already extracted** next to them (every file present with the same size), files **downloaded twice** (“report (1).pdf” identical to “report.pdf”) and unfinished downloads. |
 | **Compression** | Frees space without deleting anything: Windows transparent compression (XPRESS 4K/8K/16K or LZX) of folders with games and programs - files open normally. Estimates the saving first from samples of every file, skips formats that are already compressed, can uncompress again. **Compact OS** on/off for the Windows system files (about 2-4 GB). |
 | **Move to another drive** | A big folder (a game, a program, an old project) moves to another local drive and a **junction** stays at the old path, so programs and shortcuts keep working. The copy is checked before the original is removed, nothing changes if the folder is in use, and **Move back** returns it any time. |
-| **Photo privacy** | JPEG photos that reveal **where they were taken (GPS)** - with camera and date, a map link and thumbnails. **Remove location** clears the GPS block in place; **remove all metadata** drops Exif, XMP, IPTC and comments while keeping orientation and the color profile. The picture is never re-encoded, so the quality stays exactly the same. |
+| **Metadata privacy** | **Photo location**: JPEG photos that reveal **where they were taken (GPS)** - with camera and date, a map link and thumbnails. **Remove location** clears the GPS block in place; **remove all metadata** drops Exif, XMP, IPTC and comments while keeping orientation and the color profile. The picture is never re-encoded, so the quality stays exactly the same. **Documents and pictures**: hidden data in **PDF, Word, Excel, PowerPoint (also 97-2003), OpenDocument, Visio, Outlook messages, PNG and WebP** - author, last saved by, company, manager, **comment and tracked-change authors**, custom fields, embedded previews, XMP and the software used; PDFs are also checked for hidden JavaScript, attached files and earlier saved versions. **Remove personal metadata** cleans the file without touching the text, tables, pictures or formatting and keeps the file date; PDFs are cleaned in place at the same length, so the file structure stays valid (also PDF/A). |
 | **Empty folders** | Recursive (including nested empty trees), optionally ignores desktop.ini/Thumbs.db, every folder is verified again before deletion. |
 | **Projects** | bin/obj, .vs, node_modules, target, Gradle build, Python cache, **Unity Library/Temp/obj/Logs, Godot .godot, Unreal Intermediate/DDC** - only when a project file sits next to it. “Unchanged ≥ N days” filter. |
 | **Secure erase** | Data destroyed for good: **files and folders** (also their alternate data streams and the slack of the last cluster, names scrambled by renaming, compressed files decompressed first), the **free space** of a drive (files deleted earlier can no longer be recovered), a whole **partition** or a whole **disk** (all partitions removed, every sector overwritten, optionally made usable again). Standards: NIST SP 800-88 Clear, pseudorandom data, British HMG IS5, Russian GOST R 50739-95, US DoD 5220.22-M (E and ECE), US Air Force AFSSI-5020, US Army AR 380-19, RCMP TSSIT OPS-II, Bruce Schneier, German VSITR, Peter Gutmann (35 passes) and first/last 16 KB; random passes come from AES-256 so the last pass can be **read back and verified**. SSDs are detected: TRIM afterwards. The drive or disk Windows and Purgia run from cannot be erased, a partition or disk must be confirmed by typing it. **Erase securely with Purgia** in the context menu of files, folders and drives (Settings), and optionally **everything Purgia deletes is overwritten** (cleanup, tools, uninstall leftovers). |
@@ -116,8 +116,8 @@ release. Add notes and publish it; installed copies only see published releases 
 (only a small delta package is downloaded).
 
 ```powershell
-git tag v1.0.5
-git push origin v1.0.5
+git tag v1.0.6
+git push origin v1.0.6
 ```
 
 The update source is set in `UpdateService.RepoUrl` (`https://github.com/LUKICSLA/Purgia`, must be public).

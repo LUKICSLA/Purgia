@@ -5,67 +5,174 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <StackPanel>
-            <TextBlock Text="Photo privacy" Style="{StaticResource PageTitle}" />
+            <TextBlock Text="Metadata privacy" Style="{StaticResource PageTitle}" />
             <TextBlock Style="{StaticResource PageSubtitle}"
-                       Text="Photos that reveal where they were taken (GPS) – e.g. your home – before you share them. Location or all metadata is removed without re-encoding the picture. JPEG photos." />
+                       Text="Hidden data that gives you away before you share a file - where a photo was taken, who wrote a document, the company, comment authors. Removed without touching the content." />
         </StackPanel>
 
-        <DockPanel Grid.Row="1" Margin="0,16,0,12" IsEnabled="{Binding IsIdle}">
-            <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding SearchCommand}" Content="Search" Margin="8,0,0,0" />
-            <CheckBox DockPanel.Dock="Right" Content="Only photos with location" IsChecked="{Binding OnlyWithLocation}" VerticalAlignment="Center" Margin="12,0,0,0" />
-            <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" />
-            <TextBox Text="{Binding Folder, UpdateSourceTrigger=PropertyChanged}" />
-        </DockPanel>
+        <TabControl Grid.Row="1" Margin="0,14,0,0">
+            <TabItem Header="Photo location">
+                <Grid Margin="0,4,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-        <DataGrid Grid.Row="2" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}"
-                  local:Behaviors.DoubleClickCommand="{Binding ShowInExplorerCommand}" local:Behaviors.SpaceTogglesCheck="True">
-            <DataGrid.Columns>
-                <DataGridTemplateColumn Width="36" CanUserSort="False">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-                <DataGridTemplateColumn Width="60" CanUserSort="False">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <Image Source="{Binding Path, Converter={StaticResource Thumbnail}, IsAsync=True}" Height="36" Stretch="Uniform" />
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
-                <DataGridTextColumn Header="Location" Binding="{Binding LocationText}" Width="150" IsReadOnly="True" />
-                <DataGridTextColumn Header="Camera" Binding="{Binding Camera}" Width="150" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
-                <DataGridTextColumn Header="Taken" Binding="{Binding TakenText}" Width="125" IsReadOnly="True" />
-                <DataGridTextColumn Header="Folder" Binding="{Binding Folder}" Width="2*" IsReadOnly="True">
-                    <DataGridTextColumn.ElementStyle>
-                        <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
-                            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
-                            <Setter Property="ToolTip" Value="{Binding Path}" />
-                        </Style>
-                    </DataGridTextColumn.ElementStyle>
-                </DataGridTextColumn>
-                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="150" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
-            </DataGrid.Columns>
-        </DataGrid>
+                    <DockPanel Margin="0,8,0,12" IsEnabled="{Binding IsIdle}">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding SearchCommand}" Content="Search" Margin="8,0,0,0" />
+                        <CheckBox DockPanel.Dock="Right" Content="Only photos with location" IsChecked="{Binding OnlyWithLocation}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                        <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" />
+                        <TextBox Text="{Binding Folder, UpdateSourceTrigger=PropertyChanged}" />
+                    </DockPanel>
 
-        <DockPanel Grid.Row="3" Margin="0,12,0,0">
-            <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Remove location" Command="{Binding RemoveLocationCommand}"
-                    ToolTip="Removes GPS coordinates; camera, date and the picture stay untouched" />
-            <Button DockPanel.Dock="Right" Content="Remove all metadata" Command="{Binding RemoveAllCommand}" Margin="0,0,8,0"
-                    ToolTip="Removes location, camera, date taken, author and comments; orientation and color profile are kept" />
-            <Button DockPanel.Dock="Right" Content="Show on map" Command="{Binding ShowOnMapCommand}" Margin="0,0,8,0"
-                    ToolTip="Opens the place of the selected photo on OpenStreetMap" />
-            <Button DockPanel.Dock="Right" Content="Uncheck" Command="{Binding CheckNoneCommand}" Margin="0,0,8,0" />
-            <Button DockPanel.Dock="Right" Content="Check all" Command="{Binding CheckAllCommand}" Margin="0,0,8,0" />
-            <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-        </DockPanel>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}"
+                              local:Behaviors.DoubleClickCommand="{Binding ShowInExplorerCommand}" local:Behaviors.SpaceTogglesCheck="True">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Width="36" CanUserSort="False">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Width="60" CanUserSort="False">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Image Source="{Binding Path, Converter={StaticResource Thumbnail}, IsAsync=True}" Height="36" Stretch="Uniform" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="Location" Binding="{Binding LocationText}" Width="150" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Camera" Binding="{Binding Camera}" Width="150" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="Taken" Binding="{Binding TakenText}" Width="125" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Folder" Binding="{Binding Folder}" Width="2*" IsReadOnly="True">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                                        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                                        <Setter Property="ToolTip" Value="{Binding Path}" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="150" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <DockPanel Grid.Row="2" Margin="0,12,0,0">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Remove location" Command="{Binding RemoveLocationCommand}"
+                                ToolTip="Removes GPS coordinates; camera, date and the picture stay untouched" />
+                        <Button DockPanel.Dock="Right" Content="Remove all metadata" Command="{Binding RemoveAllCommand}" Margin="0,0,8,0"
+                                ToolTip="Removes location, camera, date taken, author and comments; orientation and color profile are kept" />
+                        <Button DockPanel.Dock="Right" Content="Show on map" Command="{Binding ShowOnMapCommand}" Margin="0,0,8,0"
+                                ToolTip="Opens the place of the selected photo on OpenStreetMap" />
+                        <Button DockPanel.Dock="Right" Content="Uncheck" Command="{Binding CheckNoneCommand}" Margin="0,0,8,0" />
+                        <Button DockPanel.Dock="Right" Content="Check all" Command="{Binding CheckAllCommand}" Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Documents and pictures">
+                <Grid Margin="0,4,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="330" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.ColumnSpan="2" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Text="PDF, Word, Excel, PowerPoint (also 97-2003), OpenDocument, Visio, Outlook messages, JPEG, PNG and WebP. Shows author, last saved by, company, comment and change authors, custom fields, embedded previews, and warns about hidden JavaScript or attachments in PDFs." />
+
+                    <DockPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,10,0,12" IsEnabled="{Binding IsIdle}">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding DocSearchCommand}" Content="Search" Margin="8,0,0,0" />
+                        <Button DockPanel.Dock="Right" Command="{Binding DocAddFilesCommand}" Content="Add files…" Margin="8,0,0,0" ToolTip="Check individual files instead of a whole folder" />
+                        <CheckBox DockPanel.Dock="Right" Content="Only files that reveal a person" IsChecked="{Binding OnlyPersonal}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                        <Button DockPanel.Dock="Right" Command="{Binding DocBrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" />
+                        <TextBox Text="{Binding DocFolder, UpdateSourceTrigger=PropertyChanged}" />
+                    </DockPanel>
+
+                    <DataGrid Grid.Row="2" ItemsSource="{Binding DocRows}" SelectedItem="{Binding SelectedDoc}"
+                              local:Behaviors.DoubleClickCommand="{Binding ShowInExplorerCommand}" local:Behaviors.SpaceTogglesCheck="True">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Width="36" CanUserSort="False">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding Meta.CanClean}" HorizontalAlignment="Center" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" IsReadOnly="True">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                                        <Setter Property="ToolTip" Value="{Binding Path}" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Type" Binding="{Binding Kind}" Width="120" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="Reveals" Binding="{Binding Reveals}" Width="2*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="130" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <Border Grid.Row="2" Grid.Column="1" Style="{StaticResource Card}" Margin="12,0,0,0" Padding="14,12">
+                        <Grid>
+                            <TextBlock Text="Select a file to see its metadata." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" />
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" DataContext="{Binding SelectedDoc}" Background="{DynamicResource CardBrush}"
+                                          Visibility="{Binding Converter={StaticResource NullToCollapsed}}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Kind}" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,10" />
+                                    <ItemsControl ItemsSource="{Binding Warnings}" Visibility="{Binding HasWarnings, Converter={StaticResource BoolToVis}}" Margin="0,0,0,10">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Style="{StaticResource WarningBox}" Margin="0,0,0,4">
+                                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <ItemsControl ItemsSource="{Binding Fields}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,0,0,8">
+                                                    <TextBlock Text="{Binding Name}" Foreground="{DynamicResource MutedBrush}" FontSize="11" />
+                                                    <TextBlock x:Name="Val" Text="{Binding Value}" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding Personal}" Value="True">
+                                                        <Setter TargetName="Val" Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                                        <Setter TargetName="Val" Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="Red = names a person, a company or a place. Software, dates and page counts are left as they are." TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SubtleTextBrush}" FontSize="11" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+
+                    <DockPanel Grid.Row="3" Grid.ColumnSpan="2" Margin="0,12,0,0">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Remove personal metadata" Command="{Binding DocCleanCommand}"
+                                ToolTip="Removes author, company, comment authors, custom fields and previews; the content and the file date stay untouched" />
+                        <Button DockPanel.Dock="Right" Content="Uncheck" Command="{Binding DocCheckNoneCommand}" Margin="0,0,8,0" />
+                        <Button DockPanel.Dock="Right" Content="Check all" Command="{Binding DocCheckAllCommand}" Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding DocSummary}" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+        </TabControl>
     </Grid>
 </UserControl>

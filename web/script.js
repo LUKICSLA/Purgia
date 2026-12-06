@@ -38,7 +38,7 @@
     "feat.erase.t": "Bezpečné mazanie",
     "feat.erase.l": "<li>NIST 800-88, DoD 5220.22-M, Gutmann a 12 ďalších štandardov</li><li>Súbory, priečinky, voľné miesto, oddiely aj celé disky</li><li>Posledný prechod spätne overený, TRIM na SSD</li><li>Pravý klik v Prieskumníkovi alebo prepis všetkého, čo Purgia zmaže</li>",
     "feat.priv.t": "Súkromie",
-    "feat.priv.l": "<li>Nájde rozšírenia prehliadačov s prístupom ku všetkým webom</li><li>Odstránenie GPS polohy z fotiek bez straty kvality</li><li>História, relácie a cookies - len keď si to vyberieš</li><li>Žiadny účet, žiadna telemetria, nič sa nikam neposiela</li>",
+    "feat.priv.l": "<li>Nájde rozšírenia prehliadačov s prístupom ku všetkým webom</li><li>Odstránenie GPS polohy z fotiek bez straty kvality</li><li>Odstránenie autora, firmy a autorov komentárov z PDF, Wordu, Excelu a PowerPointu</li><li>História, relácie a cookies - len keď si to vyberieš</li><li>Žiadny účet, žiadna telemetria, nič sa nikam neposiela</li>",
     "stat.erase": "štandardov bezpečného mazania",
     "stat.cats": "kategórií čistenia",
     "stat.fs": "súborové systémy pre obnovu a defragmentáciu",

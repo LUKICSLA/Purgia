@@ -59,9 +59,9 @@ public static class Dialogs
         return ok == true ? dlg.FileName : null;
     }
 
-    public static string[] OpenFiles(string title = "Select files")
+    public static string[] OpenFiles(string title = "Select files", string filter = "All files|*.*")
     {
-        var dlg = new OpenFileDialog { Filter = "All files|*.*", Title = title, CheckFileExists = true, Multiselect = true };
+        var dlg = new OpenFileDialog { Filter = filter, Title = title, CheckFileExists = true, Multiselect = true };
         var owner = Owner;
         bool? ok = owner is null ? dlg.ShowDialog() : dlg.ShowDialog(owner);
         return ok == true ? dlg.FileNames : Array.Empty<string>();
