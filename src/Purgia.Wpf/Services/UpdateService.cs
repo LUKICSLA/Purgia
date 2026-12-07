@@ -4,13 +4,24 @@ using Velopack.Sources;
 
 namespace Purgia.Wpf.Services;
 
-/// <summary>Velopack updates from GitHub (skipped in dev builds)</summary>
+/// <summary>
+/// Velopack updates from GitHub (skipped in dev builds).
+/// Channels: stable = published releases (Velopack channel "win"),
+/// nightly = automatic nightly builds (Velopack channel "nightly", GitHub pre-releases from nightly.yml)
+/// </summary>
 public static class UpdateService
 {
     /// <summary>Release repository (must be public)</summary>
     public const string RepoUrl = "https://github.com/LUKICSLA/Purgia";
 
+    public const string Stable = "stable";
+    public const string Nightly = "nightly";
+
+    /// <summary>Velopack's default channel on Windows - the one stable releases are packed into</summary>
+    private const string StableVelopackChannel = "win";
+
     private static UpdateManager? _manager;
+    private static string? _managerChannel;
     private static UpdateInfo? _pending;
 
     /// <summary>Running from a Velopack install</summary>
@@ -28,23 +39,54 @@ public static class UpdateService
         }
     }
 
+    /// <summary>Channel from the settings ("stable" or "nightly")</summary>
+    public static string Channel => Normalize(App.Settings.UpdateChannel);
+
+    public static string Normalize(string? channel) =>
+        string.Equals(channel, Nightly, StringComparison.OrdinalIgnoreCase) ? Nightly : Stable;
+
     public static string? AvailableVersion => _pending?.TargetFullRelease.Version.ToString();
 
-    private static UpdateManager Manager => _manager ??= new UpdateManager(new GithubSource(RepoUrl, null, false));
+    /// <summary>The found version is older than the installed one (switching from nightly back to stable)</summary>
+    public static bool AvailableIsDowngrade => _pending?.IsDowngrade == true;
 
-    /// <summary>Newer version, or null</summary>
+    private static UpdateManager Manager
+    {
+        get
+        {
+            var channel = Channel;
+            if (_manager is not null && _managerChannel == channel) return _manager;
+            bool nightly = channel == Nightly;
+            var options = new UpdateOptions
+            {
+                // always explicit, so a copy installed from one channel can switch to the other
+                ExplicitChannel = nightly ? Nightly : StableVelopackChannel,
+                // back from nightly to stable: the newest stable version is usually lower than the nightly one
+                AllowVersionDowngrade = !nightly
+            };
+            _pending = null;
+            _managerChannel = channel;
+            return _manager = new UpdateManager(new GithubSource(RepoUrl, null, prerelease: nightly), options);
+        }
+    }
+
+    /// <summary>Newer version (or the other channel's version after a switch), or null</summary>
     public static async Task<string?> CheckAsync()
     {
         if (!IsInstalled) return null;
         try
         {
-            _pending = await Manager.CheckForUpdatesAsync();
-            if (_pending is not null) LiveLog.Info($"A new Purgia version is available: {AvailableVersion}");
+            var manager = Manager;
+            _pending = await manager.CheckForUpdatesAsync();
+            if (_pending is not null)
+                LiveLog.Info(AvailableIsDowngrade
+                    ? $"Purgia {AvailableVersion} is available in the {Channel} channel"
+                    : $"A new Purgia version is available: {AvailableVersion} ({Channel})");
             return AvailableVersion;
         }
         catch (Exception ex)
         {
-            Log.Write("UPDATE check failed: " + ex.Message);
+            Log.Write($"UPDATE check failed ({Channel}): " + ex.Message);
             return null;
         }
     }
@@ -52,12 +94,12 @@ public static class UpdateService
     /// <summary>Downloads the update and restarts</summary>
     public static async Task DownloadAndRestartAsync(Action<int> progress)
     {
-        if (_pending is null) return;
+        if (_pending is null || _manager is null) return;
         LiveLog.Section($"Downloading Purgia {AvailableVersion}");
-        await Manager.DownloadUpdatesAsync(_pending, progress);
+        await _manager.DownloadUpdatesAsync(_pending, progress);
         LiveLog.Done("Update downloaded – restarting");
-        Log.Write($"UPDATE to {AvailableVersion}");
+        Log.Write($"UPDATE to {AvailableVersion} ({_managerChannel})");
         Log.Flush();
-        Manager.ApplyUpdatesAndRestart(_pending);
+        _manager.ApplyUpdatesAndRestart(_pending.TargetFullRelease);
     }
 }

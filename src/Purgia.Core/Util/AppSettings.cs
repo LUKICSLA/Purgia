@@ -60,6 +60,9 @@ public sealed class AppSettings
     /// <summary>Check for updates at startup</summary>
     public bool CheckForAppUpdates { get; set; } = true;
 
+    /// <summary>Update channel: "stable" = published releases, "nightly" = automatic nightly builds</summary>
+    public string UpdateChannel { get; set; } = "stable";
+
     /// <summary>Background monitoring</summary>
     public bool MonitorEnabled { get; set; }
 

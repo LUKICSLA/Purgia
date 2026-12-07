@@ -95,6 +95,11 @@ public partial class SettingsWindow : Window
             try { App.ApplyMonitor(updated.MonitorEnabled); }
             catch (Exception ex) { Dialogs.Error($"Monitoring could not be changed: {ex.Message}"); }
         }
+
+        // update channel: offer the other channel's version right away
+        if (UpdateService.Normalize(updated.UpdateChannel) != UpdateService.Normalize(old.UpdateChannel)
+            && UpdateService.IsInstalled && Owner?.DataContext is MainViewModel mainVm)
+            _ = mainVm.CheckAppUpdateAsync(force: true);
         DialogResult = true;
     }
 }

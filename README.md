@@ -121,6 +121,17 @@ git tag v1.0.7
 git push origin v1.0.7
 ```
 
+#### Update channels
+
+- **Stable** (default) - the published releases above.
+- **Nightly** - the [Nightly workflow](.github/workflows/nightly.yml) runs every night at 02:23 UTC and, when `main`
+  has new commits since the last nightly, publishes a GitHub **pre-release** (no draft, no manual step) in the Velopack
+  channel `nightly`, versioned as the next patch, e.g. `1.0.8-nightly.20261208.15`. Only the last 10 nightlies are kept.
+  Run it by hand from Actions › Nightly (tick *force* to build without new commits).
+
+Users pick the channel in Settings › Purgia updates › Update channel. Stable copies never see nightly builds;
+switching from Nightly back to Stable offers the newest stable version even though it is lower.
+
 The update source is set in `UpdateService.RepoUrl` (`https://github.com/LUKICSLA/Purgia`, must be public).
 Uninstalling removes the context menu, the scheduled task and the monitor autostart; Velopack also deletes
 `%LocalAppData%\Purgia` (logs, registry backups, analyzer snapshots). Settings in `%AppData%\Purgia` stay.
@@ -134,7 +145,7 @@ tests/…SmokeTests        - core smoke tests
 tests/…Recovery.NtfsTest - recovery integration test on real NTFS, FAT32 and exFAT images
 tools/release.ps1        - Velopack packaging and upload
 web/                     - website (GitHub Pages, deployed by .github/workflows/pages.yml)
-.github/workflows        - CI (build + tests) and the release workflow
+.github/workflows        - CI (build + tests), release and nightly workflows
 ```
 
 Add a new cleanup category in `src/Purgia.Core/Cleaning/CategoryCatalog.cs` (Id, group, name and target folders are enough).

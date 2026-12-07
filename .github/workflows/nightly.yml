@@ -1,0 +1,170 @@
+name: Nightly
+
+# Purgia nightly build -> "nightly" update channel
+#   Runs every night, but publishes only when main has new commits since the last nightly
+#   Manual run: Actions › Nightly › Run workflow (tick "force" to build without new commits)
+#   Version: next patch after the newest stable version, e.g. 1.0.8-nightly.20261208.15
+#   Published right away (no draft) as a GitHub pre-release with Velopack channel "nightly"; only the last KEEP nightlies are kept
+#   Stable copies never see these: they read only non-prerelease releases of the default channel
+
+on:
+  schedule:
+    - cron: "23 2 * * *" # 02:23 UTC every night
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Build even when there are no new commits"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # create the pre-release, delete old nightlies
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  PROJECT: src/Purgia.Wpf/Purgia.Wpf.csproj
+  CHANNEL: nightly
+  KEEP: 10
+
+jobs:
+  nightly:
+    name: Build & publish nightly
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0 # tags and history for the version and release notes
+
+      - name: New commits? Version
+        id: ver
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # newest nightly release (gh lists the newest first)
+          $last = gh release list --limit 100 --json tagName --jq '.[].tagName' |
+                  Where-Object { $_ -match '-nightly\.' } | Select-Object -First 1
+          $head = git rev-parse HEAD
+          $lastSha = if ($last) { git rev-list -n 1 $last 2>$null } else { "" }
+          if ($last -and $lastSha -eq $head -and "${{ inputs.force }}" -ne "true") {
+            Write-Host "No new commits since $last - nothing to publish."
+            "skip=true" >> $env:GITHUB_OUTPUT
+            exit 0
+          }
+
+          # base = newest of the project version and the stable tags (vX.Y.Z), next patch
+          [xml]$proj = Get-Content $env:PROJECT
+          $csproj = ($proj.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
+          $versions = @([version]$csproj)
+          foreach ($t in git tag --list "v*") { if ($t -match '^v(\d+\.\d+\.\d+)$') { $versions += [version]$Matches[1] } }
+          $base = $versions | Sort-Object -Descending | Select-Object -First 1
+          $date = (Get-Date).ToUniversalTime().ToString("yyyyMMdd")
+          $v = "$($base.Major).$($base.Minor).$($base.Build + 1)-nightly.$date.${{ github.run_number }}"
+
+          "skip=false" >> $env:GITHUB_OUTPUT
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "last=$last" >> $env:GITHUB_OUTPUT
+          Write-Host "Nightly version: $v (previous nightly: $(if ($last) { $last } else { 'none' }))"
+
+      - name: Setup .NET
+        if: steps.ver.outputs.skip != 'true'
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore vpk (dotnet-tools.json)
+        if: steps.ver.outputs.skip != 'true'
+        run: dotnet tool restore
+
+      - name: Smoke tests
+        if: steps.ver.outputs.skip != 'true'
+        run: dotnet run --project tests/Purgia.Core.SmokeTests -c Release
+
+      - name: Publish (self-contained)
+        if: steps.ver.outputs.skip != 'true'
+        shell: pwsh
+        run: >
+          dotnet publish $env:PROJECT -c Release -r win-x64 --self-contained true
+          -p:Version=${{ steps.ver.outputs.version }} -p:PublishSingleFile=false
+          -p:DebugType=none -p:DebugSymbols=false -o publish
+
+      - name: Release notes
+        if: steps.ver.outputs.skip != 'true'
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $last = "${{ steps.ver.outputs.last }}"
+          $log = if ($last) { git log "$last..HEAD" --no-merges --pretty="format:- %s (%h)" }
+                 else { git log -20 --no-merges --pretty="format:- %s (%h)" }
+          $intro = if ($last) { "Changes since $last`:" } else { "Latest changes:" }
+          @("## Purgia $v (nightly)", "",
+            "Automatic build of the latest changes - it may contain bugs. Switch back to Stable in Settings › Purgia updates › Update channel.", "",
+            $intro, "", ($log -join "`n")) | Set-Content release-notes.md -Encoding utf8
+          Get-Content release-notes.md
+
+      - name: Download previous nightly (for the delta package)
+        if: steps.ver.outputs.skip != 'true'
+        shell: pwsh
+        run: |
+          dotnet vpk download github --repoUrl "${{ github.server_url }}/${{ github.repository }}" `
+            --token "${{ secrets.GITHUB_TOKEN }}" --channel $env:CHANNEL --pre -o Releases
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::notice::No previous nightly found - only a full package will be created."
+          }
+          exit 0
+
+      - name: Velopack pack
+        if: steps.ver.outputs.skip != 'true'
+        shell: pwsh
+        run: >
+          dotnet vpk pack
+          --packId Purgia
+          --packVersion ${{ steps.ver.outputs.version }}
+          --packDir publish
+          --mainExe Purgia.exe
+          --packTitle "Purgia Nightly"
+          --packAuthors "Lukas Maar"
+          --icon src/Purgia.Wpf/Assets/purgia.ico
+          --releaseNotes release-notes.md
+          --channel $env:CHANNEL
+          -o Releases
+
+      - name: Upload to GitHub Releases (pre-release)
+        if: steps.ver.outputs.skip != 'true'
+        shell: pwsh
+        run: |
+          dotnet vpk upload github --repoUrl "${{ github.server_url }}/${{ github.repository }}" `
+            --token "${{ secrets.GITHUB_TOKEN }}" --publish --pre --channel $env:CHANNEL `
+            --releaseName "Purgia ${{ steps.ver.outputs.version }} (nightly)" `
+            --tag "v${{ steps.ver.outputs.version }}" --targetCommitish "${{ github.sha }}" `
+            -o Releases
+          if ($LASTEXITCODE -ne 0) { throw "vpk upload failed" }
+
+      - name: Delete old nightlies (keep the last ${{ env.KEEP }})
+        if: steps.ver.outputs.skip != 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $old = gh release list --limit 200 --json tagName --jq '.[].tagName' |
+                 Where-Object { $_ -match '-nightly\.' } | Select-Object -Skip ([int]$env:KEEP)
+          foreach ($t in $old) {
+            Write-Host "Deleting $t"
+            gh release delete $t --yes --cleanup-tag
+          }
+
+      - name: Summary
+        if: steps.ver.outputs.skip != 'true'
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          @("### 🌙 Purgia $v (nightly) published", "",
+            "[Open release](${{ github.server_url }}/${{ github.repository }}/releases/tag/v$v)") |
+            Add-Content $env:GITHUB_STEP_SUMMARY

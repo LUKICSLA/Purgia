@@ -26,8 +26,16 @@ public partial class App : Application
         ApplyRuntimeSettings();
     }
 
-    public static string Version { get; } =
-        Assembly.GetExecutingAssembly().GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.0.0";
+    /// <summary>Display version, incl. a pre-release suffix (e.g. 1.0.8-nightly.20261208.15)</summary>
+    public static string Version { get; } = ReadVersion();
+
+    private static string ReadVersion()
+    {
+        var asm = Assembly.GetExecutingAssembly();
+        var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(info)) return info.Split('+')[0]; // without the "+commit" suffix
+        return asm.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.0.0";
+    }
 
     public static void SaveSettings()
     {

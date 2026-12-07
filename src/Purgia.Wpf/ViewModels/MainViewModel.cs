@@ -112,9 +112,14 @@ public sealed class MainViewModel : ObservableObject
         {
             if (!SetProperty(ref _appUpdateVersion, value)) return;
             OnPropertyChanged(nameof(HasAppUpdate));
-            AppUpdateText = value is null ? "" : $"A new Purgia version {value} is available (you have {App.Version}).";
+            AppUpdateText = UpdateBannerText();
         }
     }
+
+    private string UpdateBannerText() => AppUpdateVersion is not { } v ? ""
+        : UpdateService.AvailableIsDowngrade
+            ? $"Purgia {v} from the {UpdateService.Channel} channel is available (you have {App.Version}). Switching installs it."
+            : $"A new Purgia version {v} is available (you have {App.Version}).";
 
     public bool HasAppUpdate => AppUpdateVersion is not null;
     public string AppUpdateText { get => _appUpdateText; private set => SetProperty(ref _appUpdateText, value); }
@@ -140,7 +145,7 @@ public sealed class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             Dialogs.Error("Update failed: " + ex.Message);
-            AppUpdateText = $"A new Purgia version {AppUpdateVersion} is available (you have {App.Version}).";
+            AppUpdateText = UpdateBannerText();
         }
         finally { _updating = false; }
     }

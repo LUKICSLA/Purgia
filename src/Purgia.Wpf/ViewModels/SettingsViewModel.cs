@@ -32,6 +32,7 @@ public sealed class SettingsViewModel : ObservableObject
         SecureDeleteAll = s.SecureDeleteAll;
         SecureDeleteMethod = Purgia.Core.IO.WipeMethods.Get(s.SecureDeleteWipe);
         CheckForAppUpdates = s.CheckForAppUpdates;
+        UpdateChannelIndex = UpdateService.Normalize(s.UpdateChannel) == UpdateService.Nightly ? 1 : 0;
         MonitorEnabled = s.MonitorEnabled;
         MonitorLowSpaceGb = s.MonitorLowSpaceGb;
         MonitorJunkGb = s.MonitorJunkGb;
@@ -69,8 +70,14 @@ public sealed class SettingsViewModel : ObservableObject
     public Purgia.Core.IO.WipeMethod SecureDeleteMethod { get; set; }
     public IReadOnlyList<Purgia.Core.IO.WipeMethod> WipeMethodList => Purgia.Core.IO.WipeMethods.All;
     public bool CheckForAppUpdates { get; set; }
+    public int UpdateChannelIndex { get; set; }
+    public string[] UpdateChannelOptions { get; } =
+    {
+        "Stable – tested releases (recommended)",
+        "Nightly – automatic build of the latest changes, may contain bugs"
+    };
     public string InstallText => UpdateService.IsInstalled
-        ? $"Installed version {App.Version} · updates from {UpdateService.RepoUrl}/releases"
+        ? $"Installed version {App.Version} ({UpdateService.Channel}) · updates from {UpdateService.RepoUrl}/releases"
         : $"Development build {App.Version} (running outside an installation) – updates are not checked.";
 
     private string _updateCheckText = "";
@@ -82,7 +89,9 @@ public sealed class SettingsViewModel : ObservableObject
         if (System.Windows.Application.Current.MainWindow?.DataContext is MainViewModel vm)
         {
             await vm.CheckAppUpdateAsync(force: true);
-            UpdateCheckText = vm.HasAppUpdate ? $"Version {vm.AppUpdateVersion} is available – you will find it in the bar at the top of the main window." : "You have the latest version.";
+            UpdateCheckText = vm.HasAppUpdate
+                ? $"Version {vm.AppUpdateVersion} is available – you will find it in the bar at the top of the main window."
+                : $"You have the latest {UpdateService.Channel} version.";
         }
     });
     private ICommand? _checkNow;
@@ -195,6 +204,7 @@ public sealed class SettingsViewModel : ObservableObject
         SecureDeleteWipe = SecureDeleteMethod.Id,
         EraseMethod = App.Settings.EraseMethod,
         CheckForAppUpdates = CheckForAppUpdates,
+        UpdateChannel = UpdateChannelIndex == 1 ? UpdateService.Nightly : UpdateService.Stable,
         MonitorEnabled = MonitorEnabled,
         MonitorLowSpaceGb = Math.Clamp(MonitorLowSpaceGb, 1, 2000),
         MonitorJunkGb = Math.Clamp(MonitorJunkGb, 1, 500),

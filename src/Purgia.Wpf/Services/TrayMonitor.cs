@@ -224,7 +224,8 @@ public sealed class TrayMonitor : IDisposable
     {
         if (!App.Settings.CheckForAppUpdates || DateTime.UtcNow - _lastUpdateCheck < TimeSpan.FromHours(24)) return;
         _lastUpdateCheck = DateTime.UtcNow;
-        if (await UpdateService.CheckAsync() is { } version)
+        // a lower version after a channel switch is offered only in the main window
+        if (await UpdateService.CheckAsync() is { } version && !UpdateService.AvailableIsDowngrade)
             Notify("New Purgia version", $"Purgia {version} is ready. Click to update.", PendingAction.OpenApp);
     }
 

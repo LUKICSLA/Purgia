@@ -3,11 +3,12 @@ name: Release (Velopack)
 # Push a tag "v<Version>" (must match <Version> in src/Purgia.Wpf/Purgia.Wpf.csproj) to build the installer, portable
 # zip and update packages and upload them to a DRAFT GitHub release. Review the draft, add notes and publish it –
 # installed copies only see published (non-draft, non-prerelease) releases
+# Nightly builds for the "nightly" update channel come from nightly.yml
 # Run it manually (Actions › Release › Run workflow) to only build the packages as a workflow artifact
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "!v*-nightly*"] # nightly builds have their own workflow (nightly.yml)
   workflow_dispatch:
     inputs:
       upload:
