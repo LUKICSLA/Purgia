@@ -58,6 +58,27 @@ public static class CleanEngine
             : null;
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (cat.Kind == CategoryKind.Discovered)
+        {
+            // re-check what the deep scan found: still there, still old enough
+            foreach (var d in cat.Discovered)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!seen.Add(d.Path)) continue;
+                if (options.Exclusions.Count > 0 && options.IsExcluded(d.Path)) continue;
+                FileInfo fi;
+                try { fi = new FileInfo(d.Path); if (!fi.Exists) continue; }
+                catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { continue; }
+                var f = d with { Length = fi.Length, LastWriteUtc = fi.LastWriteTimeUtc };
+                if (limit is { } l && f.LastWriteUtc > l) continue;
+                result.Files.Add(f);
+                result.TotalBytes += f.Length;
+                result.FileCount++;
+            }
+            LiveLog.Done($"{cat.Name}: {result.FileCount:N0} files, {ByteSize.Format(result.TotalBytes)}");
+            return result;
+        }
+
         foreach (var target in cat.Targets)
         {
             ct.ThrowIfCancellationRequested();
@@ -107,7 +128,12 @@ public static class CleanEngine
             if ((++i & 63) == 0) onFile?.Invoke(f.Path);
 
             // safety net: the file must still be inside one of the category targets
-            if (!cat.Targets.Any(t => PathSafety.IsSameOrUnder(f.Path, t.Directory))) continue;
+            // (deep scan: exactly one of the files it found, never in a system area)
+            if (cat.Kind == CategoryKind.Discovered)
+            {
+                if (!cat.WasDiscovered(f.Path) || !PathSafety.CanUserDelete(f.Path, false, out _)) continue;
+            }
+            else if (!cat.Targets.Any(t => PathSafety.IsSameOrUnder(f.Path, t.Directory))) continue;
             Deleter.TryDeleteFile(f.Path, f.Length, result);
         }
 

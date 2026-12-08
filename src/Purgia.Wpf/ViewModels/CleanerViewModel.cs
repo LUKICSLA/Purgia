@@ -81,9 +81,12 @@ public sealed class CategoryItemVm : ObservableObject
         ? "Running: " + string.Join(", ", s.RunningProcesses) + " – locked files will be skipped"
         : null;
 
-    public IEnumerable<string> Targets => Category.Kind == CategoryKind.RecycleBin
-        ? new[] { "Recycle Bin on all drives" }
-        : Category.Targets.Where(t => Directory.Exists(t.Directory)).Select(t => t.ToString());
+    public IEnumerable<string> Targets => Category.Kind switch
+    {
+        CategoryKind.RecycleBin => new[] { "Recycle Bin on all drives" },
+        CategoryKind.Discovered => Category.Roots.Select(r => r + " (whole drive, system folders skipped)"),
+        _ => Category.Targets.Where(t => Directory.Exists(t.Directory)).Select(t => t.ToString()),
+    };
 
     /// <summary>Largest files found (for preview)</summary>
     public IEnumerable<FileRowVm> TopFiles => Scan is null
@@ -147,6 +150,7 @@ public sealed class CleanerViewModel : PageViewModel
     {
         App.CustomRulesChanged += OnCustomRulesChanged;
         AnalyzeCommand = new AsyncCommand(AnalyzeAsync, () => IsIdle && AnyChecked);
+        DeepScanCommand = new AsyncCommand(DeepScanAsync, () => IsIdle);
         CleanCommand = new AsyncCommand(CleanAsync, () => IsIdle && AnyChecked);
         SelectRecommendedCommand = new RelayCommand(() => SetAll(i => i.Category.DefaultEnabled), () => IsIdle);
         SelectAllCommand = new RelayCommand(() => SetAll(_ => true), () => IsIdle);
@@ -173,6 +177,7 @@ public sealed class CleanerViewModel : PageViewModel
     public string Summary { get => _summary; private set => SetProperty(ref _summary, value); }
 
     public ICommand AnalyzeCommand { get; }
+    public ICommand DeepScanCommand { get; }
     public ICommand CleanCommand { get; }
     public ICommand SelectRecommendedCommand { get; }
     public ICommand SelectAllCommand { get; }
@@ -338,6 +343,47 @@ public sealed class CleanerViewModel : PageViewModel
             StatusText = "Cleanup finished.";
         }, () => _livePath, () => _liveProgress);
         _liveProgress = double.NaN;
+    }
+
+    /// <summary>Searches the whole PC for junk the catalog does not know (app caches anywhere, forgotten temp files…)</summary>
+    private async Task DeepScanAsync()
+    {
+        var opt = Options();
+        var known = CategoryCatalog.Build(App.Settings.CustomRules);
+        var deepOpt = new DeepScanOptions { Exclusions = opt.Exclusions };
+        List<CategoryScanResult>? found = null;
+
+        await RunBusyAsync("Deep scan – searching the whole PC…", async ct =>
+        {
+            found = await Task.Run(() => DeepScan.Run(known, deepOpt, ct, d => _livePath = d), ct);
+        }, () => _livePath);
+        if (found is null) return; // cancelled or failed
+
+        var name = CleanCategory.GroupName(CleanGroup.Deep);
+        var old = Groups.FirstOrDefault(g => g.Name == name);
+        if (old is not null) Groups.Remove(old);
+
+        if (found.Count == 0)
+        {
+            Summary = "Deep scan finished – nothing extra found outside the regular categories.";
+            StatusText = "Deep scan finished.";
+            return;
+        }
+
+        var selection = App.Settings.CategorySelection;
+        var group = new CategoryGroupVm(name);
+        foreach (var r in found)
+        {
+            bool isChecked = selection.TryGetValue(r.Category.Id, out var s) ? s : r.Category.DefaultEnabled;
+            group.Items.Add(new CategoryItemVm(r.Category, isChecked, OnItemChecked, i => SelectedItem = i) { Scan = r });
+        }
+        Groups.Insert(0, group);
+        group.Refresh();
+        SelectedItem = group.Items[0];
+
+        long bytes = found.Sum(r => r.TotalBytes);
+        StatusText = "Deep scan finished.";
+        Summary = $"Deep scan found {ByteSize.Format(bytes)} in {found.Count} {Plural(found.Count, "place", "places", "places")} the regular cleanup does not cover – review them at the top of the list.";
     }
 
     private void RefreshGroups()

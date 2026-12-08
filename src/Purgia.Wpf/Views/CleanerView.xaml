@@ -11,6 +11,13 @@
         <!-- header -->
         <DockPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Command="{Binding DeepScanCommand}" Margin="0,0,8,0"
+                        ToolTip="Searches the whole PC for junk the categories below don't know: caches of any app (recognized by their file layout), forgotten temporary files, unfinished downloads, Office lock files, Thumbs.db, memory dumps and CHKDSK fragments. System folders are skipped and nothing is deleted without confirmation.">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE9D9;" FontSize="13" Margin="0,0,6,0" />
+                        <TextBlock Text="Deep scan" />
+                    </StackPanel>
+                </Button>
                 <Button Command="{Binding AnalyzeCommand}" Margin="0,0,8,0">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" FontSize="13" Margin="0,0,6,0" />

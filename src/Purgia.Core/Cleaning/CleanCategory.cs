@@ -9,6 +9,8 @@ public enum CleanGroup
     Developer,
     Privacy,
     Custom,
+    /// <summary>Found by the deep scan of the whole PC (not in the catalog)</summary>
+    Deep,
 }
 
 public enum CategoryKind
@@ -17,6 +19,8 @@ public enum CategoryKind
     Files,
     /// <summary>Emptying the Recycle Bin via the Shell API</summary>
     RecycleBin,
+    /// <summary>A fixed list of files found by the deep scan; only these files can ever be deleted</summary>
+    Discovered,
 }
 
 /// <summary>One cleanup target: folder + mask</summary>
@@ -60,6 +64,21 @@ public sealed class CleanCategory
     /// <summary>Own minimum age; overrides the temp-file age</summary>
     public int? MinAgeHours { get; init; }
 
+    /// <summary>Files found by the deep scan (<see cref="CategoryKind.Discovered"/>)</summary>
+    public IReadOnlyList<IO.FsEntry> Discovered { get; init; } = Array.Empty<IO.FsEntry>();
+
+    /// <summary>Where the files were searched (shown instead of targets for discovered categories)</summary>
+    public IReadOnlyList<string> Roots { get; init; } = Array.Empty<string>();
+
+    private HashSet<string>? _discoveredPaths;
+
+    /// <summary>Was this exact file found by the deep scan?</summary>
+    public bool WasDiscovered(string path)
+    {
+        var set = _discoveredPaths ??= new HashSet<string>(Discovered.Select(d => d.Path), StringComparer.OrdinalIgnoreCase);
+        return set.Contains(path);
+    }
+
     public static string GroupName(CleanGroup g) => g switch
     {
         CleanGroup.Windows => "Windows",
@@ -69,6 +88,7 @@ public sealed class CleanCategory
         CleanGroup.Developer => "Development",
         CleanGroup.Privacy => "Privacy",
         CleanGroup.Custom => "Custom rules",
+        CleanGroup.Deep => "Deep scan – found on this PC",
         _ => g.ToString(),
     };
 }

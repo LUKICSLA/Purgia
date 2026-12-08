@@ -1380,6 +1380,87 @@ try
               && cand[0].Package.Inf == "oem10.inf",
             "driver store: old versions pre-selected (not boot drivers), disconnected and unused offered unchecked, drivers in use and extensions left alone");
     }
+
+    // ------------------------------------------------------------ deep scan
+    Console.WriteLine("PC deep scan:");
+    {
+        var ad = P("deep", "ad"); var drv = P("deep", "drv");
+        var tenDays = DateTime.UtcNow.AddDays(-10); var twoDays = DateTime.UtcNow.AddDays(-2);
+        // app caches: recognized by the Chromium layout, not just by the name
+        Mk(Path.Combine(ad, "Local", "Acme", "Chat", "Cache", "Cache_Data", "index"), 20);
+        Mk(Path.Combine(ad, "Local", "Acme", "Chat", "Cache", "Cache_Data", "data_0"), 20);
+        Mk(Path.Combine(ad, "Local", "Acme", "Chat", "Cache", "Cache_Data", "f_000001"), 1000);
+        Mk(Path.Combine(ad, "Local", "Acme", "Chat", "Code Cache", "js", "index"), 10);
+        Mk(Path.Combine(ad, "Local", "Acme", "Chat", "Code Cache", "js", "index-dir", "the-real-index"), 10);
+        Mk(Path.Combine(ad, "Local", "Acme", "Chat", "Settings", "config.json"), 10);
+        Mk(Path.Combine(ad, "Local", "Fake", "Cache", "notes.txt"), 500);                // named Cache, not a cache
+        Mk(Path.Combine(ad, "Local", "Known", "Cache", "index"), 10);
+        Mk(Path.Combine(ad, "Local", "Known", "Cache", "data_0"), 10);                    // already in the catalog
+        Mk(Path.Combine(ad, "Roaming", "Tool", "Crashpad", "settings.dat"), 10);
+        Mk(Path.Combine(ad, "Roaming", "Tool", "Crashpad", "reports", "a.dmp"), 300);
+        // drive sweep
+        Mk(Path.Combine(drv, "old.tmp"), 100, tenDays);
+        Mk(Path.Combine(drv, "new.tmp"), 100);
+        Mk(Path.Combine(drv, "dl", "movie.mp4.crdownload"), 400, tenDays);
+        Mk(Path.Combine(drv, "dl", "fresh.mp4.crdownload"), 400);
+        Mk(Path.Combine(drv, "docs", "~$report.docx"), 162, twoDays);
+        Mk(Path.Combine(drv, "docs", "report.docx"), 5000, tenDays);
+        Mk(Path.Combine(drv, "docs", "~$big.docx"), 50_000, tenDays);                    // too big for an owner file
+        Mk(Path.Combine(drv, "pics", "Thumbs.db"), 50);
+        Mk(Path.Combine(drv, "FOUND.000", "FILE0001.CHK"), 70);
+        Mk(Path.Combine(drv, "sub", "FOUND.000", "FILE0002.CHK"), 70);                    // not at the drive root
+        Mk(Path.Combine(drv, "crash.dmp"), 90, twoDays);
+        Mk(Path.Combine(drv, "proj", ".git", "x.tmp"), 10, tenDays);
+        Mk(Path.Combine(drv, "proj", "node_modules", "y.tmp"), 10, tenDays);
+        Mk(Path.Combine(drv, "excl", "z.tmp"), 10, tenDays);
+        Mk(Path.Combine(drv, "cov", "c.tmp"), 10, tenDays);
+        Mk(Path.Combine(drv, "proj", "notes.log"), 10, tenDays);
+
+        var knownCats = new List<CleanCategory>
+        {
+            new() { Id = "t.known", Group = CleanGroup.Apps, Name = "Known",
+                    Targets = { new CleanTarget { Directory = Path.Combine(ad, "Local", "Known", "Cache") }, new CleanTarget { Directory = Path.Combine(drv, "cov") } } },
+        };
+        var dopt = new DeepScanOptions
+        {
+            AppDataRoots = new[] { Path.Combine(ad, "Local"), Path.Combine(ad, "Roaming") },
+            Drives = new[] { drv }, Exclusions = new[] { Path.Combine(drv, "excl") }, StaleDays = 7,
+        };
+        var deep = DeepScan.Run(knownCats, dopt);
+        CategoryScanResult? D(string id) => deep.FirstOrDefault(r => r.Category.Id == DeepScan.IdPrefix + id);
+        IEnumerable<string> Names(CategoryScanResult? r) => r?.Files.Select(f => f.Name).OrderBy(n => n, StringComparer.Ordinal) ?? Enumerable.Empty<string>();
+
+        var acme = deep.FirstOrDefault(r => r.Category.Name == "Acme – cache");
+        Check(acme is not null && acme.Category.Group == CleanGroup.Deep && acme.FileCount == 5 && acme.TotalBytes == 1060
+              && acme.Category.Targets.Count == 2 && !acme.Files.Any(f => f.Name == "config.json"),
+            "PC deep scan: unknown app's Chromium cache and code cache found, its settings left alone");
+        Check(!deep.Any(r => r.Files.Any(f => f.Name == "notes.txt")) && !deep.Any(r => r.Files.Any(f => f.Path.Contains("Known"))),
+            "PC deep scan: folder only named Cache is ignored, caches already in the catalog are not counted twice");
+        Check(deep.Any(r => r.Category.Name == "Tool – cache" && r.Files.Single().Name == "a.dmp"), "PC deep scan: Crashpad crash reports of an unknown app");
+        Check(Names(D("tmp")).SequenceEqual(new[] { "old.tmp" }), "PC deep scan: only stale temp files; .git, node_modules, exclusions and catalog folders skipped");
+        Check(Names(D("partial")).SequenceEqual(new[] { "movie.mp4.crdownload" }), "PC deep scan: unfinished download only when old");
+        Check(Names(D("officelock")).SequenceEqual(new[] { "~$report.docx" }) && Names(D("thumbsdb")).SequenceEqual(new[] { "Thumbs.db" }),
+            "PC deep scan: Office owner files (not big ~$ files) and Thumbs.db");
+        Check(Names(D("chkdsk")).SequenceEqual(new[] { "FILE0001.CHK" }) && Names(D("dumps")).SequenceEqual(new[] { "crash.dmp" }),
+            "PC deep scan: CHKDSK fragments only in FOUND.xxx at the root, memory dumps");
+        Check(D("dumps")?.Category.DefaultEnabled == false && D("chkdsk")?.Category.DefaultEnabled == false && D("tmp")?.Category.DefaultEnabled == true,
+            "PC deep scan: risky findings are not pre-selected");
+        Check(!deep.Any(r => r.Files.Any(f => f.Name is "report.docx" or "notes.log" or "new.tmp" or "fresh.mp4.crdownload")),
+            "PC deep scan: documents, logs and fresh files never touched");
+
+        // cleaning: only exactly what was found
+        var tmp = D("tmp")!;
+        tmp.Files.Add(new FsEntry(Path.Combine(drv, "new.tmp"), "new.tmp", false, 100, DateTime.UtcNow, FileAttributes.Normal)); // smuggled in
+        var dr2 = CleanEngine.Clean(tmp, new CleanOptions());
+        Check(!File.Exists(Path.Combine(drv, "old.tmp")) && File.Exists(Path.Combine(drv, "new.tmp")) && dr2.FilesDeleted == 1,
+            "PC deep scan: clean deletes only the files the scan found");
+        Mk(Path.Combine(drv, "dl", "movie.mp4.crdownload"), 400); // resumed meanwhile → fresh again
+        var part = CleanEngine.Scan(D("partial")!.Category, new CleanOptions());
+        Check(part.FileCount == 0, "PC deep scan: re-analysis drops a file that became fresh");
+        var dr3 = CleanEngine.Clean(acme!, new CleanOptions());
+        Check(dr3.FilesDeleted == 5 && Directory.Exists(Path.Combine(ad, "Local", "Acme", "Chat", "Cache")) && File.Exists(Path.Combine(ad, "Local", "Acme", "Chat", "Settings", "config.json")),
+            "PC deep scan: app cache emptied, cache folder and settings kept");
+    }
 }
 catch (Exception ex)
 {
