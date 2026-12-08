@@ -24,6 +24,9 @@ public abstract class PageViewModel : ObservableObject
     public abstract string Title { get; }
     public abstract string Glyph { get; }
 
+    /// <summary>Help topic opened by F1 / the Help button on this page ("CleanerViewModel" → "cleaner")</summary>
+    public virtual string HelpId => GetType().Name.Replace("ViewModel", "").ToLowerInvariant();
+
     public bool IsBusy
     {
         get => _isBusy;

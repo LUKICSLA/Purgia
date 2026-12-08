@@ -15,6 +15,10 @@
         <vm:MainViewModel />
     </Window.DataContext>
 
+    <Window.InputBindings>
+        <KeyBinding Key="F1" Command="{Binding HelpCommand}" />
+    </Window.InputBindings>
+
     <Window.Resources>
         <DataTemplate DataType="{x:Type vm:DashboardViewModel}"><views:DashboardView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:CleanerViewModel}"><views:CleanerView /></DataTemplate>
@@ -95,6 +99,13 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE713;" FontSize="14" Width="26" />
                             <TextBlock Text="Settings" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource HeaderButton}" Command="{Binding HelpCommand}" Margin="8,2,8,0"
+                            ToolTip="User guide – opens the topic for the current page (F1)">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE897;" FontSize="14" Width="26" />
+                            <TextBlock Text="Help" />
                         </StackPanel>
                     </Button>
                 </StackPanel>

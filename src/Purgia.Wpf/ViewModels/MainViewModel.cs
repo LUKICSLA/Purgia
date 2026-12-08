@@ -51,6 +51,7 @@ public sealed class MainViewModel : ObservableObject
         DismissAppUpdateCommand = new RelayCommand(() => AppUpdateVersion = null);
         OpenSettingsCommand = new RelayCommand(OpenSettings);
         WhatsNewCommand = new RelayCommand(App.ShowReleaseNotes);
+        HelpCommand = new RelayCommand(() => Help.HelpWindow.Open(Application.Current.MainWindow, CurrentPage.HelpId));
     }
 
     public LiveLogViewModel LiveLog { get; }
@@ -97,6 +98,9 @@ public sealed class MainViewModel : ObservableObject
     public string VersionText => $"v{App.Version}";
 
     public ICommand RestartAsAdminCommand { get; }
+
+    /// <summary>Opens the user guide at the topic for the current page (Help button, F1)</summary>
+    public ICommand HelpCommand { get; }
     public ICommand InstallAppUpdateCommand { get; }
     public ICommand DismissAppUpdateCommand { get; }
 

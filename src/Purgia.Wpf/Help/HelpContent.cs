@@ -1,0 +1,731 @@
+namespace Purgia.Wpf.Help;
+
+/// <summary>One help topic: id (for links and F1 context), title, Segoe icon and Markdown text</summary>
+/// <remarks>
+/// Page topics use the page's <see cref="ViewModels.PageViewModel.HelpId"/> as id, so F1 opens them.
+/// Markdown subset: # ## ### headings, paragraphs, "- " and "1. " lists, | tables |, &gt; [!TIP] / [!NOTE] / [!IMPORTANT] /
+/// [!WARNING] / [!CAUTION] callouts, **bold**, *italic*, `code`, [links](topic:id#heading) and https:// links.
+/// </remarks>
+internal sealed record HelpTopic(string Id, string Title, string Icon, string Markdown);
+
+/// <summary>The built-in user guide (Help window, F1)</summary>
+internal static class HelpContent
+{
+    public static readonly IReadOnlyList<HelpTopic> Topics =
+    [
+        new("welcome", "Welcome", "\uE946", """
+# Welcome to Purgia
+
+Purgia frees disk space and keeps Windows tidy: it cleans cache and temporary files, finds large and duplicate files, uninstalls programs completely, recovers deleted files, defragments drives and erases data for good – all in one free tool.
+
+Purgia never sends your data anywhere. The only network requests are the optional check for new Purgia versions and – only when you click **Check** on the Drivers page – Windows Update and NVIDIA's driver lookup.
+
+## Quick start
+
+1. Open **Overview** and click **Quick check** – in a few seconds you see how much cache, Recycle Bin, hiberfil.sys, Windows.old and Downloads take up. See [Overview](topic:dashboard).
+2. Go to **Cleanup**, keep the **Recommended** categories, click **Analyze** and then **Clean**. See [Cleanup](topic:cleaner).
+3. For more space, try **Deep scan** on the Cleanup page and the pages **Disk analyzer**, **Large files** and **Duplicates**.
+4. If something important was deleted by mistake, go to **File recovery** as soon as possible. See [File recovery](topic:recovery).
+
+> [!TIP]
+> Some cleanup categories and tools need administrator rights. Click **Run as administrator** at the bottom left of the window. See [Administrator rights](topic:admin).
+
+## Where to find things
+
+- **The left sidebar** – all pages, grouped from cleaning to system tools.
+- **Settings** (bottom left) – deletion behavior, exclusions, custom cleanup rules, background monitoring, automatic cleanup, updates. See [Settings](topic:settings).
+- **Help** (bottom left, or F1) – this guide. F1 opens the topic for the page you are on.
+- **Live log** – the panel at the bottom shows what is happening during and after an operation: scanned folders, deleted files, skipped (in-use) files and results.
+- **Version number** at the bottom left – click it to see what's new.
+
+## How this guide works
+
+- Type in the search box to search all topics; matches are highlighted.
+- Links jump between topics; **Back** (or Backspace, Alt+Left, the mouse back button) returns.
+- Ctrl+F jumps to the search box, Esc clears it or closes the window.
+"""),
+
+        new("safety", "How Purgia keeps your data safe", "\uEA18", """
+# How Purgia keeps your data safe
+
+Purgia deletes files, so it is built to delete only what it should. These rules apply everywhere in the app:
+
+- **Links are never followed.** Purgia never enters junction or symlink folders, so deleting can never "escape" into another folder.
+- **Cloud files stay in the cloud.** OneDrive "online only" placeholders are skipped – Purgia never downloads them just to look at them.
+- **Protected folders.** The drive root, Windows, Program Files, ProgramData, your profile, Documents, Desktop, AppData and similar folders are never deleted as a whole. Tools never delete anything in system areas, and never touch `pagefile.sys` or `hiberfil.sys` directly.
+- **Temporary files have an age limit.** Files in Temp are deleted only after they are older than 24 hours (Settings › Deletion), so files of running installers and programs are left alone.
+- **Double check before deleting.** Right before a file is deleted, Purgia verifies it still lies inside the folder the category cleans. The deep scan deletes only exactly the files it found and showed you.
+- **Recycle Bin for tools.** Disk analyzer, Large files, Duplicates, Empty folders and Projects move files to the Recycle Bin by default. Cache in Cleanup is deleted permanently – keeping it in the Recycle Bin would only take up space again.
+- **Exclusions.** Folders you add in Settings › Exclusions are never deleted, neither by cleanup nor by tools.
+- **Backups of the registry.** Every registry change is saved to a `.reg` file first and can be restored with one click. See [Registry](topic:registry).
+- **A log of everything deleted** in `%LocalAppData%\Purgia\logs` (Settings › Log).
+
+> [!NOTE]
+> File recovery only reads the drive it scans. Secure overwrite touches only clusters that are verified to be free.
+
+## Where your files are
+
+| What | Where |
+|---|---|
+| Settings | `%AppData%\Purgia` |
+| Logs of deleted files | `%LocalAppData%\Purgia\logs` |
+| Registry backups | `%LocalAppData%\Purgia\registry-backups` |
+| Disk analyzer snapshots | `%LocalAppData%\Purgia` |
+"""),
+
+        new("admin", "Administrator rights", "\uE7EF", """
+# Administrator rights
+
+Purgia starts **without** administrator rights (no UAC prompt). Most things work that way. Some need more rights, because they touch files of Windows itself or read drives directly:
+
+- Cleanup categories for **Windows** (Windows Temp, Windows Update downloads, Delivery Optimization, memory dumps, system logs, Defender history) – they are marked **admin** in the list.
+- The deep scan sees more of the other users' folders.
+- **File recovery**, **Defragmentation**, **Secure erase** of free space, partitions and disks, **Previous versions**, **Deletion history**.
+- **Drivers** – installing and removing.
+- Startup items, scheduled tasks and registry entries **for all users**.
+- Most **System tools** (DISM, hibernation, restore points).
+
+Click **Run as administrator** at the bottom left of the window. Purgia restarts with administrator rights; the bottom left then says *Running as administrator*.
+"""),
+
+        new("dashboard", "Overview", "\uE80F", """
+# Overview
+
+The start page: your drives at a glance and the fastest ways to free space.
+
+## Quick check
+
+**Quick check** looks in a few seconds at the usual suspects – cache and temporary files, the Recycle Bin, `hiberfil.sys`, Windows.old, the Downloads folder and nearly full drives. **Analyze and clean** opens [Cleanup](topic:cleaner) and immediately analyzes the selected categories – you still confirm before anything is deleted.
+
+## PC health check
+
+**Check PC health** gives a score from 0 to 100 based on free space, junk files, startup programs, the disk's SMART state, outdated programs and maintenance. Every finding has a one-click fix or a link to the page that solves it.
+
+## Drives
+
+Every drive with its used and free space. **Analyze usage** opens the [Disk analyzer](topic:analyzer) for that drive.
+
+**Disk-full forecast:** Purgia samples the free space every day. After a few days it shows how fast each drive fills up and roughly when it will be full.
+
+## Where to find more space
+
+Shortcuts to [Large files](topic:largefiles), [Duplicates](topic:duplicates), [Projects](topic:projects) and [System tools](topic:tools).
+"""),
+
+        new("cleaner", "Cleanup", "\uE74D", """
+# Cleanup
+
+Deletes cache, temporary files and other junk that programs and Windows create again when they need it.
+
+## How to clean
+
+1. Choose categories on the left. **Recommended** selects the safe defaults, **All** and **None** do what they say. Your choice is remembered.
+2. Click **Analyze**. Each category shows its size and file count; nothing is deleted yet.
+3. Click a category to see its description, the folders it cleans and the **largest files found**.
+4. Click **Clean**. Purgia shows a summary and asks for confirmation (can be turned off in Settings › Deletion).
+
+If an application that holds the files open is running (a browser, Teams, Steam…), Purgia offers to **close it politely** – exactly like clicking X, so it can still ask you to save your work. Files that are still in use are skipped, and afterwards Purgia tells you which programs held them.
+
+> [!NOTE]
+> Cleanup deletes **permanently** – cache in the Recycle Bin would just take up space again. Passwords, history, cookies and sign-ins are kept; the **Privacy** group (history, sessions, cookies) is off by default.
+
+## Categories
+
+| Group | What it cleans |
+|---|---|
+| Windows | Temp folders, Windows Update downloads, Delivery Optimization, error reports, memory dumps, logs, thumbnail cache, DirectX cache, Recycle Bin |
+| Browsers | Cache of Chrome, Edge, Brave, Vivaldi, Opera, Opera GX and Firefox – all profiles |
+| Applications | Teams, Discord, Slack, VS Code, Cursor, Spotify, Steam, Epic Games, Zoom, Adobe, OneDrive… |
+| Graphics & games | NVIDIA, AMD and Intel shader caches, extracted driver installers |
+| Development | NuGet, npm/Yarn/pnpm, pip, Go, Gradle, Maven, Cargo, JetBrains, Playwright, Electron, Unity |
+| Privacy | History, sessions and cookies of browsers, recent documents (off by default) |
+| Custom rules | Your own folders – see [Custom cleanup rules](topic:settings#custom-cleanup-rules) |
+
+Only categories that exist on this PC are shown. Categories marked **admin** are cleaned only partially without [administrator rights](topic:admin).
+
+## Deep scan
+
+**Deep scan** searches the whole PC for junk the categories don't know about:
+
+- **Caches of any application** – Chromium, Electron and WebView2 caches in AppData. They are recognized by their own file layout, not just by a folder called "Cache", so a folder that only looks like a cache is left alone.
+- **Forgotten temporary files** (`*.tmp`, `*.temp`) older than 7 days.
+- **Unfinished downloads** (`.crdownload`, `.part`…) older than 7 days.
+- **Office lock files** (`~$…`) left next to documents after a crash.
+- **Thumbs.db** and **.DS_Store** files in folders.
+- **Memory dumps** of crashed applications and **CHKDSK fragments** (`FOUND.000`) – these two are not pre-selected.
+
+The findings appear at the top of the list in the group **Deep scan – found on this PC** and are cleaned like any other category. System folders, `.git` and `node_modules`, cloud placeholders, your exclusions and folders the regular categories already clean are skipped. Only exactly the files the deep scan found can be deleted.
+
+> [!TIP]
+> The deep scan goes through all your drives, so it takes longer than Analyze – minutes rather than seconds on a big drive.
+"""),
+
+        new("registry", "Registry", "\uE8F1", """
+# Registry
+
+Finds registry entries that point to things that no longer exist, and removes them safely.
+
+## How it works
+
+1. Click **Check**. Purgia runs 9 checks: orphaned uninstall entries, startup entries (Run/RunOnce) pointing to missing programs, App Paths, MUICache, compatibility entries, SharedDLLs, help files, Windows Installer folders and privacy traces (Win+R history, address bar, recent documents and dialogs).
+2. Review the findings and uncheck anything you want to keep.
+3. Click **Fix selected**.
+
+An entry is reported only when Purgia can **prove** that its target does not exist on a connected local drive – entries pointing to network or removable drives are left alone.
+
+## Backups
+
+Every fix first creates a `.reg` file with the state before the change. On the **Backups** tab, **Restore backup** puts it back with one click; **Open folder** shows the files. Uninstall leftovers removed on the [Applications](topic:apps) page are backed up here too.
+
+> [!NOTE]
+> Cleaning the registry does not make Windows noticeably faster – it removes clutter and broken references. Entries under HKLM need [administrator rights](topic:admin).
+"""),
+
+        new("startup", "Startup", "\uE7E8", """
+# Startup
+
+What starts with Windows – and what slows the start down.
+
+## Startup programs
+
+Programs started after you sign in, with their publisher and command. The **Enabled** switch works exactly like in Task Manager: nothing is deleted, the program just doesn't start automatically. Entries whose file no longer exists are marked *file missing*. **Open location** shows the file in Explorer.
+
+## Scheduled tasks
+
+Tasks that run at sign-in or boot. Disable the ones you don't need the same way.
+
+## Boot time
+
+The duration of recent boots, and the programs, drivers and services that **Windows itself measured** as slowing the boot down (from the Diagnostics-Performance log). Click **Refresh** to load it.
+
+> [!TIP]
+> To quiet an app completely – startup entry, scheduled tasks and services at once – use [Performance](topic:performance) instead.
+
+Items for all users can be changed after running as [administrator](topic:admin).
+"""),
+
+        new("performance", "Performance", "\uE945", """
+# Performance
+
+Puts background apps to sleep, so they stop running and starting by themselves until you need them.
+
+## How it works
+
+1. Click **Scan**. Purgia groups everything each app starts by itself – startup entries, scheduled tasks and auto-start services – with its running processes and memory use.
+2. Select an app to see what it starts.
+3. Click **Put to sleep**. Optionally **Also its services** (they then start only when needed) and **Close it now**.
+
+**Wake up** restores every item exactly as it was, delayed services included. Nothing is uninstalled.
+
+Some apps switch their startup items back on after an update. With background monitoring on, Purgia puts them back to sleep (Settings › Smart monitoring).
+
+> [!NOTE]
+> Security software and hardware helpers (drivers' control panels, input devices…) are always kept awake.
+"""),
+
+        new("apps", "Applications", "\uE71D", """
+# Applications
+
+Installed programs with their size, date and publisher – and a complete uninstall that also removes what the program's own uninstaller leaves behind.
+
+## Complete uninstall
+
+1. Select one or more programs. **Silent where possible** uses the quiet uninstall (or MSI) mode; **Create a restore point first** is recommended.
+2. Click **Uninstall**. The program's own uninstaller runs; Purgia waits for it, also when it restarts itself from Temp.
+3. Purgia then looks for **leftovers**: folders, shortcuts, registry keys, startup entries, services and scheduled tasks. Choose **Fast** or **Deep** scan – the deep scan also looks one folder level deeper, in Temp and Documents, and searches the whole registry for anything pointing to the program's folders.
+4. Items that surely belong to the program are selected; items only named like it are offered unselected. **Remove selected**, or **Keep all**.
+
+Files go to the Recycle Bin (or are overwritten with **Overwrite files securely**), registry entries are backed up first and can be restored under [Registry › Backups](topic:registry#backups).
+
+> [!IMPORTANT]
+> A folder that holds another installed program, a root folder or a protected folder is never offered for removal.
+
+## Force removal
+
+For programs whose uninstaller is missing or broken: Purgia removes the program's folders and entries directly, with the same leftover check.
+
+## Install with tracking
+
+**Install with tracking…** records program folders, shortcuts, registry, services and tasks before and after an installation. Everything the installer added can be removed later on the **Tracked installs** tab (**Remove everything it added**) – also for programs without an uninstall entry.
+
+## Old leftovers
+
+**Find old leftovers** looks for folders no installed program uses (program folders without programs, data folders unused for half a year), settings that point only to deleted folders and broken shortcuts of programs uninstalled long ago.
+
+## Browser extensions
+
+Extensions of Chrome, Edge, Brave, Vivaldi, Opera and Firefox with their state, store origin and whether they can access all websites. **Open in browser** opens the extension's page; Firefox add-ons can be removed directly.
+
+> [!TIP]
+> Turn on **Uninstall with Purgia** in Settings › Explorer to uninstall right from the context menu of a program or shortcut.
+"""),
+
+        new("updates", "Updates", "\uE895", """
+# Updates
+
+Finds outdated programs and updates them in bulk, silently.
+
+1. Click **Check**. Purgia asks winget (the Windows Package Manager) which installed programs have a newer version.
+2. Select the programs and click **Update selected**. Follow the progress in the live log below.
+
+If the PowerShell module Microsoft.WinGet.Client is missing, **Install module** adds it (Purgia also works with winget's text output).
+
+> [!NOTE]
+> winget is part of Windows 10 (newer builds) and Windows 11 as *App Installer*. If it is missing, install App Installer from the Microsoft Store.
+
+Updates of Purgia itself are in [Settings](topic:settings#purgia-updates).
+"""),
+
+        new("drivers", "Drivers", "\uE964", """
+# Drivers
+
+Newer drivers from trustworthy sources, and removal of old driver versions that take up gigabytes.
+
+## Available updates (Windows Update)
+
+Click **Check**. Purgia asks Windows Update for drivers signed by Microsoft and offered for exactly this hardware – no third-party driver databases. Select them and click **Install selected**; a restore point is created first (**Create a restore point first**), and Purgia asks for a restart when needed.
+
+## From manufacturer
+
+Graphics drivers often reach the manufacturer's website months earlier than Windows Update.
+
+- **NVIDIA** cards are checked through NVIDIA's official driver lookup (no hardware details are sent). **Download and install** downloads the installer only from NVIDIA's server over https and starts it only with a valid NVIDIA signature.
+- **AMD** and **Intel** have no public lookup – **Manufacturer's driver page** opens their official detection page.
+
+## Old drivers
+
+Windows keeps every driver version ever installed in the Driver Store – a graphics driver is often 1 GB or more. **Scan** lists:
+
+- older versions of drivers that have a newer version installed (pre-selected),
+- drivers of devices that are no longer connected (unchecked),
+- drivers no device uses (unchecked).
+
+**Remove selected** uses `pnputil` without force, so Windows itself refuses to remove a driver a connected device uses. **Back up first** exports the drivers, and a restore point is created. Drivers needed to start Windows are marked.
+
+## Installed drivers
+
+An overview with date and age; unsigned and very old drivers are marked.
+"""),
+
+        new("analyzer", "Disk analyzer", "\uEB05", """
+# Disk analyzer
+
+Shows exactly what takes up space.
+
+1. Click **Analyze** for a drive or **Choose folder…**.
+2. Browse the **folder tree** sorted by size. Select an item to **Open** it in Explorer or **Delete** it (to the Recycle Bin by default).
+
+## Views
+
+- **Usage map** – a treemap: every rectangle is a file or folder, the bigger the rectangle, the more space it takes.
+- **Changes** – what grew or shrank since the last analysis of the same folder (Purgia keeps a snapshot).
+- **File types** – space by extension.
+
+> [!TIP]
+> Tiny files are merged into one item to keep the tree fast even with millions of files – set the limit in Settings › Tools. You can also start the analyzer from Explorer with **Analyze with Purgia** (Settings › Explorer).
+"""),
+
+        new("largefiles", "Large files", "\uE721", """
+# Large files
+
+The largest files in a folder or on a whole drive – forgotten ISOs, videos, installers and backups.
+
+1. Choose the folder (**…**), set **min. MB** and **max. count**, and click **Search**.
+2. Double-click a file to open its location in Explorer.
+3. Check the files you don't need and delete them (to the Recycle Bin), or use **Secure delete** to overwrite them.
+
+**Export CSV** saves the list.
+"""),
+
+        new("duplicates", "Duplicates", "\uE8C8", """
+# Duplicates
+
+Finds identical files and helps you keep just one copy.
+
+## How duplicates are found
+
+Files of the same size are compared by a fingerprint of their start and end, and the candidates by the **SHA-256 of the whole content** – so only truly identical files are reported, whatever their names.
+
+1. Choose the folder (**…**), set **min. KB** and click **Search**.
+2. Use **Keep oldest**, **Keep newest** or **Keep largest** to select copies automatically, or check them yourself.
+3. Delete the checked copies (to the Recycle Bin). Purgia never lets you delete **all** copies of a file.
+
+## Similar photos
+
+This mode uses a perceptual fingerprint to find resized, re-saved or slightly edited copies and burst shots, with thumbnails to compare.
+
+## Replace with hard links
+
+Frees the space of duplicates **without deleting anything**: each copy becomes a hard link to one file, so every path keeps working. Works on NTFS; files are compared byte for byte before linking, and any change is rolled back on an error. Files that are already linked are not reported as duplicates.
+
+> [!WARNING]
+> Hard-linked copies share their content – editing one changes all of them. Use it for files you only read (photos, music, installers), not for documents you edit.
+"""),
+
+        new("downloadstidy", "Downloads tidy", "\uE896", """
+# Downloads tidy
+
+Finds downloads you no longer need:
+
+- **Installers of programs that are already installed** – the product name from the file is matched against installed apps.
+- **Archives already extracted** next to them – every file of the archive is present with the same size.
+- Files **downloaded twice** – "report (1).pdf" identical to "report.pdf".
+- **Unfinished downloads**.
+
+Choose the folder (Downloads by default) and click **Search**. **Why** tells you the reason for each file and **Details** shows more. Check the files and delete them (to the Recycle Bin). **Export CSV** saves the list.
+"""),
+
+        new("compression", "Compression", "\uE7B8", """
+# Compression
+
+Frees space **without deleting anything**, using the compression built into Windows (NTFS). Compressed files open normally – programs don't notice any difference.
+
+## Compress a folder
+
+1. Choose a folder – games and programs compress best.
+2. Pick the **Method**: XPRESS 4K (fastest) to XPRESS 16K, or LZX (smallest, best for files that are read but rarely written).
+3. **Estimate** shows the expected saving from samples of every file. Formats that are already compressed (videos, archives, JPEGs) are skipped.
+4. **Compress**. **Uncompress** returns the folder to its original state any time.
+
+## Compact OS
+
+**Compact OS** compresses the Windows system files – typically 2 to 4 GB saved. It can be turned off again.
+
+> [!NOTE]
+> On a slow hard drive compression can even speed reading up; on a fast SSD the CPU does a little more work. Don't compress folders that change all the time (databases, virtual machines).
+"""),
+
+        new("foldermover", "Move to another drive", "\uE8DE", """
+# Move to another drive
+
+Moves a big folder – a game, a program, an old project – to another local drive and leaves a **junction** at the old place, so programs and shortcuts keep working as if nothing happened.
+
+1. Choose the **Folder** and where to **Move to**.
+2. **Check** verifies free space and whether the folder is in use.
+3. **Move**. The copy is verified before the original is removed; if anything is in use, nothing changes.
+
+The **Moved folders** list shows the original place (now a link) and where the data is stored. **Move back** returns a folder any time.
+
+> [!TIP]
+> Close the program or game before moving its folder.
+"""),
+
+        new("photoprivacy", "Metadata privacy", "\uE707", """
+# Metadata privacy
+
+Photos and documents carry hidden data – where a photo was taken, who wrote a document, who commented on it. This page finds it and removes it before you share files.
+
+## Photo location
+
+1. Choose a folder and click **Search** (**Only photos with location** shows just those that reveal a place).
+2. Each JPEG shows its location, camera and date; **Show on map** opens the place.
+3. **Remove location** clears just the GPS data; **Remove all metadata** drops Exif, XMP, IPTC and comments but keeps the orientation and color profile.
+
+The picture is never re-encoded, so its quality stays exactly the same.
+
+## Documents and pictures
+
+Checks **PDF, Word, Excel, PowerPoint (also 97-2003), OpenDocument, Visio, Outlook messages, PNG and WebP** for author, last saved by, company, manager, **comment and tracked-change authors**, custom fields, embedded previews and the software used. PDFs are also checked for hidden JavaScript, attached files and earlier saved versions.
+
+Select a file to see its metadata – red means it names a person, a company or a place. **Remove personal metadata** cleans the file without touching the text, tables, pictures or formatting and keeps the file date.
+"""),
+
+        new("emptyfolders", "Empty folders", "\uE8B7", """
+# Empty folders
+
+Finds folders without files, including whole trees of nested empty folders.
+
+Choose a folder and click **Search**. Each folder is verified again right before deletion, and system areas are skipped. **Export CSV** saves the list.
+
+A folder that contains only `desktop.ini` or `Thumbs.db` can be treated as empty (Settings › Tools).
+"""),
+
+        new("projects", "Projects", "\uE943", """
+# Projects
+
+Build outputs and caches of software projects – they are created again by the next build:
+
+- .NET `bin`/`obj` and `.vs`, `node_modules`, Rust `target`, Gradle build, Python cache
+- Unity `Library`/`Temp`/`obj`/`Logs`, Godot `.godot`, Unreal `Intermediate` and DDC
+
+A folder is reported **only when a project file sits next to it**, so a random folder called "bin" is left alone.
+
+Choose a folder and click **Search**. **Check unused** selects projects **unchanged ≥ N days**, so projects you work on now stay intact. **Export CSV** saves the list.
+"""),
+
+        new("recovery", "File recovery", "\uE777", """
+# File recovery
+
+Brings back deleted files from hard drives, SSDs, USB sticks and memory cards – **NTFS, FAT12/16/32 and exFAT**, and **RAW** drives whose file system is damaged.
+
+> [!IMPORTANT]
+> Act quickly and **don't write anything to the drive** the files were on – every new file can overwrite them. Recover to a **different drive**.
+
+## How to recover
+
+1. Choose the drive and click **Search for deleted files**. This reads the file system and finds deleted files with their names and folders in seconds to minutes.
+2. If the files are not there (formatted drive, long ago), run **Deep scan**. It searches the free space for files by their content (file carving) and reassembles fragmented files. It takes longer and the names are lost, but it finds photos, documents, videos, archives, camera RAW files and much more.
+3. Use the filters, **Search content** (keeps only files containing a text) and **Preview** to find what you need.
+4. **Check integrity** shows which files will open correctly. **Chance** estimates how well a file can be recovered.
+5. **Recover selected…** to a folder on another drive. **Keep folder structure** keeps the original folders; modification times are kept.
+
+**Repair damaged** fixes a cut-off JPEG, re-encodes a cut-off PNG and rebuilds a DOCX/XLSX/PPTX/ODT/ZIP from its intact parts – the repaired copy is saved next to the recovered file.
+
+## More tools
+
+- **Lost partitions…** – finds deleted or lost partitions on the disks (even after the partition table was wiped) and scans them like a drive.
+- **Disk image…** / **Save drive image…** – for a failing disk: first everything readable is copied while bad areas are skipped, then the skipped areas sector by sector. Then recover from the image instead of the dying disk.
+- **Save scan…** / **Open scan…** – reopen a long deep scan later without scanning again.
+- **Thumbnail cache…** – saves the previews Windows keeps of viewed photos and videos, often the only trace of photos deleted long ago.
+- **Secure overwrite…** – the opposite: makes deleted files unrecoverable.
+
+## Good to know
+
+- Files from an **emptied Recycle Bin** get their original names and folders back.
+- **SSDs** erase deleted data in the background (TRIM). Files that the SSD already erased are marked, so you don't recover empty files. On SSDs, recovery succeeds mainly right after deleting.
+- Also try [Previous versions](topic:previousversions) and [Unsaved work](topic:unsavedwork) – they can bring files back that recovery can't.
+
+File recovery needs [administrator rights](topic:admin).
+"""),
+
+        new("previousversions", "Previous versions", "\uE81C", """
+# Previous versions
+
+Restores deleted and overwritten files from **Windows restore points (shadow copies)**. They come back even when the space on the disk was already reused and [File recovery](topic:recovery) can't help.
+
+1. Choose a folder and click **Search**. Purgia looks through every shadow copy of the drive.
+2. **Include older versions of existing files** also lists earlier versions of files that still exist.
+3. **Restore to original place** (never overwrites – older versions get a dated name) or **Restore to…** another folder. Modification times are kept.
+
+> [!NOTE]
+> This works only when System Protection is on for the drive. **System Protection…** opens the Windows settings where you can turn it on for the future.
+"""),
+
+        new("deletionhistory", "Deletion history", "\uE74D", """
+# Deletion history
+
+What was deleted, from which folder and when – read from the **NTFS change journal** that Windows keeps.
+
+Click **Load history**. You see files deleted directly, moved to the Recycle Bin and emptied from it (with the original name and folder), even after their records on the disk were reused. **Hide system, temporary and app data files** keeps the list readable.
+
+**Find in File recovery** opens [File recovery](topic:recovery) filtered to the file's name.
+"""),
+
+        new("unsavedwork", "Unsaved work", "\uE74E", """
+# Unsaved work
+
+Documents lost in a crash or closed without saving – recovered from the automatic backups applications keep:
+
+- Word, Excel and PowerPoint **AutoRecover** and never-saved Office files
+- **Windows 11 Notepad tabs** (the text is extracted)
+- Notepad++, VS Code and Cursor, LibreOffice, Photoshop and Visual Studio
+
+Click **Search again** to refresh the list. **Save copies to…** or **Open a copy** – the backups themselves are never touched, so the application can still restore them itself.
+
+> [!TIP]
+> Word opens `.asd` files via *File › Open*; Excel AutoRecover files open directly.
+"""),
+
+        new("defrag", "Defragmentation", "\uEDA2", """
+# Defragmentation
+
+Puts the pieces of fragmented files back together, so a hard drive reads them faster. Works on **NTFS, FAT32 and exFAT**, also external drives (the Windows optimizer doesn't support exFAT at all).
+
+1. **Analyze fragmentation** draws the **Disk map** (used space, free space, fragmented files in red) and lists the most fragmented files.
+2. **Defragment selected** for single files, **Analyze folder…** for one folder, or **Defragment drive** for the whole drive.
+
+The whole drive can be defragmented **quickly** (files with 5 or more fragments up to 1 GB) or **fully** – a full run also consolidates free space into one large block and can move large files to the end of the drive, so the fast start of a hard drive stays for files used often.
+
+**Weekly quick defragmentation of hard drives while the PC is idle** schedules it automatically; SSDs are skipped.
+
+> [!IMPORTANT]
+> **SSDs don't need defragmentation** – it only wears them. For SSDs use **Optimize drive** (TRIM). Purgia detects SSDs.
+
+Defragmentation needs [administrator rights](topic:admin).
+"""),
+
+        new("secureerase", "Secure erase", "\uE72E", """
+# Secure erase
+
+Destroys data for good, so no recovery tool can bring it back. Use it before selling or giving away a PC or a drive.
+
+## What can be erased
+
+- **Files and folders** – including their alternate data streams and the slack of the last cluster; names are scrambled by renaming.
+- **Free space** of a drive – files deleted earlier can no longer be recovered; existing files stay.
+- A whole **Partition** – optionally formatted again (same file system and name).
+- A whole **Disk** – all partitions removed and every sector overwritten; optionally made usable again with one empty partition.
+
+## Method
+
+From one pass of pseudorandom data or **NIST SP 800-88 Clear** (enough for modern drives) to standards like DoD 5220.22-M or Gutmann (35 passes). Random passes come from AES-256, so the last pass can be read back and verified. **TRIM afterwards** is recommended on SSDs.
+
+> [!CAUTION]
+> Erased data **cannot be recovered** by anyone – not by Purgia, not by a recovery lab. Files and free space need a confirmation tick; a partition or disk must be typed (the drive letter or `ERASE <number>`), and every erase ends with a last confirmation.
+
+The drive Windows and Purgia run from, and drives with the page file, cannot be erased. Links are unlinked, never followed.
+
+> [!TIP]
+> **Erase securely with Purgia** can be added to the context menu of files, folders and drives, and Purgia can overwrite **everything it deletes** – both in [Settings](topic:settings#secure-deletion).
+"""),
+
+        new("health", "Disk health", "\uE95E", """
+# Disk health
+
+The state of your SSDs and hard drives according to Windows: **health**, **temperature**, **wear**, **power-on hours** and **errors**. Click **Refresh** to read it again.
+
+## Speed test
+
+**Run speed test** measures uncached sequential read and write and random 4 KB reads, and gives a verdict – HDD, SATA SSD, NVMe or a slow USB drive.
+
+> [!WARNING]
+> If a drive reports errors or bad health, **back up your data now**. For a dying drive, make a drive image in [File recovery](topic:recovery#more-tools) before anything else.
+"""),
+
+        new("tools", "System tools", "\uE90F", """
+# System tools
+
+Windows maintenance in one place. Select a tool, read its description and run it; the **Output** shows what happened. Tools marked **admin** need [administrator rights](topic:admin).
+
+- **Analyze / Clean up component store (WinSxS)** with DISM, and **Clean up components permanently (ResetBase)** – frees more, but installed updates can no longer be uninstalled.
+- **Deep Windows Update cleanup**.
+- **Turn off hibernation** – deletes `hiberfil.sys` (often several GB), but also disables Fast Startup. **Turn on hibernation** brings it back.
+- **Space used by restore points** and **Manage restore points**.
+- **Optimize drive** (TRIM on SSDs, defragmentation on hard drives) and **Flush DNS cache**.
+- **Wipe free space** (cipher /w).
+- **Windows Disk Cleanup (including Windows.old)** – Windows.old is the previous Windows installation left after an upgrade.
+- **Storage Sense settings** and **Installed apps** in Windows Settings.
+- **Which app is locking a file?** / **Which apps are locking files in a folder?** – and closing those apps politely.
+- **Repair a damaged photo or document** (JPEG, PNG, Office, ZIP).
+"""),
+
+        new("settings", "Settings", "\uE713", """
+# Settings
+
+Open **Settings** at the bottom left. **Save** applies the changes, **Defaults** resets them.
+
+## Appearance
+
+Light, dark, or **Like Windows** (follows Personalization › Colors).
+
+## Deletion
+
+- **Move files deleted in tools to the Recycle Bin** – Disk analyzer, Large files, Duplicates, Empty folders and Projects. Cache in Cleanup is always deleted permanently.
+- **Show a confirmation before cleaning**.
+- **Delete temporary files only when they are older than** N hours (24 by default) – protects files used by running programs and installers.
+
+## Secure deletion
+
+**Overwrite everything Purgia deletes** – cleanup, tools and uninstall leftovers are overwritten so they cannot be recovered. The Recycle Bin is skipped and deleting takes longer. One pass is enough; on SSDs TRIM matters more than passes. See [Secure erase](topic:secureerase).
+
+## Exclusions
+
+Folders Purgia never deletes – neither when cleaning nor in tools, nor in the deep scan.
+
+## Custom cleanup rules
+
+Your own folders to clean – a download folder of an app, render outputs, old logs. Set the **Folder**, **File masks** (e.g. `*.tmp;*.log`), a **Name**, **Include subfolders** and **only files older than** N days. Each rule appears as a category in [Cleanup](topic:cleaner) (group *Custom rules*) with a preview before deleting. System and protected folders cannot be used.
+
+## Disk scanning
+
+- **Skip virtualized folders** (Store apps, Windows Sandbox, containers).
+- **Number of threads when scanning** – 1 is the safest. On some Windows 11 PCs intensive parallel scanning triggers a bug in the bindflt.sys driver and a blue screen; increase it only if scanning works reliably for you.
+
+## Tools
+
+Treat folders with only desktop.ini / Thumbs.db as empty, and the Disk analyzer's small-file grouping.
+
+## Purgia updates
+
+**Check for a new version at startup**, **Check now** and **What's new**. The **Update channel**: *Stable* (published releases) or *Nightly* (built automatically every night when there are new changes). Switching back to Stable offers the newest stable version, even when it is lower than the nightly one. Only a small delta package is downloaded.
+
+## Smart monitoring and automatic cleanup
+
+See [Background monitoring](topic:monitoring).
+
+## Explorer
+
+Adds **Analyze with Purgia** (folders and drives), **Uninstall with Purgia** (programs and shortcuts) and **Erase securely with Purgia** (files, folders and drives) to the context menu. On Windows 11 they are under *Show more options* (Shift+F10).
+
+## Live log and Log
+
+Show the live log in the bottom panel (3–15 lines). **Write the list of deleted files** and how long to keep the logs; **Open log folder**.
+"""),
+
+        new("monitoring", "Background monitoring", "\uE7F4", """
+# Background monitoring and automatic cleanup
+
+## Smart monitoring
+
+**Monitor in the background** runs a small separate process with a tray icon, started at sign-in. It can:
+
+- **notify** when a drive has less free space than a limit,
+- **notify** when cache and temporary files exceed a size (checked every 6 hours),
+- **clean the system drive automatically** when it runs low (the automatic cleanup categories, at most every 6 hours),
+- **put sleeping apps back to sleep** when they switch their startup items on again (see [Performance](topic:performance)),
+- **clean a browser's cache after it is closed** – only the cache, never history, cookies or passwords.
+
+Stop it from the tray icon's menu.
+
+## Automatic cleanup
+
+A scheduled Windows task starts Purgia **without a window** daily or weekly and cleans the categories selected in [Cleanup](topic:cleaner) – except the Recycle Bin and categories with a warning. If the PC was off at that time, it runs at the next opportunity; it does not run on battery. Results of the deep scan are never cleaned automatically.
+"""),
+
+        new("command-line", "Command line", "\uE756", """
+# Command line
+
+| Command | What it does |
+|---|---|
+| `Purgia.exe --analyze "C:\path"` | Opens the Disk analyzer for the folder |
+| `Purgia.exe --uninstall "C:\path\program.exe"` | Starts the complete uninstall of the program the file belongs to |
+| `Purgia.exe --erase "C:\path"` | Adds the file or folder to Secure erase |
+| `Purgia.exe --auto-clean` | Runs the automatic cleanup without a window |
+| `Purgia.exe --defrag` | Runs the scheduled quick defragmentation |
+| `Purgia.exe --tray` | Starts the background monitor |
+"""),
+
+        new("faq", "Troubleshooting and FAQ", "\uE9CE", """
+# Troubleshooting and FAQ
+
+### Some files were skipped during cleaning.
+
+They are in use by a running program. After cleaning, Purgia names the programs that held them – close them and clean again. Files in Temp younger than the age limit are skipped on purpose.
+
+### A category is marked "admin" and cleans almost nothing.
+
+Run Purgia as [administrator](topic:admin) – Windows folders can't be cleaned otherwise.
+
+### Is it safe to delete everything Cleanup finds?
+
+Yes for the **Recommended** categories – they contain cache and temporary files that programs create again. Categories with a warning (e.g. NuGet packages or the Privacy group) are not pre-selected; read their description first.
+
+### I deleted something by mistake.
+
+Tools put files into the Recycle Bin by default – look there first. Otherwise use [File recovery](topic:recovery) right away, and try [Previous versions](topic:previousversions).
+
+### My PC got a blue screen while scanning.
+
+Set **Number of threads when scanning** to 1 and keep **Skip virtualized folders** on (Settings › Disk scanning).
+
+### Windows SmartScreen warns about Purgia.
+
+The program is not code-signed. Click *More info › Run anyway*. You can verify the download's SHA-256 checksum against the one published in the release.
+
+### The Explorer menu items are missing on Windows 11.
+
+They are under *Show more options* (or Shift+F10). Turn them on in Settings › Explorer.
+
+### Where is my data?
+
+See the table in [How Purgia keeps your data safe](topic:safety#where-your-files-are).
+
+### Something else is wrong.
+
+Look at the live log and the log folder (Settings › Log). Report problems on GitHub: https://github.com/LUKICSLA/Purgia/issues
+"""),
+    ];
+
+    /// <summary>The topic with this id, or the first topic</summary>
+    public static HelpTopic Get(string id) => Topics.FirstOrDefault(t => t.Id == id) ?? Topics[0];
+}

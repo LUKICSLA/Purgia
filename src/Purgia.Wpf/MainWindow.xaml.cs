@@ -26,4 +26,10 @@ public partial class MainWindow : Window
         }
         base.OnClosing(e);
     }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        Help.HelpWindow.CloseIfOpen();
+        base.OnClosed(e);
+    }
 }
