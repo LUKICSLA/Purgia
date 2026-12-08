@@ -50,6 +50,7 @@ public sealed class MainViewModel : ObservableObject
         InstallAppUpdateCommand = new AsyncCommand(InstallAppUpdateAsync, () => !_updating);
         DismissAppUpdateCommand = new RelayCommand(() => AppUpdateVersion = null);
         OpenSettingsCommand = new RelayCommand(OpenSettings);
+        WhatsNewCommand = new RelayCommand(App.ShowReleaseNotes);
     }
 
     public LiveLogViewModel LiveLog { get; }
@@ -150,6 +151,7 @@ public sealed class MainViewModel : ObservableObject
         finally { _updating = false; }
     }
     public ICommand OpenSettingsCommand { get; }
+    public ICommand WhatsNewCommand { get; }
 
     public void Navigate(PageViewModel page) => CurrentPage = page;
 

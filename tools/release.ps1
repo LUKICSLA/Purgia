@@ -1,10 +1,29 @@
 param(
     [switch]$Upload,
     [switch]$SkipTests,
-    [string]$RepoUrl = "https://github.com/LUKICSLA/Purgia"
+    [string]$RepoUrl = "https://github.com/LUKICSLA/Purgia",
+    # markdown file shown as the release notes and in the app's "What's new" window (default: generated from the commits since the previous stable tag)
+    [string]$ReleaseNotes
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+
+# Changelog for the update package when no -ReleaseNotes file is given: commit subjects since the previous stable tag vX.Y.Z.
+# Velopack packs it into the update; the app shows it in the "What's new" window after updating.
+function New-ReleaseNotes([string]$AppName, [string]$Version, [string]$Path) {
+    $prev = git tag --list "v*" --sort=-v:refname |
+        Where-Object { $_ -match '^v\d+\.\d+\.\d+$' -and $_ -ne "v$Version" } | Select-Object -First 1
+    $range = if ($prev) { "$prev..HEAD" } else { "HEAD" }
+    $log = @(git log $range --no-merges --pretty="format:- %s (%h)" |
+        Where-Object { $_ -and $_ -notmatch '^- (bump|set|update) version\b' })
+    if (-not $prev) { $log = @($log | Select-Object -First 30) }
+    if ($log.Count -eq 0) { $log = @("- Maintenance release") }
+    $intro = if ($prev) { "Changes since $prev`:" } else { "Latest changes:" }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Path) | Out-Null
+    @("## $AppName $Version", "", $intro, "", ($log -join "`n")) | Set-Content $Path -Encoding utf8
+    Write-Host "Release notes ($Path):" -ForegroundColor Cyan
+    Get-Content $Path | Write-Host
+}
 Set-Location $root
 
 $csproj = "src\Purgia.Wpf\Purgia.Wpf.csproj"
@@ -58,19 +77,35 @@ $downloadFailed = $LASTEXITCODE
 $ErrorActionPreference = "Stop"
 if ($downloadFailed) { Write-Warning "Previous release not downloaded - building a full package only." }
 
+if (-not $ReleaseNotes) {
+    $ReleaseNotes = Join-Path $root "artifacts\release-notes.md"
+    New-ReleaseNotes -AppName "Purgia" -Version $version -Path $ReleaseNotes
+}
 dotnet vpk pack --packId Purgia --packVersion $version --packDir $publishDir --mainExe Purgia.exe `
-    --packTitle Purgia --packAuthors "Lukas Maar" --icon "src\Purgia.Wpf\Assets\purgia.ico" -o $releasesDir
+    --packTitle Purgia --packAuthors "Lukas Maar" --icon "src\Purgia.Wpf\Assets\purgia.ico" -o $releasesDir `
+    --releaseNotes (Resolve-Path $ReleaseNotes).Path
 if ($LASTEXITCODE) { throw "vpk pack failed" }
 
 Write-Host "`nSHA-256:" -ForegroundColor Cyan
-Get-ChildItem $releasesDir -File | Where-Object { $_.Name -match "Setup\.exe$|Portable\.zip$" } |
-    ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
+$checksums = @(Get-ChildItem $releasesDir -File | Where-Object { $_.Name -match "Setup\.exe$|Portable\.zip$" } |
+    ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name })
+$checksums | Write-Host
 
 if ($Upload) {
+    # published at once (no draft): installed stable copies are offered it right away
     dotnet vpk upload github --repoUrl $RepoUrl --token $env:GITHUB_TOKEN -o $releasesDir `
-        --tag "v$version" --releaseName "Purgia $version"
+        --tag "v$version" --releaseName "Purgia $version" --publish
     if ($LASTEXITCODE) { throw "vpk upload failed" }
-    Write-Host "Draft release v$version created - add notes and the SHA-256 checksums, then publish it." -ForegroundColor Green
+    # release page text: the generated notes (the same ones the app shows as "What's new") + SHA-256 checksums
+    try {
+        $body = (Get-Content $ReleaseNotes -Raw).Trim() + "`n`n### SHA-256`n`n" + '```text' + "`n" + ($checksums -join "`n") + "`n" + '```'
+        $release = Invoke-RestMethod "$api/releases/tags/v$version" -Headers $headers
+        $json = @{ body = $body } | ConvertTo-Json
+        Invoke-RestMethod "$api/releases/$($release.id)" -Method Patch -Headers $headers `
+            -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($json)) | Out-Null
+    }
+    catch { Write-Warning "Release published, but its text was not updated: $($_.Exception.Message)" }
+    Write-Host "Release v$version published." -ForegroundColor Green
 }
 elseif (-not $env:CI) {
     $setup = Get-ChildItem $releasesDir -Filter "*Setup.exe" | Select-Object -First 1

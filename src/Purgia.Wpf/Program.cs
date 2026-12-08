@@ -11,6 +11,7 @@ public static class Program
         // Velopack must run before WPF
         VelopackApp.Build()
             .OnBeforeUninstallFastCallback(_ => CleanupBeforeUninstall())
+            .OnRestarted(_ => Services.ReleaseNotes.MarkRestartedAfterUpdate()) // started right after an update was applied
             .Run();
 
         // English UI -> English number/date formatting

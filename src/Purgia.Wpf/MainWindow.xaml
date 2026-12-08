@@ -56,7 +56,12 @@
                     <Image Source="Assets/purgia.png" Width="36" Height="36" RenderOptions.BitmapScalingMode="HighQuality" />
                     <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="Purgia" Foreground="White" FontSize="20" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding VersionText}" Foreground="{DynamicResource SidebarMutedBrush}" FontSize="11" />
+                        <TextBlock Text="{Binding VersionText}" Foreground="{DynamicResource SidebarMutedBrush}" FontSize="11"
+                                   Cursor="Hand" ToolTip="What's new in this version">
+                            <TextBlock.InputBindings>
+                                <MouseBinding Gesture="LeftClick" Command="{Binding WhatsNewCommand}" />
+                            </TextBlock.InputBindings>
+                        </TextBlock>
                     </StackPanel>
                 </StackPanel>
 

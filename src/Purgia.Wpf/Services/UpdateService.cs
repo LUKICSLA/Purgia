@@ -97,6 +97,7 @@ public static class UpdateService
         if (_pending is null || _manager is null) return;
         LiveLog.Section($"Downloading Purgia {AvailableVersion}");
         await _manager.DownloadUpdatesAsync(_pending, progress);
+        ReleaseNotes.SavePending(_pending); // shown as "What's new" after the restart
         LiveLog.Done("Update downloaded – restarting");
         Log.Write($"UPDATE to {AvailableVersion} ({_managerChannel})");
         Log.Flush();

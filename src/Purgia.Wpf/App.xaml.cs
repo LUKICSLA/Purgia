@@ -110,6 +110,7 @@ public partial class App : Application
         RecordFreeSpace();
         var window = new MainWindow();
         MainWindow = window;
+        ShowWhatsNewWhenReady(window);
         window.Show();
         if (window.DataContext is ViewModels.MainViewModel mainVm) _ = mainVm.CheckAppUpdateAsync();
         RefreshIntegrations();
@@ -136,6 +137,35 @@ public partial class App : Application
             var path = args[i + 1].Trim('"');
             window.Loaded += (_, _) => (window.DataContext as ViewModels.MainViewModel)?.AnalyzeFromCommandLine(path);
         }
+    }
+
+    /// <summary>Theme keys for the "What's new" window</summary>
+    private static readonly WhatsNewTheme WhatsNewLook = new(
+        Background: "WindowBgBrush", Surface: "CardBrush", Border: "BorderBrush",
+        Text: "TextBrush", Muted: "MutedBrush", Link: "AccentTextBrush",
+        PrimaryButtonStyle: "AccentButton");
+
+    /// <summary>First start of the main window after an update: the automatically generated release notes of the new version (shown once)</summary>
+    private static void ShowWhatsNewWhenReady(Window window) =>
+        window.ContentRendered += (_, _) => window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            if (ReleaseNotes.TakeForStartup() is not { } info) return;
+            Log.Write($"UPDATE showing release notes {info.PreviousVersion ?? "?"} -> {info.Version}");
+            WhatsNewWindow.ShowFor(window, "Purgia", info, WhatsNewLook, UpdateService.RepoUrl);
+        }));
+
+    /// <summary>"What's new" (sidebar version, Settings › Purgia updates): the release notes of the running version, any time</summary>
+    public static void ShowReleaseNotes()
+    {
+        var owner = Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? Current.MainWindow;
+        if (ReleaseNotes.ForCurrentVersion() is { } info)
+        {
+            WhatsNewWindow.ShowFor(owner, "Purgia", info, WhatsNewLook, UpdateService.RepoUrl);
+            return;
+        }
+        if (Dialogs.Confirm($"Purgia {Version}\n\nRelease notes are part of the installed version (Setup) – this copy has none.\n\n" +
+                            "Open the releases page on GitHub?", "What's new"))
+            WhatsNewWindow.OpenUrl(UpdateService.RepoUrl + "/releases");
     }
 
     /// <summary>Re-registers integrations (new exe path, legacy names)</summary>
@@ -183,6 +213,7 @@ public partial class App : Application
         }
         var w = new MainWindow();
         Current.MainWindow = w;
+        ShowWhatsNewWhenReady(w);
         w.Loaded += (_, _) =>
         {
             if (w.DataContext is not ViewModels.MainViewModel vm) return;

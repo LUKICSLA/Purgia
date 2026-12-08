@@ -1,8 +1,9 @@
 name: Release (Velopack)
 
-# Push a tag "v<Version>" (must match <Version> in src/Purgia.Wpf/Purgia.Wpf.csproj) to build the installer, portable
-# zip and update packages and upload them to a DRAFT GitHub release. Review the draft, add notes and publish it –
-# installed copies only see published (non-draft, non-prerelease) releases
+# Push a tag "v<Version>" (must match <Version> in src/Purgia.Wpf/Purgia.Wpf.csproj) to build the installer, portable zip and
+# update packages and PUBLISH them as a GitHub release right away - installed copies are offered the update immediately.
+# The release notes are generated from the commits since the previous stable tag (tools/release.ps1); the app shows
+# them in its "What's new" window after updating, and they also become the release text (with SHA-256 checksums).
 # Nightly builds for the "nightly" update channel come from nightly.yml
 # Run it manually (Actions › Release › Run workflow) to only build the packages as a workflow artifact
 
@@ -12,12 +13,12 @@ on:
   workflow_dispatch:
     inputs:
       upload:
-        description: "Upload to a draft GitHub release (otherwise only build the packages)"
+        description: "Publish a GitHub release (otherwise only build the packages)"
         type: boolean
         default: false
 
 permissions:
-  contents: write # create the draft release and upload its assets
+  contents: write # create the release and upload its assets
 
 concurrency:
   group: release-${{ github.ref }}
@@ -29,6 +30,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # tags and history for the generated release notes
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
@@ -54,7 +57,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # only to download the previous release for the delta
         run: ./tools/release.ps1
 
-      - name: Build, pack and upload draft release
+      - name: Build, pack and publish release
         if: github.ref_type == 'tag' || inputs.upload
         shell: pwsh
         env:

@@ -108,17 +108,17 @@ Release packages - installer, portable zip and update packages - are built with 
 
 ```powershell
 ./tools/release.ps1            # output in Releases\ (or double-click Create-Installer.cmd)
-./tools/release.ps1 -Upload    # also creates a draft GitHub release (needs $env:GITHUB_TOKEN)
+./tools/release.ps1 -Upload    # also publishes the GitHub release (needs $env:GITHUB_TOKEN)
 ```
 
 The usual way is GitHub Actions: increase `<Version>` in `src\Purgia.Wpf\Purgia.Wpf.csproj`, commit, then push a
-matching tag - the [Release workflow](.github/workflows/release.yml) builds everything and creates a **draft**
-release. Add notes and publish it; installed copies only see published releases and offer the update in a banner
-(only a small delta package is downloaded).
+matching tag - the [Release workflow](.github/workflows/release.yml) builds everything and **publishes** the release
+right away. The release notes are generated from the commits since the previous release; installed copies offer the
+update in a banner (only a small delta package is downloaded) and show the notes in a "What's new" window after updating.
 
 ```powershell
-git tag v1.0.8
-git push origin v1.0.8
+git tag v1.0.9
+git push origin v1.0.9
 ```
 
 #### Update channels

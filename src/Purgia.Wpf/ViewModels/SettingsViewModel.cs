@@ -51,6 +51,7 @@ public sealed class SettingsViewModel : ObservableObject
         AddExclusionCommand = new RelayCommand(AddExclusion);
         RemoveExclusionCommand = new RelayCommand(() => { if (SelectedExclusion is { } e) Exclusions.Remove(e); }, () => SelectedExclusion is not null);
         OpenLogsCommand = new RelayCommand(() => Dialogs.OpenFolder(Log.LogDirectory));
+        WhatsNewCommand = new RelayCommand(App.ShowReleaseNotes);
         ResetCommand = new RelayCommand(Reset);
     }
 
@@ -158,6 +159,7 @@ public sealed class SettingsViewModel : ObservableObject
     public ICommand AddExclusionCommand { get; }
     public ICommand RemoveExclusionCommand { get; }
     public ICommand OpenLogsCommand { get; }
+    public ICommand WhatsNewCommand { get; }
     public ICommand ResetCommand { get; }
 
     private void AddExclusion()
