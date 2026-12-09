@@ -85,6 +85,7 @@ Purgia starts **without** administrator rights (no UAC prompt). Most things work
 - Startup items, scheduled tasks and registry entries **for all users**.
 - Most **System tools** (DISM, hibernation, restore points).
 - **Memory** - flushing the modified list, purging the standby list, deep cleaning, and trimming processes of other accounts.
+- **Installer leftovers** - reading the installed programs of all users and changing `C:\Windows\Installer`.
 
 Click **Run as administrator** at the bottom left of the window. Purgia restarts with administrator rights; the bottom left then says *Running as administrator*.
 """),
@@ -501,6 +502,58 @@ Frees space **without deleting anything**, using the compression built into Wind
 
 > [!NOTE]
 > On a slow hard drive compression can even speed reading up; on a fast SSD the CPU does a little more work. Don't compress folders that change all the time (databases, virtual machines).
+"""),
+
+        new("installercache", "Installer leftovers", "\uE7C3", """
+# Installer leftovers
+
+Windows keeps a copy of every installed **.msi** package and every update (**.msp**) in the hidden folder `C:\Windows\Installer`, so a program can be repaired or uninstalled later. When a program is uninstalled or an update is replaced by a newer one, its copy sometimes stays behind. Over the years these orphaned files often take several GB.
+
+## How Purgia decides what is orphaned
+
+1. It asks the Windows Installer which programs and updates are installed - for **all users** - and which file in the folder belongs to each of them.
+2. It reads the same information from the registry as a second source.
+3. A file is listed only when **neither** of them refers to it. Files from the last two days are left out (an installation may not be finished), and so are subfolders and anything that is not .msi / .msp.
+
+If the list of installed programs can't be read, the scan stops with an error instead of guessing. Needs [administrator rights](topic:admin).
+
+## What you can do
+
+- **Move to backup** (recommended) - moves the ticked files into a dated *Purgia Installer backup* folder with a list of what was moved. Choose another drive or a USB disk - a folder on the same drive frees no space there.
+- **Restore from backup** - pick a *Purgia Installer backup* folder and the files go back to `C:\Windows\Installer` (nothing there is overwritten).
+- **Delete permanently** - asks twice and can't be undone.
+
+The Product and Publisher columns come from the file itself, so you can see what each file was for.
+
+> [!WARNING]
+> Files from **Adobe** products are left unticked: Adobe Acrobat and Reader are known to need patch files Windows does not list. Keep the backup for a while - if a program ever asks for its installation source during a repair or uninstall, restore the backup.
+
+> [!NOTE]
+> Nothing is done while another installation or uninstallation is running.
+"""),
+
+        new("cloudfiles", "Cloud files", "\uE753", """
+# Cloud files
+
+OneDrive, Dropbox, iCloud and other cloud apps that use Windows' *Files On-Demand* keep every file you have opened or synced on your drive as well. **Free up space** makes such files **online-only**: the local copy is removed, but the file stays in the cloud and in Explorer and downloads again as soon as you open it. Nothing is deleted.
+
+## How to use it
+
+1. Choose which files to consider - by default those **not changed for 30 days**, because recently changed files are probably still in use.
+2. Click **Scan**. Purgia finds your cloud folders and lists, for every top-level folder, how much of it is stored on this PC. Only attributes are read - nothing is downloaded. Double-click a row to open the folder.
+3. Tick the folders and click **Free up space**.
+
+The cloud app removes the local copies in the background, usually within a few minutes. Scan again afterwards to see the result.
+
+## Always keep on this device
+
+Files you set to *Always keep on this device* in Explorer are shown in their own column and are left alone. Tick **Also files set to "Always keep on this device"** to switch them to online-only too.
+
+> [!NOTE]
+> Online-only files can't be opened without an internet connection. Free up space in folders you need on the go (for example on a laptop before a trip) only after you are back online.
+
+> [!TIP]
+> This is the same as **Free up space** in the right-click menu of Explorer, done for many folders at once and with the sizes shown first.
 """),
 
         new("foldermover", "Move to another drive", "\uE8DE", """

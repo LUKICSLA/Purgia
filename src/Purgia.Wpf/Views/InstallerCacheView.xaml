@@ -1,0 +1,84 @@
+<UserControl x:Class="Purgia.Wpf.Views.InstallerCacheView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Command="{Binding RestoreCommand}" Margin="0,0,8,0" ToolTip="Put the files of a Purgia Installer backup folder back">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE777;" FontSize="13" Margin="0,0,6,0" />
+                        <TextBlock Text="Restore from backup" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource AccentButton}" Command="{Binding ScanCommand}" Padding="18,7">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" FontSize="13" Margin="0,0,6,0" />
+                        <TextBlock Text="Scan" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Text="Installer leftovers" Style="{StaticResource PageTitle}" />
+                <TextBlock Style="{StaticResource PageSubtitle}"
+                           Text="Windows keeps a copy of every installed .msi and update (.msp) in C:\Windows\Installer. Copies of programs and updates that are gone stay there and often take several GB. Purgia lists only files no installed program or update refers to." />
+            </StackPanel>
+        </DockPanel>
+
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,14,0,12" Padding="14,10" Background="{DynamicResource AccentSoftBrush}" BorderThickness="0">
+            <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" Foreground="{DynamicResource AccentTextBrush}" TextWrapping="Wrap" />
+        </Border>
+
+        <DataGrid Grid.Row="2" ItemsSource="{Binding Files}" IsEnabled="{Binding IsIdle}">
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Width="36">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="File" Binding="{Binding Name}" Width="130" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="110" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Product" Binding="{Binding Product}" Width="3*" IsReadOnly="True">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                            <Setter Property="ToolTip" Value="{Binding Product}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Caution}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                                    <Setter Property="ToolTip" Value="Adobe products may still need this file - left unticked" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+                <DataGridTextColumn Header="Publisher" Binding="{Binding Author}" Width="2*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Date" Binding="{Binding Modified, Converter={StaticResource Date}}" SortMemberPath="Modified" Width="110"
+                                    IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Size" Binding="{Binding Size, Converter={StaticResource Bytes}}" SortMemberPath="Size" Width="90"
+                                    IsReadOnly="True" ElementStyle="{StaticResource RightCell}" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <DockPanel Grid.Row="3" Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" Style="{StaticResource DangerButton}" Content="Delete permanently" Command="{Binding DeleteCommand}" />
+            <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding MoveCommand}" Padding="18,7" Margin="0,0,8,0"
+                    ToolTip="Moves the files into a dated backup folder with a manifest, so they can be restored">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource Icon}" Text="&#xE8DE;" FontSize="13" Margin="0,0,6,0" />
+                    <TextBlock Text="Move to backup" />
+                </StackPanel>
+            </Button>
+            <Button DockPanel.Dock="Right" Content="Uncheck" Command="{Binding CheckNoneCommand}" Margin="0,0,8,0" />
+            <Button DockPanel.Dock="Right" Content="Check all" Command="{Binding CheckAllCommand}" Margin="0,0,8,0" />
+            <TextBlock Text="{Binding SelectionText}" VerticalAlignment="Center" FontWeight="SemiBold" />
+        </DockPanel>
+    </Grid>
+</UserControl>

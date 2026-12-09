@@ -103,6 +103,12 @@ public static class CategoryCatalog
         });
         all.Add(new CleanCategory
         {
+            Id = "win.storeapps", Group = CleanGroup.Windows, Name = "Microsoft Store apps – temporary files",
+            Description = "Temporary files and web caches of installed Store apps (TempState, AC\\Temp, AC\\INetCache of every app). Settings and app data are not touched.",
+            Targets = StoreAppCaches(L("Packages")), UseAgeFilter = true,
+        });
+        all.Add(new CleanCategory
+        {
             Id = "win.wucache", Group = CleanGroup.Windows, Name = "Downloaded Windows Update files",
             Description = @"SoftwareDistribution\Download – already installed updates. For a full cleanup also use Tools → Deep Windows Update cleanup.",
             Targets = { T(W("SoftwareDistribution", "Download")) }, RequiresAdmin = true, UseAgeFilter = true,
@@ -616,6 +622,19 @@ public static class CategoryCatalog
             list.Add(new CleanTarget { Directory = Path.Combine(product, "caches") });
             list.Add(new CleanTarget { Directory = Path.Combine(product, "log") });
             list.Add(new CleanTarget { Directory = Path.Combine(product, "tmp") });
+        }
+        return list;
+    }
+
+    /// <summary>Temporary data of Microsoft Store apps: TempState, AC\Temp and AC\INetCache of every package (never LocalState or settings)</summary>
+    private static List<CleanTarget> StoreAppCaches(string packages)
+    {
+        var list = new List<CleanTarget>();
+        foreach (var pkg in SafeDirs(packages))
+        {
+            list.Add(new CleanTarget { Directory = Path.Combine(pkg, "TempState") });
+            list.Add(new CleanTarget { Directory = Path.Combine(pkg, "AC", "Temp") });
+            list.Add(new CleanTarget { Directory = Path.Combine(pkg, "AC", "INetCache") });
         }
         return list;
     }

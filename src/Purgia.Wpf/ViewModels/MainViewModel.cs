@@ -21,6 +21,8 @@ public sealed class MainViewModel : ObservableObject
         Duplicates = new DuplicatesViewModel();
         DownloadsTidy = new DownloadsTidyViewModel();
         Compression = new CompressionViewModel();
+        InstallerCache = new InstallerCacheViewModel();
+        CloudFiles = new CloudFilesViewModel();
         FolderMover = new FolderMoverViewModel();
         PhotoPrivacy = new PhotoPrivacyViewModel();
         EmptyFolders = new EmptyFoldersViewModel();
@@ -43,7 +45,7 @@ public sealed class MainViewModel : ObservableObject
 
         Pages = new ObservableCollection<PageViewModel>
         {
-            Dashboard, Cleaner, Registry, Startup, Performance, Memory, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, Compression, FolderMover, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, SecureErase, Health, Tools,
+            Dashboard, Cleaner, Registry, Startup, Performance, Memory, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, Compression, InstallerCache, CloudFiles, FolderMover, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, SecureErase, Health, Tools,
         };
         _currentPage = Dashboard;
 
@@ -63,6 +65,8 @@ public sealed class MainViewModel : ObservableObject
     public DuplicatesViewModel Duplicates { get; }
     public DownloadsTidyViewModel DownloadsTidy { get; }
     public CompressionViewModel Compression { get; }
+    public InstallerCacheViewModel InstallerCache { get; }
+    public CloudFilesViewModel CloudFiles { get; }
     public FolderMoverViewModel FolderMover { get; }
     public PhotoPrivacyViewModel PhotoPrivacy { get; }
     public EmptyFoldersViewModel EmptyFolders { get; }

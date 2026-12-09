@@ -27,6 +27,8 @@
         <DataTemplate DataType="{x:Type vm:DuplicatesViewModel}"><views:DuplicatesView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:DownloadsTidyViewModel}"><views:DownloadsTidyView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:CompressionViewModel}"><views:CompressionView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:InstallerCacheViewModel}"><views:InstallerCacheView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:CloudFilesViewModel}"><views:CloudFilesView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:FolderMoverViewModel}"><views:FolderMoverView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:PhotoPrivacyViewModel}"><views:PhotoPrivacyView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:EmptyFoldersViewModel}"><views:EmptyFoldersView /></DataTemplate>
