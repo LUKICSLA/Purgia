@@ -28,6 +28,7 @@ public sealed class MainViewModel : ObservableObject
         Registry = new RegistryViewModel();
         Startup = new StartupViewModel();
         Performance = new PerformanceViewModel();
+        Memory = new MemoryViewModel();
         SecureErase = new SecureEraseViewModel();
         Apps = new AppsViewModel();
         Health = new HealthViewModel();
@@ -42,7 +43,7 @@ public sealed class MainViewModel : ObservableObject
 
         Pages = new ObservableCollection<PageViewModel>
         {
-            Dashboard, Cleaner, Registry, Startup, Performance, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, Compression, FolderMover, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, SecureErase, Health, Tools,
+            Dashboard, Cleaner, Registry, Startup, Performance, Memory, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, Compression, FolderMover, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, SecureErase, Health, Tools,
         };
         _currentPage = Dashboard;
 
@@ -73,6 +74,7 @@ public sealed class MainViewModel : ObservableObject
     public UpdatesViewModel Updates { get; }
     public DriversViewModel Drivers { get; }
     public PerformanceViewModel Performance { get; }
+    public MemoryViewModel Memory { get; }
     public SecureEraseViewModel SecureErase { get; }
     public RecoveryViewModel Recovery { get; }
     public PreviousVersionsViewModel PreviousVersions { get; }
@@ -89,7 +91,10 @@ public sealed class MainViewModel : ObservableObject
         set
         {
             if (value is null) return;
-            if (SetProperty(ref _currentPage, value)) value.OnActivated();
+            var previous = _currentPage;
+            if (!SetProperty(ref _currentPage, value)) return;
+            previous.OnDeactivated();
+            value.OnActivated();
         }
     }
 

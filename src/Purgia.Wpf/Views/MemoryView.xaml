@@ -1,0 +1,420 @@
+<UserControl x:Class="Purgia.Wpf.Views.MemoryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Purgia.Wpf.Controls">
+    <UserControl.Resources>
+        <!-- bar color by level: 0 green, 1 yellow, 2 red, -1 grey -->
+        <Style x:Key="LevelBar" TargetType="ProgressBar" BasedOn="{StaticResource SlimBar}">
+            <Setter Property="Height" Value="10" />
+            <Setter Property="Foreground" Value="{DynamicResource DotOkBrush}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="1">
+                    <Setter Property="Foreground" Value="{DynamicResource DotWarnBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="2">
+                    <Setter Property="Foreground" Value="{DynamicResource DotBadBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="-1">
+                    <Setter Property="Foreground" Value="{DynamicResource DotIdleBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="StatTitle" TargetType="TextBlock" BasedOn="{StaticResource Muted}">
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style x:Key="StatValue" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="19" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,4,0,0" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style x:Key="ProcCell" TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsProtected}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasWarning}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ProcRightCell" TargetType="TextBlock" BasedOn="{StaticResource RightCell}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsProtected}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasWarning}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="DetailRow" TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+            <Setter Property="ToolTip" Value="{Binding Detail}" />
+            <Setter Property="ToolTipService.ShowDuration" Value="60000" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- header + memory status -->
+        <DockPanel>
+            <Border DockPanel.Dock="Right" VerticalAlignment="Center" CornerRadius="14" Padding="14,6"
+                    ToolTip="OK, HIGH (RAM or commit at 85 % or more) or CRITICAL (RAM at 95 % or commit at 93 % or more)">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="{DynamicResource SuccessSoftBrush}" />
+                        <Setter Property="TextElement.Foreground" Value="{DynamicResource SuccessBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding PressureLevel}" Value="1">
+                                <Setter Property="Background" Value="{DynamicResource WarningSoftBrush}" />
+                                <Setter Property="TextElement.Foreground" Value="{DynamicResource WarningBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding PressureLevel}" Value="2">
+                                <Setter Property="Background" Value="{DynamicResource DangerSoftBrush}" />
+                                <Setter Property="TextElement.Foreground" Value="{DynamicResource DangerBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse Width="9" Height="9" Fill="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Border}}"
+                             VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="{Binding PressureText}" FontWeight="SemiBold" />
+                </StackPanel>
+            </Border>
+            <StackPanel>
+                <TextBlock Text="Memory" Style="{StaticResource PageTitle}" />
+                <TextBlock Style="{StaticResource PageSubtitle}"
+                           Text="Watches RAM, the page file and video memory, and frees memory held by inactive applications. Nothing is cleaned automatically, no files are deleted, and every cleaning needs your confirmation." />
+            </StackPanel>
+        </DockPanel>
+
+        <TabControl Grid.Row="1" Margin="0,14,0,0" SelectedIndex="{Binding SelectedTab}">
+
+            <!-- ============================================ Overview -->
+            <TabItem Header="Overview">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,14,0,0">
+                        <Border Style="{StaticResource Card}" Padding="20">
+                            <StackPanel>
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding RamUsedText}" FontWeight="SemiBold" />
+                                    <TextBlock Text="Used RAM" />
+                                </DockPanel>
+                                <ProgressBar Style="{StaticResource LevelBar}" Value="{Binding RamUsedFraction, Mode=OneWay}" Tag="{Binding RamLevel}" Margin="0,6,0,16" />
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding FreeText}" FontWeight="SemiBold" />
+                                    <TextBlock Text="Free memory" />
+                                </DockPanel>
+                                <ProgressBar Style="{StaticResource LevelBar}" Value="{Binding FreeFraction, Mode=OneWay}" Tag="{Binding FreeLevel}" Margin="0,6,0,16" />
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding VramText}" FontWeight="SemiBold" />
+                                    <TextBlock Text="VRAM (dedicated video memory)" />
+                                </DockPanel>
+                                <ProgressBar Style="{StaticResource LevelBar}" Value="{Binding VramFraction, Mode=OneWay}" Tag="{Binding VramLevel}" Margin="0,6,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <UniformGrid Columns="4" Margin="-6,12,-6,0">
+                            <Border Style="{StaticResource Card}" Margin="6,0"
+                                    ToolTip="Sum of the working sets of all unprotected candidates - an upper estimate of what a full cleaning could free.">
+                                <StackPanel>
+                                    <TextBlock Text="Reclaimable (estimate)" Style="{StaticResource StatTitle}" />
+                                    <TextBlock Text="{Binding ReclaimText}" Style="{StaticResource StatValue}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Margin="6,0"
+                                    ToolTip="File cache Windows keeps in RAM. It is already available to applications when they need it.">
+                                <StackPanel>
+                                    <TextBlock Text="Standby cache" Style="{StaticResource StatTitle}" />
+                                    <TextBlock Text="{Binding StandbyText}" Style="{StaticResource StatValue}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Margin="6,0"
+                                    ToolTip="Processes that are protected, eligible for cleaning, or flagged as suspicious (see the Processes tab).">
+                                <StackPanel>
+                                    <TextBlock Text="Protected / candidates / warnings" Style="{StaticResource StatTitle}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding CountsText}" Style="{StaticResource StatValue}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Margin="6,0"
+                                    ToolTip="How much of the commit limit (RAM + page file) is promised to processes. High commit means a risk of running out of memory.">
+                                <StackPanel>
+                                    <TextBlock Text="Commit (page file)" Style="{StaticResource StatTitle}" />
+                                    <TextBlock Text="{Binding CommitText}" Style="{StaticResource StatValue}" />
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+
+                        <Border Style="{StaticResource Card}" Margin="0,12,0,0" Padding="20,14">
+                            <StackPanel>
+                                <TextBlock Text="RAM usage - last 2 minutes" Style="{StaticResource StatTitle}" Margin="0,0,0,8" />
+                                <controls:SparklineControl Values="{Binding RamHistory}" Height="110" />
+                            </StackPanel>
+                        </Border>
+
+                        <DockPanel Margin="0,14,0,0">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding CleanCommand}" Padding="18,8"
+                                    ToolTip="Selects all safe applications on the Review tab. Nothing is cleaned before you confirm.">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" Margin="0,0,6,0" />
+                                    <TextBlock Text="Clean RAM" />
+                                </StackPanel>
+                            </Button>
+                            <Button DockPanel.Dock="Right" Command="{Binding OptimizeCommand}" Padding="16,8" Margin="0,0,8,0"
+                                    ToolTip="Like Clean RAM, and with administrator rights also flushes the modified list and purges the low-priority standby list.">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE945;" FontSize="13" Margin="0,0,6,0" />
+                                    <TextBlock Text="Optimize for speed" />
+                                </StackPanel>
+                            </Button>
+                            <Button DockPanel.Dock="Right" Command="{Binding DeepCleanCommand}" Padding="16,8" Margin="0,0,8,0"
+                                    ToolTip="Administrator: like Optimize for speed, plus all working sets, the whole standby list, the file cache, page combining and the registry cache. Nothing is cleaned before you confirm.">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE7EF;" FontSize="13" Margin="0,0,6,0" />
+                                    <TextBlock Text="Deep clean" />
+                                </StackPanel>
+                            </Button>
+                            <CheckBox Content="Memory Guard" IsChecked="{Binding GuardEnabled}" VerticalAlignment="Center"
+                                      ToolTip="Skips busy, allocating and debugged processes, checks the process identity (PID + start time) and waits 30 s before touching the same process again." />
+                            <TextBlock />
+                        </DockPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- ============================================ Review and clean -->
+            <TabItem Header="Review and clean">
+                <Grid Margin="0,14,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="300" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel IsEnabled="{Binding IsIdle}">
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Data to clean" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Application working sets" IsChecked="{Binding CleanWorkingSets}" Margin="0,0,0,6"
+                                              ToolTip="Moves the memory of the ticked applications out of RAM. Their data stays and is loaded back on demand." />
+                                    <CheckBox Content="Purgia itself (.NET garbage collector)" IsChecked="{Binding CleanOwn}" Margin="0,0,0,6" />
+                                    <CheckBox Content="Modified list (write changed pages to disk)" IsChecked="{Binding CleanModified}"
+                                              IsEnabled="{Binding CanUseSystemLists}" Margin="0,0,0,6" />
+                                    <CheckBox Content="Standby list (purge the low-priority cache)" IsChecked="{Binding CleanStandby}"
+                                              IsEnabled="{Binding CanUseSystemLists}" />
+                                    <TextBlock Text="{Binding SystemListsHint}" FontSize="11" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                               Visibility="{Binding CanUseSystemLists, Converter={StaticResource InvBoolToVis}}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="Deep cleaning" Style="{StaticResource SectionTitle}" />
+                                    <TextBlock Text="Administrator only. Afterwards Windows loads data from disk again - the PC can be slower for a minute or two."
+                                               Style="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap" Margin="0,2,0,8" />
+                                    <CheckBox Content="Working sets of all processes" IsChecked="{Binding DeepAllWorkingSets}" IsEnabled="{Binding CanUseSystemLists}" Margin="0,0,0,6"
+                                              ToolTip="Empties the working sets of every process, Windows and services included (not only the ticked applications). Blocked above 80 % commit." />
+                                    <CheckBox Content="Whole standby list (all priorities)" IsChecked="{Binding DeepFullStandby}" IsEnabled="{Binding CanUseSystemLists}" Margin="0,0,0,6"
+                                              ToolTip="Purges the entire file cache Windows keeps in RAM, not only its low-priority part" />
+                                    <CheckBox Content="System file cache" IsChecked="{Binding DeepFileCache}" IsEnabled="{Binding CanFlushFileCache}" Margin="0,0,0,6"
+                                              ToolTip="Drops the cached parts of open and recently used files" />
+                                    <CheckBox Content="Combine memory pages" IsChecked="{Binding DeepCombine}" IsEnabled="{Binding CanCombinePages}" Margin="0,0,0,6"
+                                              ToolTip="Windows 10+: identical memory pages are merged into one shared copy" />
+                                    <CheckBox Content="Registry cache" IsChecked="{Binding DeepRegistry}" IsEnabled="{Binding CanFlushRegistry}"
+                                              ToolTip="Writes the registry changes kept in memory to disk and releases that memory" />
+                                    <TextBlock Text="{Binding DeepHint}" FontSize="11" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                               Visibility="{Binding IsAdmin, Converter={StaticResource InvBoolToVis}}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Margin="0,12,0,0" Padding="0,8">
+                                <StackPanel>
+                                    <TextBlock Text="Categories" Style="{StaticResource SectionTitle}" Margin="16,0,16,4" />
+                                    <ItemsControl ItemsSource="{Binding Categories}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel Margin="16,5">
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" />
+                                                    <CheckBox Content="{Binding Name}" IsChecked="{Binding IsChecked, Mode=TwoWay}" />
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <DockPanel Grid.Column="2">
+                        <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding ConfirmCleanCommand}" Padding="18,7">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE73E;" FontSize="13" Margin="0,0,6,0" />
+                                        <TextBlock Text="Confirm and clean" />
+                                    </StackPanel>
+                                </Button>
+                                <Button DockPanel.Dock="Right" Content="Clear all" Command="{Binding ClearSelectionCommand}" Margin="0,0,8,0" />
+                                <Button DockPanel.Dock="Right" Content="Select safe" Command="{Binding SelectSafeCommand}" Margin="0,0,8,0"
+                                        ToolTip="Ticks every application that is not protected" />
+                                <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshReviewCommand}" Margin="0,0,8,0" />
+                                <TextBlock Text="{Binding SelectionText}" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding SelectionText}" />
+                            </DockPanel>
+                            <TextBlock Text="{Binding ReviewHint}" Style="{StaticResource Muted}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Visibility="{Binding ReviewHint, Converter={StaticResource NullToCollapsed}}" />
+                        </StackPanel>
+
+                        <DataGrid ItemsSource="{Binding ReviewView}" CanUserSortColumns="False" IsEnabled="{Binding IsIdle}" RowStyle="{StaticResource DetailRow}">
+                            <DataGrid.GroupStyle>
+                                <GroupStyle>
+                                    <GroupStyle.HeaderTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{DynamicResource ControlHoverBrush}" Padding="10,6" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+                                                <TextBlock FontWeight="SemiBold">
+                                                    <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  (" /><Run Text="{Binding ItemCount, Mode=OneWay}" /><Run Text=")" />
+                                                </TextBlock>
+                                            </Border>
+                                        </DataTemplate>
+                                    </GroupStyle.HeaderTemplate>
+                                </GroupStyle>
+                            </DataGrid.GroupStyle>
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Width="36">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center"
+                                                      IsEnabled="{Binding IsProtected, Converter={StaticResource InvBool}}" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="Application" Binding="{Binding Name}" Width="2*" IsReadOnly="True" ElementStyle="{StaticResource ProcCell}" />
+                                <DataGridTextColumn Header="PID" Binding="{Binding Pid}" Width="70" IsReadOnly="True" ElementStyle="{StaticResource ProcRightCell}" />
+                                <DataGridTextColumn Header="WS" Binding="{Binding WorkingSet, Converter={StaticResource Bytes}}" Width="90" IsReadOnly="True"
+                                                    ElementStyle="{StaticResource ProcRightCell}" />
+                                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="3*" IsReadOnly="True" ElementStyle="{StaticResource ProcCell}" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+
+            <!-- ============================================ Processes -->
+            <TabItem Header="Processes">
+                <DockPanel Margin="0,14,0,0">
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource DangerButton}" Command="{Binding EndSelectedCommand}" Padding="16,7"
+                                ToolTip="Ends the selected process after confirmation. System, critical and service processes can never be ended.">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="12" Margin="0,0,6,0" />
+                                <TextBlock Text="End process" />
+                            </StackPanel>
+                        </Button>
+                        <Button DockPanel.Dock="Right" Command="{Binding TrimSelectedCommand}" Padding="16,7" Margin="0,0,8,0"
+                                ToolTip="Trims the working set of the selected process after confirmation">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="12" Margin="0,0,6,0" />
+                                <TextBlock Text="Trim selected" />
+                            </StackPanel>
+                        </Button>
+                        <TextBlock Style="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="12"
+                                   Text="Updated every 2 seconds. Hover over a process for details; warnings (leaks, stuck apps, handle overflows) are shown first." />
+                    </DockPanel>
+
+                    <DataGrid ItemsSource="{Binding ProcessView}" SelectedItem="{Binding SelectedProcess}" SelectionMode="Single" RowStyle="{StaticResource DetailRow}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Binding="{Binding Pid}" Width="70" IsReadOnly="True" ElementStyle="{StaticResource ProcRightCell}">
+                                <DataGridTextColumn.Header>
+                                    <TextBlock Text="PID" ToolTip="Process ID assigned by Windows" />
+                                </DataGridTextColumn.Header>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Binding="{Binding Name}" Width="2*" IsReadOnly="True" ElementStyle="{StaticResource ProcCell}">
+                                <DataGridTextColumn.Header>
+                                    <TextBlock Text="Name" ToolTip="Name of the program file" />
+                                </DataGridTextColumn.Header>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Binding="{Binding WorkingSet, Converter={StaticResource Bytes}}" SortMemberPath="WorkingSet" Width="90" IsReadOnly="True"
+                                                ElementStyle="{StaticResource ProcRightCell}">
+                                <DataGridTextColumn.Header>
+                                    <TextBlock Text="WS" ToolTip="Working set: the part of the process memory that is in RAM right now. Cleaning lowers it; the data stays." />
+                                </DataGridTextColumn.Header>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Binding="{Binding Private, Converter={StaticResource Bytes}}" SortMemberPath="Private" Width="90" IsReadOnly="True"
+                                                ElementStyle="{StaticResource ProcRightCell}">
+                                <DataGridTextColumn.Header>
+                                    <TextBlock Text="Private" ToolTip="Memory committed only to this process. Steady growth without drops points to a memory leak." />
+                                </DataGridTextColumn.Header>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Binding="{Binding CpuText}" SortMemberPath="Cpu" Width="70" IsReadOnly="True" ElementStyle="{StaticResource ProcRightCell}">
+                                <DataGridTextColumn.Header>
+                                    <TextBlock Text="CPU %" ToolTip="Processor use during the last 2 seconds (share of all cores)" />
+                                </DataGridTextColumn.Header>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Binding="{Binding Status}" Width="3*" IsReadOnly="True" ElementStyle="{StaticResource ProcCell}">
+                                <DataGridTextColumn.Header>
+                                    <TextBlock Text="Status" ToolTip="Protected (never touched), candidate for cleaning, small (ignored), or a warning" />
+                                </DataGridTextColumn.Header>
+                            </DataGridTextColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+
+            <!-- ============================================ Report and log -->
+            <TabItem Header="Report and log">
+                <Grid Margin="0,14,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" MinHeight="120" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" MinHeight="120" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="2*" />
+                    </Grid.ColumnDefinitions>
+
+                    <DataGrid ItemsSource="{Binding ReportRows}" CanUserSortColumns="False">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Process" Binding="{Binding Name}" Width="2*" IsReadOnly="True">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsTotal}" Value="True">
+                                                <Setter Property="FontWeight" Value="SemiBold" />
+                                                <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                            <DataGridTextColumn Header="PID" Binding="{Binding Pid}" Width="60" IsReadOnly="True" ElementStyle="{StaticResource RightCell}" />
+                            <DataGridTextColumn Header="Before" Binding="{Binding Before, Converter={StaticResource Bytes}}" Width="80" IsReadOnly="True" ElementStyle="{StaticResource RightCell}" />
+                            <DataGridTextColumn Header="After" Binding="{Binding After, Converter={StaticResource Bytes}}" Width="80" IsReadOnly="True" ElementStyle="{StaticResource RightCell}" />
+                            <DataGridTextColumn Header="Freed" Binding="{Binding Freed, Converter={StaticResource Bytes}}" Width="85" IsReadOnly="True" ElementStyle="{StaticResource RightCell}" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <Border Grid.Column="2" Style="{StaticResource Card}" Padding="12">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <TextBlock Text="{Binding ReportSummary}" TextWrapping="Wrap" FontSize="12" />
+                        </ScrollViewer>
+                    </Border>
+
+                    <DockPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,14,0,6">
+                        <Button DockPanel.Dock="Right" Content="Clear log" Command="{Binding ClearLogCommand}" />
+                        <TextBlock Text="Operation log" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <TextBox x:Name="LogBox" Grid.Row="2" Grid.ColumnSpan="3" Text="{Binding LogText, Mode=OneWay}" IsReadOnly="True"
+                             FontFamily="Consolas" FontSize="11.5" TextWrapping="NoWrap" AcceptsReturn="True"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" VerticalContentAlignment="Top" />
+                </Grid>
+            </TabItem>
+        </TabControl>
+    </Grid>
+</UserControl>

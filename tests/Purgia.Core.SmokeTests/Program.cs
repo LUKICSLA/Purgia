@@ -5,6 +5,7 @@ using Purgia.Core.IO;
 using Purgia.Core.RegistryCleaning;
 using Purgia.Core.SystemTools;
 using Purgia.Core.Defrag;
+using Purgia.Core.Memory;
 using Purgia.Core.Util;
 
 int failed = 0, passed = 0;
@@ -1461,6 +1462,24 @@ try
         Check(dr3.FilesDeleted == 5 && Directory.Exists(Path.Combine(ad, "Local", "Acme", "Chat", "Cache")) && File.Exists(Path.Combine(ad, "Local", "Acme", "Chat", "Settings", "config.json")),
             "PC deep scan: app cache emptied, cache folder and settings kept");
     }
+
+    // ------------------------------------------------------------ memory cleaner (pure logic)
+    Console.WriteLine("Memory cleaner:");
+    Check(ProcessCategories.Of("chrome") == "Browsers" && ProcessCategories.Of("Discord") == "Communication", "browser and chat categories");
+    Check(ProcessCategories.Of("ServiceHub.Host") == "Development" && ProcessCategories.Of("gitkraken") == "Development", "prefix rules (servicehub*, git*)");
+    Check(ProcessCategories.Of("notepad") == ProcessCategories.Other, "unknown process is Other");
+    Check(MemoryCleaner.PressureLevel(50, 40) == 0 && MemoryCleaner.PressureLevel(85, 40) == 1 && MemoryCleaner.PressureLevel(50, 93) == 2,
+        "pressure levels from RAM load and commit");
+    var leaking = Enumerable.Range(0, 30).Select(i => (long)i * (3L << 20)).ToList();      // +3 MB every sample
+    var steady = Enumerable.Range(0, 30).Select(i => 100L << 20).ToList();
+    var noisy = Enumerable.Range(0, 30).Select(i => (long)(i % 2 == 0 ? i : i - 10) * (3L << 20)).ToList();
+    Check(MemoryCleaner.DetectLeak(leaking, 30, 40, 3) is not null, "steady growth is a possible leak");
+    Check(MemoryCleaner.DetectLeak(steady, 30, 40, 3) is null, "flat memory is no leak");
+    Check(MemoryCleaner.DetectLeak(noisy, 30, 40, 3) is null, "growth with many drops is no leak");
+    Check(MemoryCleaner.DetectLeak(leaking.Take(10).ToList(), 30, 40, 3) is null, "too few samples - no verdict");
+    var unconfirmed = new MemoryCleaner().Sweep(new MemoryCleanOptions(), new HashSet<string>());
+    Check(unconfirmed.Aborted && unconfirmed.Trimmed == 0, "sweep refuses to run without confirmation");
+
 }
 catch (Exception ex)
 {

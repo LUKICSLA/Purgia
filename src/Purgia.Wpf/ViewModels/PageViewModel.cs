@@ -55,6 +55,9 @@ public abstract class PageViewModel : ObservableObject
     /// <summary>Called when the page is shown</summary>
     public virtual void OnActivated() { }
 
+    /// <summary>Called when another page is shown instead (stop timers here)</summary>
+    public virtual void OnDeactivated() { }
+
     /// <summary>Runs a long operation with progress, cancel and error handling</summary>
     protected async Task RunBusyAsync(string status, Func<CancellationToken, Task> work,
         Func<string?>? pathProbe = null, Func<double?>? progressProbe = null)
