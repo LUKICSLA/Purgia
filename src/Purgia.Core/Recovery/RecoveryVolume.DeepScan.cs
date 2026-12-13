@@ -27,7 +27,8 @@ public abstract partial class RecoveryVolume
 
         var result = new List<DeletedFile>();
         var counters = new Dictionary<string, int>();
-        long lcn = 0, lastLog = 0;
+        long lcn = 0, lastLog = 0, unreadableClusters = 0;
+        int failedChunksInRow = 0;
         while (lcn < TotalClusters && result.Count < maxResults)
         {
             ct.ThrowIfCancellationRequested();
@@ -36,15 +37,30 @@ public abstract partial class RecoveryVolume
             long runEnd = lcn;
             while (runEnd < TotalClusters && runEnd - lcn < chunkClusters && !IsClusterUsed(runEnd)) runEnd++;
             int n = (int)(runEnd - lcn);
-            var buf = ReadClusters(lcn, n);
+            var (buf, bad) = ReadClustersTolerant(lcn, n);
             long next = runEnd;
+            if (bad > 0)
+            {
+                unreadableClusters += bad;
+                if (bad == n && ++failedChunksInRow >= 8)
+                    throw new IOException($"{Source} stopped responding during the deep scan (disconnected or failing). " +
+                                          "Create a drive image first and run the deep scan on the image.");
+            }
+            else failedChunksInRow = 0;
 
             for (int c = 0; c < n; c++)
             {
                 if (!CarveFormats.LooksLikeHeader(buf.AsSpan(c * ClusterSize, headLen))) continue;
                 long cur = lcn + c;
                 if (knownStarts.Contains(cur)) continue;
-                if (CarveAt(cur, dataBytes) is not { } found) continue;
+                (CarveHit Hit, List<(long, long)> Runs, string? Note)? carved;
+                try { carved = CarveAt(cur, dataBytes); }
+                catch (IOException ex) when (IsTransientDeviceError(ex) || Win32Error(ex) is 23 or 27 or 483)
+                {
+                    LiveLog.Warn($"Cannot read the file at cluster {cur:N0} ({ex.Message.Trim()}) – skipped");
+                    continue;
+                }
+                if (carved is not { } found) continue;
 
                 var (hit, runs, note) = found;
                 counters[hit.Extension] = counters.GetValueOrDefault(hit.Extension) + 1;
@@ -78,9 +94,32 @@ public abstract partial class RecoveryVolume
             }
         }
 
+        if (unreadableClusters > 0)
+            LiveLog.Warn($"Deep scan: {ByteSize.Format(unreadableClusters * ClusterSize)} of free space could not be read and was skipped – " +
+                         "a drive image may recover more.");
         LiveLog.Done($"Deep scan done: {result.Count:N0} files" +
                      (counters.Count > 0 ? " (" + string.Join(", ", counters.OrderByDescending(k => k.Value).Select(k => $"{k.Key} {k.Value}")) + ")" : ""));
         return result;
+    }
+
+    /// <summary>Reads clusters; if the whole span fails, reads it in 64 KB pieces and zero-fills what stays unreadable</summary>
+    private (byte[] Buffer, int BadClusters) ReadClustersTolerant(long lcn, int count)
+    {
+        try { return (ReadClusters(lcn, count), 0); }
+        catch (IOException ex) when (ex is not MediumChangedException)
+        {
+            LiveLog.Warn($"Deep scan: clusters {lcn:N0}–{lcn + count - 1:N0} unreadable ({ex.Message.Trim()}) – reading in smaller pieces");
+        }
+        var buf = new byte[(long)count * ClusterSize];
+        int step = Math.Max(1, (64 << 10) / ClusterSize), bad = 0, failsInRow = 0;
+        for (int c = 0; c < count; c += step)
+        {
+            int k = Math.Min(step, count - c);
+            if (failsInRow >= 4) { bad += k; continue; } // damaged area: skip the rest instead of hammering it
+            try { ReadClusters(lcn + c, k).CopyTo(buf, (long)c * ClusterSize); failsInRow = 0; }
+            catch (IOException ex) when (ex is not MediumChangedException) { bad += k; failsInRow++; }
+        }
+        return (buf, bad);
     }
 
     /// <summary>Free-cluster stream first, then contiguous</summary>
@@ -188,7 +227,7 @@ public abstract partial class RecoveryVolume
             int read = 0;
             while (read < dst.Length)
             {
-                int n = RandomAccess.Read(Handle, dst[read..], BaseOffset + offset + read);
+                int n = ReadWithRetry(dst[read..], BaseOffset + offset + read);
                 if (n <= 0) break;
                 read += n;
             }

@@ -8,8 +8,15 @@ namespace Purgia.Core.Recovery;
 /// <summary>Read-only volume for recovery (NTFS, FAT, exFAT or RAW); LCN counts from <see cref="DataOffset"/></summary>
 public abstract partial class RecoveryVolume : IDisposable
 {
-    protected readonly SafeFileHandle Handle;
+    protected SafeFileHandle Handle;
     private readonly bool _ownsHandle;
+    /// <summary>Device path for reopening after a media-changed / not-ready error; null for images</summary>
+    private string? _devicePath;
+    /// <summary>First sector at open time, to check that a reopened handle sees the same medium</summary>
+    private byte[]? _bootSignature;
+    /// <summary>Handles replaced by <see cref="TryReopen"/>, disposed with the volume</summary>
+    private readonly List<SafeFileHandle> _retiredHandles = new();
+    private readonly object _handleLock = new();
 
     protected RecoveryVolume(SafeFileHandle handle, string source, bool ownsHandle, bool isImageFile)
     {
@@ -99,12 +106,14 @@ public abstract partial class RecoveryVolume : IDisposable
             else if (FatVolume.LooksLikeFat(boot)) v = new FatVolume(h, driveOrImage, true, isImage, boot);
             else v = new RawVolume(h, driveOrImage, true, isImage);
             v.BaseOffset = baseOffset;
+            if (!isImage) { v._devicePath = path; v._bootSignature = boot; }
             try { v.Init(); }
             catch (Exception ex) when (v is not RawVolume && ex is InvalidDataException)
             {
                 // known boot sector but damaged structures -> RAW
                 LiveLog.Warn($"{v.FileSystem} structures are damaged ({ex.Message}) – only the deep scan is possible.");
                 v = new RawVolume(h, driveOrImage, true, isImage) { BaseOffset = baseOffset };
+                if (!isImage) { v._devicePath = path; v._bootSignature = boot; }
                 v.Init();
             }
             return v;
@@ -131,7 +140,7 @@ public abstract partial class RecoveryVolume : IDisposable
         int read = 0;
         while (read < alignedLen)
         {
-            int n = RandomAccess.Read(Handle, buf.AsSpan(read), BaseOffset + alignedStart + read);
+            int n = ReadWithRetry(buf.AsSpan(read), BaseOffset + alignedStart + read);
             if (n <= 0) break;
             read += n;
         }
@@ -139,6 +148,66 @@ public abstract partial class RecoveryVolume : IDisposable
         var result = new byte[length];
         Array.Copy(buf, prefix, result, 0, Math.Min(length, Math.Max(0, read - prefix)));
         return result;
+    }
+
+    private const int ReadRetries = 3;
+
+    /// <summary>One read; transient device errors (media changed after a USB reset, not ready...) are retried, the handle reopened if needed</summary>
+    private int ReadWithRetry(Span<byte> buffer, long position)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return RandomAccess.Read(Handle, buffer, position);
+            }
+            catch (IOException ex) when (attempt < ReadRetries && IsTransientDeviceError(ex))
+            {
+                LiveLog.Warn($"Read at {position:N0} failed ({ex.Message.Trim()}) – retry {attempt + 1}/{ReadRetries}");
+                Thread.Sleep(300 * (attempt + 1));
+                // media changed / not ready usually means the device was reset: the old handle may be dead
+                if (attempt >= 1 || Win32Error(ex) == ErrorMediaChanged) TryReopen();
+            }
+        }
+    }
+
+    private const int ErrorNotReady = 21, ErrorMediaChanged = 1110, ErrorIoDevice = 1117, ErrorDeviceNotConnected = 1167, ErrorNoMediaInDrive = 1112;
+
+    protected static int Win32Error(Exception ex) => (ex.HResult & 0xFFFF0000) == 0x80070000 ? ex.HResult & 0xFFFF : 0;
+
+    /// <summary>Errors after which the same read often succeeds (device reset, verify pending)</summary>
+    protected static bool IsTransientDeviceError(Exception ex) =>
+        Win32Error(ex) is ErrorMediaChanged or ErrorNotReady or ErrorIoDevice or ErrorDeviceNotConnected or ErrorNoMediaInDrive;
+
+    /// <summary>Opens the device again and swaps the handle if it still holds the same volume</summary>
+    private void TryReopen()
+    {
+        if (_devicePath is null) return;
+        lock (_handleLock)
+        {
+            SafeFileHandle h;
+            try { h = File.OpenHandle(_devicePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                LiveLog.Warn($"Cannot reopen {_devicePath}: {ex.Message.Trim()}");
+                return;
+            }
+            if (_bootSignature is not null)
+            {
+                var boot = new byte[512];
+                int n;
+                try { n = RandomAccess.Read(h, boot, BaseOffset); }
+                catch (IOException) { h.Dispose(); return; }
+                if (n < 512 || !boot.AsSpan().SequenceEqual(_bootSignature))
+                {
+                    h.Dispose();
+                    throw new MediumChangedException($"A different medium is now in {_devicePath} – the scan cannot continue.");
+                }
+            }
+            _retiredHandles.Add(Handle);
+            Handle = h;
+            LiveLog.Info($"Reopened {_devicePath} after a device reset");
+        }
     }
 
     protected long ClusterOffset(long lcn) => DataOffset + lcn * ClusterSize;
@@ -393,7 +462,14 @@ public abstract partial class RecoveryVolume : IDisposable
 
     public void Dispose()
     {
-        if (_ownsHandle) Handle.Dispose();
+        if (_ownsHandle)
+        {
+            Handle.Dispose();
+            foreach (var h in _retiredHandles) h.Dispose();
+        }
         GC.SuppressFinalize(this);
     }
 }
+
+/// <summary>The device now holds a different medium than when it was opened; retrying is pointless</summary>
+public sealed class MediumChangedException(string message) : IOException(message);

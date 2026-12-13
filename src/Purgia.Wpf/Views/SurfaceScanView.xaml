@@ -1,0 +1,204 @@
+<UserControl x:Class="Purgia.Wpf.Views.SurfaceScanView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Purgia.Wpf.Controls">
+    <UserControl.Resources>
+        <Style x:Key="StatTitle" TargetType="TextBlock" BasedOn="{StaticResource Muted}">
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <!-- unreadable rows red, slow rows amber -->
+        <Style x:Key="KindCell" TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Level}" Value="2">
+                    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ProblemRow" TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+            <Setter Property="ToolTip" Value="{Binding ToolTip}" />
+            <Setter Property="ToolTipService.ShowDuration" Value="60000" />
+        </Style>
+        <Style x:Key="AreaCell" TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsGap}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="AreaRightCell" TargetType="TextBlock" BasedOn="{StaticResource RightCell}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsGap}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" MinHeight="90" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- ============================================ header -->
+        <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <ComboBox ItemsSource="{Binding Disks}" SelectedItem="{Binding Disk}" DisplayMemberPath="Display" Width="330" Margin="0,0,8,0"
+                          IsEnabled="{Binding IsIdle}" />
+                <Button Content="Refresh" Command="{Binding RefreshCommand}" ToolTip="Reads the list of disks again (e.g. after plugging in a USB drive)" />
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Text="Surface test" Style="{StaticResource PageTitle}" />
+                <TextBlock Style="{StaticResource PageSubtitle}"
+                           Text="Reads every sector of a disk, measures response times, finds bad sectors and the files on them – for any file system." />
+            </StackPanel>
+        </DockPanel>
+
+        <Border Grid.Row="1" Margin="0,14,0,0" Padding="12,8" CornerRadius="8">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding DiskWarning}" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource WarningSoftBrush}" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <StackPanel>
+                <TextBlock Text="{Binding DiskText}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding DiskNote}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="12"
+                           Visibility="{Binding DiskNote, Converter={StaticResource NullToCollapsed}}" />
+            </StackPanel>
+        </Border>
+
+        <!-- ============================================ partitions + options -->
+        <Grid Grid.Row="2" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="340" />
+            </Grid.ColumnDefinitions>
+
+            <DataGrid ItemsSource="{Binding Areas}" MaxHeight="150" MinHeight="90" HeadersVisibility="Column">
+                <DataGrid.RowStyle>
+                    <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                        <Setter Property="ToolTip" Value="{Binding Tip}" />
+                    </Style>
+                </DataGrid.RowStyle>
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="#" Binding="{Binding Number}" Width="34" IsReadOnly="True" ElementStyle="{StaticResource AreaCell}" />
+                    <DataGridTextColumn Header="Drive" Binding="{Binding Letter}" Width="60" IsReadOnly="True" ElementStyle="{StaticResource AreaCell}" />
+                    <DataGridTextColumn Header="File system" Binding="{Binding FileSystem}" Width="120" IsReadOnly="True">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource AreaCell}">
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Label" Binding="{Binding Label}" Width="*" IsReadOnly="True" ElementStyle="{StaticResource AreaCell}" />
+                    <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="140" IsReadOnly="True" ElementStyle="{StaticResource AreaCell}" />
+                    <DataGridTextColumn Header="Start" Binding="{Binding Offset, Converter={StaticResource Bytes}}" SortMemberPath="Offset" Width="80"
+                                        IsReadOnly="True" ElementStyle="{StaticResource AreaRightCell}" />
+                    <DataGridTextColumn Header="Size" Binding="{Binding Length, Converter={StaticResource Bytes}}" SortMemberPath="Length" Width="80"
+                                        IsReadOnly="True" ElementStyle="{StaticResource AreaRightCell}" />
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <Border Grid.Column="2" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Range" Style="{StaticResource StatTitle}" />
+                    <ComboBox ItemsSource="{Binding Ranges}" SelectedItem="{Binding Range}" DisplayMemberPath="Display" Margin="0,4,0,8"
+                              IsEnabled="{Binding IsIdle}" ToolTip="The whole disk, one partition or unallocated space – the test works below the file systems" />
+                    <ComboBox ItemsSource="{Binding Modes}" SelectedIndex="{Binding ModeIndex}" Margin="0,0,0,8" IsEnabled="{Binding IsIdle}"
+                              ToolTip="Read: every sector is copied to memory (uncached) – the most thorough. Verify: the drive checks the sectors itself without sending the data – faster, but not every drive (USB adapters, some NVMe) supports it; Purgia falls back to reading." />
+                    <DockPanel>
+                        <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding BlockSizes}" SelectedItem="{Binding BlockSize}" Width="90" IsEnabled="{Binding IsIdle}"
+                                  ToolTip="Size of one read. Smaller blocks give a finer map and timing, larger ones are a little faster." />
+                        <CheckBox Content="Pinpoint bad sectors" IsChecked="{Binding Pinpoint}" IsEnabled="{Binding IsIdle}" VerticalAlignment="Center"
+                                  ToolTip="Unreadable blocks are read again in smaller parts to find the exact sectors (at most 32 per block, to spare a failing drive)" />
+                    </DockPanel>
+                    <Button Style="{StaticResource AccentButton}" Content="Start surface test" Command="{Binding ScanCommand}" Margin="0,10,0,0" Padding="18,8"
+                            ToolTip="Read-only – nothing on the disk is changed. Can be cancelled at any time." />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- ============================================ map + stats -->
+        <Border Grid.Row="3" Style="{StaticResource Card}" Margin="0,12,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="250" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="{Binding MapText}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,0,0,8" />
+                    <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <controls:SurfaceMapControl Cells="{Binding MapCells}" />
+                    </ScrollViewer>
+                    <TextBlock Text="{Binding ProgressText}" Margin="0,8,0,0" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                               Visibility="{Binding ProgressText, Converter={StaticResource NullToCollapsed}}" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2">
+                    <ItemsControl ItemsSource="{Binding Counts}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,1">
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Count, StringFormat=N0}" FontSize="12" FontWeight="SemiBold" />
+                                    <controls:SurfaceSwatch Class="{Binding Class}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{DynamicResource MutedBrush}" />
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="Read speed along the range" Style="{StaticResource StatTitle}" Margin="0,10,0,4" />
+                    <controls:SparklineControl Values="{Binding SpeedHistory}" Capacity="{Binding SpeedCapacity}" Height="46" />
+                    <TextBlock Text="{Binding SpeedText}" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ============================================ problems -->
+        <DataGrid Grid.Row="4" ItemsSource="{Binding Problems}" RowStyle="{StaticResource ProblemRow}">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Problem" Binding="{Binding KindText}" Width="95" IsReadOnly="True" ElementStyle="{StaticResource KindCell}" />
+                <DataGridTextColumn Header="LBA" Binding="{Binding Lba, StringFormat=N0}" SortMemberPath="Lba" Width="120" IsReadOnly="True"
+                                    ElementStyle="{StaticResource RightCell}" />
+                <DataGridTextColumn Header="Size" Binding="{Binding Length, Converter={StaticResource Bytes}}" SortMemberPath="Length" Width="75"
+                                    IsReadOnly="True" ElementStyle="{StaticResource RightCell}" />
+                <DataGridTextColumn Header="Error / time" Binding="{Binding Detail}" Width="140" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Where" Binding="{Binding Location}" Width="210" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Impact" Binding="{Binding ImpactText}" Width="95" IsReadOnly="True" ElementStyle="{StaticResource KindCell}" />
+                <DataGridTextColumn Header="Affected" Binding="{Binding What}" Width="*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <!-- ============================================ bottom: summary, file system check -->
+        <StackPanel Grid.Row="5" Margin="0,12,0,0">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Export CSV" Command="{Binding ExportCommand}" />
+                <Button DockPanel.Dock="Right" Content="Find affected files" Command="{Binding MapFilesCommand}" Margin="0,0,8,0"
+                        ToolTip="Looks up which files, folders or file system structures lie on the bad sectors (runs automatically after the test; run it again after assigning a drive letter)" />
+                <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Summary}" />
+            </DockPanel>
+            <DockPanel Margin="0,10,0,0">
+                <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Repair (chkdsk /r)" Command="{Binding RepairFsCommand}"
+                        ToolTip="Repairs the file system, marks bad sectors so they are never used and moves readable data away from them" />
+                <Button DockPanel.Dock="Right" Content="Check file system" Command="{Binding CheckFsCommand}" Margin="0,0,8,0"
+                        ToolTip="chkdsk in read-only mode – reports file system errors without changing anything" />
+                <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding CheckVolumes}" SelectedItem="{Binding CheckVolume}" Width="220" Margin="0,0,8,0"
+                          IsEnabled="{Binding IsIdle}" />
+                <TextBlock Text="{Binding CheckText}" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding CheckText}" />
+            </DockPanel>
+        </StackPanel>
+    </Grid>
+</UserControl>

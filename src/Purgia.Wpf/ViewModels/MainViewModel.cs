@@ -41,11 +41,12 @@ public sealed class MainViewModel : ObservableObject
         DeletionHistory = new DeletionHistoryViewModel(OpenInRecovery);
         UnsavedWork = new UnsavedWorkViewModel();
         Defrag = new DefragViewModel();
+        SurfaceScan = new SurfaceScanViewModel();
         Tools = new ToolsViewModel();
 
         Pages = new ObservableCollection<PageViewModel>
         {
-            Dashboard, Cleaner, Registry, Startup, Performance, Memory, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, Compression, InstallerCache, CloudFiles, FolderMover, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, SecureErase, Health, Tools,
+            Dashboard, Cleaner, Registry, Startup, Performance, Memory, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, Compression, InstallerCache, CloudFiles, FolderMover, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, SecureErase, Health, SurfaceScan, Tools,
         };
         _currentPage = Dashboard;
 
@@ -85,6 +86,7 @@ public sealed class MainViewModel : ObservableObject
     public DeletionHistoryViewModel DeletionHistory { get; }
     public UnsavedWorkViewModel UnsavedWork { get; }
     public DefragViewModel Defrag { get; }
+    public SurfaceScanViewModel SurfaceScan { get; }
     public ToolsViewModel Tools { get; }
 
     public ObservableCollection<PageViewModel> Pages { get; }

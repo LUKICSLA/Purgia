@@ -48,6 +48,7 @@
         <DataTemplate DataType="{x:Type vm:DeletionHistoryViewModel}"><views:DeletionHistoryView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:UnsavedWorkViewModel}"><views:UnsavedWorkView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:DefragViewModel}"><views:DefragView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:SurfaceScanViewModel}"><views:SurfaceScanView /></DataTemplate>
     </Window.Resources>
 
     <Grid>

@@ -741,6 +741,70 @@ The state of your SSDs and hard drives according to Windows: **health**, **tempe
 
 > [!WARNING]
 > If a drive reports errors or bad health, **back up your data now**. For a dying drive, make a drive image in [File recovery](topic:recovery#more-tools) before anything else.
+
+To find bad sectors and the files on them, run a [Surface test](topic:surfacescan).
+"""),
+
+        new("surfacescan", "Surface test", "\uE9D9", """
+# Surface test
+
+Reads every sector of a disk and measures how long the drive needs for each block. It finds **bad sectors** (unreadable) and **slow sectors** (the drive had to retry – the first sign of wear), and tells you **which files lie on them**.
+
+The test works below the file systems, so it covers **any partition**: NTFS, FAT, exFAT, ReFS, but also Linux (ext2/3/4, Btrfs, XFS, swap), Mac (APFS, HFS+), encrypted drives (BitLocker, LUKS) and unallocated space. Purgia recognizes these file systems and shows them in the partition list.
+
+> [!NOTE]
+> The test **only reads** – nothing on the disk is changed. It is safe also for the Windows drive and while you work. It needs [administrator rights](topic:admin).
+
+## Running a test
+
+1. Pick the **disk** at the top right. The list shows its partitions with the file system Purgia found in each.
+2. Choose the **Range** – the whole disk, one partition or unallocated space.
+3. Choose the mode:
+   - **Read** reads every sector into memory, bypassing the Windows cache. The most thorough.
+   - **Verify** asks the drive to check the sectors itself without sending the data – faster. Some USB adapters and NVMe drives don't support it; Purgia then switches to reading.
+4. Click **Start surface test**. It can be cancelled at any time; the map keeps what was tested.
+
+A full read of a hard drive takes roughly 2–3 hours per TB; an SSD is much faster. Windows does not go to sleep while the test runs.
+
+## The map
+
+Every cell is a group of blocks, colored by the slowest response in it:
+
+| Color | Response | Meaning |
+|---|---|---|
+| Pale to deep teal | under 5 / 20 / 50 ms | Healthy |
+| Yellow | under 150 ms | Acceptable on a hard drive, slow on an SSD |
+| Orange | under 500 ms | Weak sector – the drive had to retry |
+| Red | 500 ms and more | Very weak – about to fail |
+| Dark with a cross | unreadable | Bad sector |
+
+Isolated slow blocks on a busy system drive can be caused by other programs reading at the same time; repeat the test – real weak sectors stay slow. The graph on the right shows the read speed along the disk; a hard drive gets slower towards its end, a sudden dip means a problem area.
+
+## Bad sectors and affected files
+
+With **Pinpoint bad sectors** on, an unreadable block is read again in smaller parts to find the exact sectors (at most 32 per block, to spare a failing drive). After the test Purgia looks up what lies on each bad sector:
+
+- **File damaged** – the file name; restore it from a backup or [Previous versions](topic:previousversions).
+- **File system** – NTFS/FAT structures, a folder index or the partition table itself. These can make many files unreadable; back up right away.
+- **No data** – free or unallocated space, or the page file. Nothing is lost.
+- **Unknown** – a file system Windows cannot read (Linux, Mac, locked BitLocker). Purgia gives the block number and the command to find the file there, e.g. `debugfs icheck` for ext4.
+
+**Find affected files** runs the lookup again – e.g. after you gave a partition a drive letter. **Export CSV** saves the list.
+
+> [!WARNING]
+> If the test stops with **many unreadable blocks in a row**, the disk is probably failing. Don't keep testing it – **copy your data first**, ideally as a drive image in [File recovery](topic:recovery#more-tools).
+
+## Repairing the file system
+
+At the bottom, pick a partition with a drive letter:
+
+- **Check file system** runs chkdsk read-only and only reports errors.
+- **Repair (chkdsk /r)** repairs the file system, reads every sector, marks the bad ones so they are never used again and moves readable data away from them. The drive is dismounted first (save open files on it). The Windows drive is repaired at the next restart.
+
+chkdsk works on NTFS, FAT and exFAT. ReFS repairs itself; Linux and Mac file systems are repaired with their own tools (`e2fsck -c`, `xfs_repair`, Disk Utility First Aid).
+
+> [!TIP]
+> Bad sectors on an **SSD** are a serious sign: its controller hides worn cells by itself, so read errors appear only when spare cells run out. Check [Disk health](topic:health) and plan a replacement.
 """),
 
         new("tools", "System tools", "\uE90F", """

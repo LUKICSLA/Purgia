@@ -5,6 +5,7 @@ using Purgia.Core.IO;
 using Purgia.Core.RegistryCleaning;
 using Purgia.Core.SystemTools;
 using Purgia.Core.Defrag;
+using Purgia.Core.DiskTest;
 using Purgia.Core.Memory;
 using Purgia.Core.Util;
 
@@ -1479,6 +1480,110 @@ try
     Check(MemoryCleaner.DetectLeak(leaking.Take(10).ToList(), 30, 40, 3) is null, "too few samples - no verdict");
     var unconfirmed = new MemoryCleaner().Sweep(new MemoryCleanOptions(), new HashSet<string>());
     Check(unconfirmed.Aborted && unconfirmed.Trimmed == 0, "sweep refuses to run without confirmation");
+
+    // ------------------------------------------------------------ surface test (pure logic)
+    Console.WriteLine("Surface test:");
+    {
+        byte[] Head() => new byte[FileSystemProbe.HeadBytes];
+        void StLe16(byte[] b, int o, int v) => BitConverter.TryWriteBytes(b.AsSpan(o), (ushort)v);
+        void StLe32(byte[] b, int o, long v) => BitConverter.TryWriteBytes(b.AsSpan(o), (uint)v);
+        void StLe64(byte[] b, int o, long v) => BitConverter.TryWriteBytes(b.AsSpan(o), v);
+        void StAscii(byte[] b, int o, string t) => System.Text.Encoding.ASCII.GetBytes(t).CopyTo(b, o);
+
+        var ntfs = Head(); StAscii(ntfs, 3, "NTFS    "); StLe16(ntfs, 11, 512); ntfs[13] = 8; StLe64(ntfs, 40, 2_000_000);
+        var fsN = FileSystemProbe.Detect(ntfs);
+        Check(fsN is { Name: "NTFS", BlockSize: 4096, Size: 1_024_000_000 }, "probe: NTFS with cluster and size");
+
+        var fat = Head(); fat[0] = 0xEB; fat[510] = 0x55; fat[511] = 0xAA;
+        StLe16(fat, 11, 512); fat[13] = 8; StLe16(fat, 14, 32); fat[16] = 2; StLe32(fat, 32, 4_000_000); StLe32(fat, 36, 3900);
+        fat[66] = 0x29; StAscii(fat, 71, "USBSTICK   ");
+        var fsF = FileSystemProbe.Detect(fat);
+        Check(fsF is { Name: "FAT32", BlockSize: 4096, Label: "USBSTICK" } && fsF.DataOffset == (32 + 2 * 3900) * 512L, "probe: FAT32 data area offset and label");
+
+        var exfat = Head(); StAscii(exfat, 3, "EXFAT   "); StLe64(exfat, 72, 1 << 20); StLe32(exfat, 88, 2048); exfat[108] = 9; exfat[109] = 8;
+        Check(FileSystemProbe.Detect(exfat) is { Name: "exFAT", BlockSize: 131072, DataOffset: 2048 * 512 }, "probe: exFAT cluster heap");
+
+        var extSb = Head(); StLe16(extSb, 1024 + 56, 0xEF53); StLe32(extSb, 1024 + 24, 2); StLe32(extSb, 1024 + 4, 1000); StLe32(extSb, 1024 + 96, 0x40); StAscii(extSb, 1024 + 120, "rootfs");
+        Check(FileSystemProbe.Detect(extSb) is { Name: "ext4", Family: "Linux", BlockSize: 4096, Label: "rootfs" }, "probe: ext4 with label");
+        var ext3 = Head(); StLe16(ext3, 1024 + 56, 0xEF53); StLe32(ext3, 1024 + 92, 0x4);
+        Check(FileSystemProbe.Detect(ext3)?.Name == "ext3", "probe: ext3 (journal, no extents)");
+
+        var btrfs = Head(); StAscii(btrfs, 0x10040, "_BHRfS_M"); StLe32(btrfs, 0x10000 + 0x90, 4096); StAscii(btrfs, 0x10000 + 0x12B, "data");
+        Check(FileSystemProbe.Detect(btrfs) is { Name: "Btrfs", Label: "data" }, "probe: Btrfs");
+        var xfs = Head(); StAscii(xfs, 0, "XFSB"); xfs[6] = 0x10; // block size 4096 big-endian
+        Check(FileSystemProbe.Detect(xfs) is { Name: "XFS", BlockSize: 4096 }, "probe: XFS (big-endian)");
+        var apfs = Head(); StAscii(apfs, 32, "NXSB"); StLe32(apfs, 36, 4096);
+        Check(FileSystemProbe.Detect(apfs)?.Name == "APFS", "probe: APFS");
+        var hfs = Head(); StAscii(hfs, 1024, "H+"); hfs[1027] = 4;
+        Check(FileSystemProbe.Detect(hfs)?.Name == "HFS+", "probe: HFS+");
+        var swap = Head(); StAscii(swap, 4096 - 10, "SWAPSPACE2");
+        Check(FileSystemProbe.Detect(swap)?.Name == "Linux swap", "probe: Linux swap");
+        var luks = Head(); StAscii(luks, 0, "LUKS"); luks[4] = 0xBA; luks[5] = 0xBE;
+        Check(FileSystemProbe.Detect(luks)?.Family == "Container", "probe: LUKS is a container");
+        var bl = Head(); StAscii(bl, 3, "-FVE-FS-");
+        Check(FileSystemProbe.Detect(bl)?.Name == "BitLocker", "probe: BitLocker");
+        var refs = Head(); StAscii(refs, 3, "ReFS");
+        Check(FileSystemProbe.Detect(refs)?.Name == "ReFS", "probe: ReFS");
+        var iso = Head(); StAscii(iso, 0x8001, "CD001");
+        Check(FileSystemProbe.Detect(iso)?.Name == "ISO 9660", "probe: ISO 9660");
+        Check(FileSystemProbe.Detect(Head()) is null, "probe: zeroes are not a file system");
+        Check(FileSystemProbe.GptTypeName(new Guid("0FC63DAF-8483-4772-8E79-3D69D8477DE4")) == "Linux file system" && FileSystemProbe.MbrTypeName(0x83) == "Linux",
+            "partition type names (GPT and MBR)");
+
+        // IOCTL_DISK_GET_DRIVE_LAYOUT_EX buffer: GPT with two partitions
+        var layout = new byte[48 + 3 * 144];
+        StLe32(layout, 0, 1); StLe32(layout, 4, 3);
+        void Entry(int i, long off, long len, int num, Guid type, string name)
+        {
+            int o = 48 + i * 144;
+            StLe32(layout, o, 1); StLe64(layout, o + 8, off); StLe64(layout, o + 16, len); StLe32(layout, o + 24, num);
+            type.ToByteArray().CopyTo(layout, o + 32);
+            System.Text.Encoding.Unicode.GetBytes(name).CopyTo(layout, o + 72);
+        }
+        Entry(0, 1L << 20, 100L << 20, 1, new Guid("C12A7328-F81F-11D2-BA4B-00A0C93EC93B"), "EFI system partition");
+        Entry(1, 200L << 20, 800L << 20, 2, new Guid("0FC63DAF-8483-4772-8E79-3D69D8477DE4"), "home");
+        Entry(2, 0, 0, 3, Guid.Empty, ""); // empty slot
+        var (style, entries) = DiskInventory.ParseLayout(layout);
+        Check(style == "GPT" && entries.Count == 2 && entries[1].Name == "home" && entries[1].Offset == 200L << 20, "layout: GPT entries, names, empty slots skipped");
+
+        var mbr = new byte[48 + 3 * 144];
+        StLe32(mbr, 0, 0); StLe32(mbr, 4, 3);
+        void MbrEntry(int i, long off, long len, byte type) { int o = 48 + i * 144; StLe64(mbr, o + 8, off); StLe64(mbr, o + 16, len); StLe32(mbr, o + 24, i + 1); mbr[o + 32] = type; }
+        MbrEntry(0, 1L << 20, 50L << 20, 0x07); MbrEntry(1, 60L << 20, 500L << 20, 0x0F); MbrEntry(2, 61L << 20, 100L << 20, 0x83);
+        var (mstyle, mentries) = DiskInventory.ParseLayout(mbr);
+        Check(mstyle == "MBR" && mentries.Count == 2 && mentries.Any(e => e.MbrType == 0x83), "layout: MBR extended container skipped, logical partition kept");
+
+        var stParts = entries.Select(e => new DiskArea { Kind = AreaKind.Partition, Number = e.Number, Offset = e.Offset, Length = e.Length }).ToList();
+        long diskSize = (1000L << 20) + 16 * 1024;
+        var areas = DiskInventory.ComputeAreas(stParts, diskSize, "GPT");
+        Check(areas.Count == 5 && areas[0].Kind == AreaKind.PartitionTable && areas[2].Kind == AreaKind.Unallocated && areas[4].Kind == AreaKind.PartitionTable
+              && areas.Sum(a => a.Length) == diskSize, "areas: table, gap and backup GPT cover the whole disk");
+        var dmap = new DiskMap { Disk = new DiskInfo(1, "Test", "", "SATA", diskSize, 512, 4096, false, false), Style = "GPT", Areas = areas };
+        Check(dmap.Find(150L << 20)?.Kind == AreaKind.Unallocated && dmap.Find(300L << 20)?.Number == 2 && dmap.Find(0)?.Kind == AreaKind.PartitionTable,
+            "disk map finds the area of an offset");
+
+        // bad sector mapping without Windows: unallocated, partition table, foreign file system with a hint
+        areas[3].Fs = new FsInfo("ext4", "Linux", null, 4096);
+        var mapped = BadSectorMapper.Map(dmap, new[] { new BadSector(150L << 20, 4096, 23), new BadSector((200L << 20) + 8192, 4096, 23), new BadSector(512, 512, 27) }, null, CancellationToken.None);
+        Check(mapped.Count == 3 && mapped[0].Impact == Impact.Metadata && mapped[1].Impact == Impact.None, "mapping: GPT header is critical, unallocated harmless");
+        Check(mapped[2].What.Contains("block 2") && mapped[2].Hint!.Contains("icheck 2"), "mapping: ext4 block number and debugfs hint");
+
+        Check(SurfaceScanner.Classify(3) == BlockClass.Under5ms && SurfaceScanner.Classify(160) == BlockClass.Under500ms && SurfaceScanner.Classify(900) == BlockClass.Over500ms,
+            "latency classes");
+        var stMerged = SurfaceScanner.Merge(new[] { new BadSector(8192, 4096, 23), new BadSector(0, 4096, 23), new BadSector(4096, 4096, 27), new BadSector(65536, 512, 23) });
+        Check(stMerged.Count == 2 && stMerged[0] is { Offset: 0, Length: 12288 } && stMerged[1].Offset == 65536, "adjacent bad runs merge");
+
+        // FSCTL_LOOKUP_STREAM_FROM_CLUSTER output
+        var look = new byte[256];
+        StLe32(look, 0, 12); StLe32(look, 4, 2);
+        var n1 = System.Text.Encoding.Unicode.GetBytes("\\Users\\a.txt::$DATA\0");
+        StLe32(look, 12, 24 + n1.Length); StLe32(look, 16, 0x01000000); StLe64(look, 28, 77); n1.CopyTo(look, 36);
+        int e2 = 12 + 24 + n1.Length;
+        var n2 = System.Text.Encoding.Unicode.GetBytes("\\pagefile.sys::$DATA\0");
+        StLe32(look, e2, 0); StLe32(look, e2 + 4, 0x1); StLe64(look, e2 + 16, 78); n2.CopyTo(look, e2 + 24);
+        var found = BadSectorMapper.ParseLookupOutput(look);
+        Check(found.Count == 2 && found[0] is { Cluster: 77, Name: "\\Users\\a.txt::$DATA" } && found[1].Flags == 1, "NTFS cluster lookup output parsed");
+    }
 
 }
 catch (Exception ex)
