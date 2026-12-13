@@ -121,8 +121,8 @@ right away. The release notes are generated from the commits since the previous 
 update in a banner (only a small delta package is downloaded) and show the notes in a "What's new" window after updating.
 
 ```powershell
-git tag v1.0.9
-git push origin v1.0.9
+git tag v1.0.10
+git push origin v1.0.10
 ```
 
 #### Update channels
