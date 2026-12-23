@@ -201,8 +201,7 @@ public partial class App : Application
             try { if (s.MonitorEnabled) TrayAutostart.Set(true, exe); } catch (Exception ex) { Log.Write("MONITOR refresh: " + ex.Message); }
             try
             {
-                var schedule = Enum.TryParse<AutoCleanSchedule>(s.AutoCleanSchedule, out var v) ? v : AutoCleanSchedule.Off;
-                AutoClean.MigrateLegacy(schedule, exe);
+                AutoClean.MigrateLegacy(AutoCleanRules.From(s), exe);
             }
             catch (Exception ex) { Log.Write("AUTOCLEAN refresh: " + ex.Message); }
         });
@@ -274,10 +273,10 @@ public partial class App : Application
     {
         try
         {
-            var options = new CleanOptions { TempMinAgeHours = Settings.TempMinAgeHours, Exclusions = Settings.Exclusions.ToList() };
-            var r = Task.Run(() => AutoClean.RunNow(Settings.CategorySelection, options, CancellationToken.None, Settings.CustomRules)).GetAwaiter().GetResult();
-            Settings.AddStats(r.BytesFreed, r.FilesDeleted);
-            Settings.LastAutoCleanText = $"{DateTime.Now:d MMM yyyy HH:mm} – freed {ByteSize.Format(r.BytesFreed)}";
+            var r = Task.Run(() => AutoClean.RunNow(Settings, AutoCleanTrigger.Schedule, CancellationToken.None)).GetAwaiter().GetResult();
+            Settings.AddStats(r.Freed, r.Files);
+            Settings.LastAutoCleanText = null; // the history has it
+            if (Settings.AutoCleanNotify && r.NotNeeded.Length == 0) TrayMonitor.ShowOnce("Automatic cleanup", $"Purgia {r.Summary}.");
         }
         catch (Exception ex)
         {
@@ -287,6 +286,9 @@ public partial class App : Application
         SettingsStore.Save(Settings);
         Log.Flush();
     }
+
+    /// <summary>Last automatic cleanup in one line, empty = none yet (the setting is from versions without the history)</summary>
+    public static string LastAutoClean() => AutoCleanHistory.Load().FirstOrDefault()?.Text ?? Settings.LastAutoCleanText ?? "";
 
     /// <summary>Daily free space sample for the disk-full forecast</summary>
     internal static void RecordFreeSpace()

@@ -52,6 +52,23 @@ public sealed class TrayMonitor : IDisposable
         CheckLowSpace();
     }
 
+    /// <summary>One notification from a process without a window (automatic cleanup); returns when it was shown</summary>
+    public static void ShowOnce(string title, string text)
+    {
+        try
+        {
+            using var icon = new WinForms.NotifyIcon { Text = "Purgia", Icon = LoadIcon(), Visible = true };
+            icon.ShowBalloonTip(8_000, title, text, WinForms.ToolTipIcon.Info);
+            var frame = new DispatcherFrame(); // Windows drops the notification together with the icon
+            var end = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+            end.Tick += (_, _) => { end.Stop(); frame.Continue = false; };
+            end.Start();
+            Dispatcher.PushFrame(frame);
+            icon.Visible = false;
+        }
+        catch (Exception ex) { Log.Write("NOTIFY " + ex.Message); }
+    }
+
     private static System.Drawing.Icon LoadIcon()
     {
         try
@@ -150,14 +167,13 @@ public sealed class TrayMonitor : IDisposable
         _lastLowSpaceClean = DateTime.UtcNow;
         try
         {
-            var options = new CleanOptions { TempMinAgeHours = App.Settings.TempMinAgeHours, Exclusions = App.Settings.Exclusions.ToList() };
-            var r = await Task.Run(() => Purgia.Core.SystemTools.AutoClean.RunNow(App.Settings.CategorySelection, options, CancellationToken.None, App.Settings.CustomRules));
+            var r = await Task.Run(() => Purgia.Core.SystemTools.AutoClean.RunNow(App.Settings, Purgia.Core.SystemTools.AutoCleanTrigger.LowSpace, CancellationToken.None));
             long free = new DriveInfo(drive).AvailableFreeSpace;
-            Log.Write($"LOW SPACE auto-clean {drive}: freed {r.BytesFreed} B");
+            Log.Write($"LOW SPACE auto-clean {drive}: freed {r.Freed} B");
             Log.Flush();
             _lowSpaceNotified[drive] = DateTime.UtcNow;
             Notify($"Drive {drive.TrimEnd('\\')} was low on space",
-                $"Purgia cleaned cache and temporary files and freed {ByteSize.Format(r.BytesFreed)}. Free now: {ByteSize.Format(free)}." +
+                $"Purgia cleaned cache and temporary files and freed {ByteSize.Format(r.Freed)}. Free now: {ByteSize.Format(free)}." +
                 (free < limit ? " It is still low – click to see what else can be freed." : ""),
                 free < limit ? PendingAction.Check : PendingAction.None, free < limit ? WinForms.ToolTipIcon.Warning : WinForms.ToolTipIcon.Info);
         }

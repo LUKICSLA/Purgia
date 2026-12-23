@@ -908,7 +908,17 @@ Stop it from the tray icon's menu.
 
 ## Automatic cleanup
 
-A scheduled Windows task starts Purgia **without a window** daily or weekly and cleans the categories selected in [Cleanup](topic:cleaner) – except the Recycle Bin and categories with a warning. If the PC was off at that time, it runs at the next opportunity; it does not run on battery. Results of the deep scan are never cleaned automatically.
+A scheduled Windows task starts Purgia **without a window** daily, weekly or monthly at the time you choose. If the PC was off at that time, it runs at the next opportunity. Set it up in [Settings](topic:settings):
+
+- **When** – only when less than a set share of the system drive is free, only when nobody uses the PC, on battery too or not.
+- **How much** – everything, or only until a set share of the drive is free. It then starts with the largest categories, so the other caches stay.
+- **What** – the categories ticked in [Cleanup](topic:cleaner), or an own selection. Never the Recycle Bin, never categories with a warning, never results of the deep scan.
+- **What it leaves** – caches that were full again within a week after the last cleanup, optionally caches of running applications and categories below a size. With less than 10 % of free space, small and returning caches are cleaned too.
+- **Preview** shows what the scheduled run would do now and why something is left. It deletes nothing. **Run now** cleans right away, after asking, without the free-space limits.
+- **Result** – an optional notification; Settings show the next run and the last runs with what each one cleaned.
+- **Repair** appears in Settings when the scheduled task was deleted or disabled in Windows, or when it starts Purgia from another folder.
+
+The same rules apply when the monitor cleans because the system drive runs low; only the schedule and the free-space limits do not.
 """),
 
         new("command-line", "Command line", "\uE756", """

@@ -543,6 +543,82 @@ try
               "analyzer: totals, extensions in any case, small files merged");
     }
 
+    Console.WriteLine("Automatic cleanup:");
+    {
+        CleanCategory AutoCat(string id, int kb, params string[] processes)
+        {
+            if (kb > 0) Mk(P("auto", id, "f.bin"), kb * 1024);
+            return new CleanCategory { Id = id, Group = CleanGroup.Apps, Name = id + " – cache", ProcessNames = processes, Targets = { new CleanTarget { Directory = P("auto", id) } } };
+        }
+        var own = System.Diagnostics.Process.GetCurrentProcess().ProcessName;
+        List<CleanCategory> AutoCats() => new() { AutoCat("big", 3000), AutoCat("small", 10), AutoCat("back", 2000), AutoCat("busy", 1500, own), AutoCat("none", 0) };
+        var autoMem = new AdvisorMemory();
+        autoMem.RecordClean("back", 6L << 30, 6L << 30, DateTime.UtcNow.AddDays(-3));
+        autoMem.Observe("back", 6L << 30, DateTime.UtcNow.AddDays(-1));
+        var autoRules = new AutoCleanRules { Schedule = AutoCleanSchedule.Daily, MinCategoryMb = 1, SkipRunning = true, BelowFreePercent = 20 };
+        AutoCleanRun Auto(double? share, AutoCleanTrigger trigger, bool preview, AutoCleanRules? r = null) =>
+            AutoClean.Execute(AutoCats(), r ?? autoRules, new CleanOptions(), autoMem, share, trigger, preview, default);
+        string Acts(AutoCleanRun r) => string.Join(",", r.Items.OrderBy(i => i.Id, StringComparer.Ordinal).Select(i => i.Id + ":" + i.Action));
+
+        var enough = Auto(0.5, AutoCleanTrigger.Schedule, false);
+        Check(enough is { Freed: 0, Items.Count: 0, NotNeeded.Length: > 0 } && File.Exists(P("auto", "big", "f.bin")), "enough free space -> nothing is touched");
+        var prev = Auto(0.15, AutoCleanTrigger.Schedule, true);
+        Check(Acts(prev) == "back:SkippedComesBack,big:Cleaned,busy:SkippedRunning,small:SkippedSmall" && prev.Freed == 3000 * 1024 && File.Exists(P("auto", "big", "f.bin")),
+            $"preview explains everything and deletes nothing ({Acts(prev)})");
+        var did = Auto(0.15, AutoCleanTrigger.Schedule, false);
+        Check(did.Freed == prev.Freed && did.Files == 1 && !File.Exists(P("auto", "big", "f.bin")) && File.Exists(P("auto", "back", "f.bin")) && File.Exists(P("auto", "busy", "f.bin")),
+            "the run does what the preview said");
+        Check(Acts(Auto(0.05, AutoCleanTrigger.Schedule, true)) == "back:Cleaned,big:Cleaned,busy:SkippedRunning,small:Cleaned", "almost full drive -> small and returning caches too");
+        Check(Auto(0.5, AutoCleanTrigger.LowSpace, true).Items.Count(i => i.Action == AutoCleanAction.Cleaned) == 3 && Auto(0.5, AutoCleanTrigger.Manual, true).NotNeeded == "",
+            "low space and the button ignore the free-space limit");
+        Check(Acts(Auto(0.5, AutoCleanTrigger.Schedule, true, new AutoCleanRules { SkipComingBack = false })) == "back:Cleaned,big:Cleaned,busy:Cleaned,small:Cleaned", "without rules everything is cleaned as before");
+
+        // goal: 100 MB drive, 10 % free, 12 % wanted -> the 3 MB category is enough
+        var goalRules = new AutoCleanRules { Schedule = AutoCleanSchedule.Daily, UntilFreePercent = 12, SkipComingBack = false };
+        AutoCleanRun Goal(double share, bool preview, Func<double?>? measure = null, AutoCleanTrigger t = AutoCleanTrigger.Schedule) =>
+            AutoClean.Execute(AutoCats(), goalRules, new CleanOptions(), autoMem, share, t, preview, default, 100L << 20, measure);
+        Check(Acts(Goal(0.10, true)) == "back:SkippedEnough,big:Cleaned,busy:SkippedEnough,small:SkippedEnough", "goal: the largest first, stops when enough is free");
+        Check(Goal(0.12, true).NotNeeded != "" && Goal(0.5, true, null, AutoCleanTrigger.Manual).Items.All(i => i.Action == AutoCleanAction.Cleaned), "goal already met -> nothing; the button ignores it");
+        Check(Acts(Goal(0.10, false, () => 0.10)).Split(',').All(a => a.EndsWith(":Cleaned")) && !File.Exists(P("auto", "small", "f.bin")), "goal is measured: files on another drive do not count");
+        goalRules = goalRules with { SkipComingBack = true, UntilFreePercent = 9 };
+        Check(Acts(Goal(0.05, true)) == "back:SkippedEnough,big:Cleaned,busy:Cleaned,small:SkippedEnough", "returning caches go last");
+        goalRules = goalRules with { BelowFreePercent = 20, UntilFreePercent = 5 };
+        Check(Goal(0.15, true).NotNeeded == "", "a goal below the limit does not block the cleanup");
+
+        DateTime? Next(AutoCleanSchedule sch, string now, DayOfWeek day = DayOfWeek.Sunday) =>
+            AutoClean.NextRun(new() { Schedule = sch, Day = day }, DateTime.Parse(now, System.Globalization.CultureInfo.InvariantCulture));
+        Check(Next(AutoCleanSchedule.Daily, "2026-12-23 11:59") == new DateTime(2026, 12, 23, 12, 0, 0) && Next(AutoCleanSchedule.Daily, "2026-12-31 12:00") == new DateTime(2027, 1, 1, 12, 0, 0)
+              && Next(AutoCleanSchedule.Weekly, "2026-12-23 13:00") == new DateTime(2026, 12, 27, 12, 0, 0) && Next(AutoCleanSchedule.Weekly, "2026-12-23 13:00", DayOfWeek.Wednesday) == new DateTime(2026, 12, 30, 12, 0, 0)
+              && Next(AutoCleanSchedule.Monthly, "2026-12-01 11:00") == new DateTime(2026, 12, 1, 12, 0, 0) && Next(AutoCleanSchedule.Monthly, "2026-12-23 11:00") == new DateTime(2027, 1, 1, 12, 0, 0)
+              && Next(AutoCleanSchedule.Off, "2026-12-23 11:00") is null, "next run: daily, weekly, monthly, off");
+        string TaskText(string exe) => "\r\n" + AutoClean.TaskXml(new() { Schedule = AutoCleanSchedule.Daily, OnlyWhenIdle = true }, "PC\\me", exe) + "\r\n";
+        Check(AutoClean.ReadTask(TaskText(@"C:\P\Purgia.exe"), @"c:\p\purgia.EXE") == AutoCleanTaskState.Ok && AutoClean.ReadTask(TaskText(@"D:\Old\Purgia.exe"), @"C:\P\Purgia.exe") == AutoCleanTaskState.OtherProgram
+              && AutoClean.ReadTask(TaskText(@"C:\J?n\Purgia.exe"), @"C:\Ján\Purgia.exe") == AutoCleanTaskState.Ok && AutoClean.ReadTask("nonsense", "x") == AutoCleanTaskState.Unknown
+              && AutoClean.ReadTask(TaskText(@"C:\P\Purgia.exe").Replace("    <Enabled>true</Enabled>\n  </Settings>", "    <Enabled>false</Enabled>\n  </Settings>").Replace("    <Enabled>true</Enabled>\r\n  </Settings>", "    <Enabled>false</Enabled>\r\n  </Settings>"), @"C:\P\Purgia.exe") == AutoCleanTaskState.Disabled,
+            "deleted, disabled and foreign tasks are recognised");
+
+        var ns = System.Xml.Linq.XNamespace.Get("http://schemas.microsoft.com/windows/2004/02/mit/task");
+        System.Xml.Linq.XElement Task(AutoCleanRules r) => System.Xml.Linq.XDocument.Parse(AutoClean.TaskXml(r, @"PC\Ján & syn", @"C:\A & B\Purgia.exe")).Root!;
+        var weekly = Task(new() { Schedule = AutoCleanSchedule.Weekly, Day = DayOfWeek.Friday, Time = "7:5", OnlyWhenIdle = true, OnBattery = true });
+        Check(weekly.Descendants(ns + "Friday").Any() && weekly.Descendants(ns + "StartBoundary").Single().Value.EndsWith("T07:05:00") && weekly.Descendants(ns + "RunOnlyIfIdle").Single().Value == "true"
+              && weekly.Descendants(ns + "DisallowStartIfOnBatteries").Single().Value == "false" && weekly.Descendants(ns + "Command").Single().Value == @"C:\A & B\Purgia.exe", "weekly task: day, time, idle, battery, escaping");
+        var monthly = Task(new() { Schedule = AutoCleanSchedule.Monthly, Time = "nonsense" });
+        Check(monthly.Descendants(ns + "Months").Single().Elements().Count() == 12 && monthly.Descendants(ns + "December").Any() && monthly.Descendants(ns + "StartBoundary").Single().Value.EndsWith("T12:00:00")
+              && !monthly.Descendants(ns + "RunOnlyIfIdle").Any() && monthly.Descendants(ns + "DisallowStartIfOnBatteries").Single().Value == "true", "monthly task and the defaults");
+        Check(AutoCleanRules.From(new AppSettings { AutoCleanSchedule = "Weekly" }) is { Schedule: AutoCleanSchedule.Weekly, Day: DayOfWeek.Sunday, Time: "12:00", OnBattery: false } fromOld
+              && AutoClean.SameTask(fromOld, fromOld with { MinCategoryMb = 5 }) && !AutoClean.SameTask(fromOld, fromOld with { Day = DayOfWeek.Monday }), "settings of an older version keep their schedule");
+        Check(AutoClean.SafeCategories().All(c => c.Kind == CategoryKind.Files && c.Warning is null), "an own selection offers only safe categories");
+
+        var oldHistory = AutoCleanHistory.FilePath;
+        AutoCleanHistory.FilePath = P("autohist", "auto-clean.json");
+        for (int n = 0; n < 33; n++) AutoCleanHistory.Add(new AutoCleanRun { Utc = DateTime.UtcNow, Freed = n, Items = did.Items });
+        var hist2 = AutoCleanHistory.Load();
+        Check(hist2.Count == AutoCleanHistory.Keep && hist2[0].Freed == 32 && hist2[0].Items.Count == did.Items.Count && hist2[0].Items[0].Text == did.Items[0].Text, "history keeps the last 30 runs, newest first");
+        for (int n = 0; n < 40; n++) AutoCleanHistory.Add(new AutoCleanRun { NotNeeded = "not needed" });
+        Check(AutoCleanHistory.Load() is [{ NotNeeded: "not needed" }, { Freed: 32 }, ..], "days without a cleanup take only one line");
+        AutoCleanHistory.FilePath = oldHistory;
+    }
+
     Console.WriteLine("This PC and older data:");
     {
         // the real catalog of the PC the tests run on (on Windows: with everything installed there)

@@ -29,17 +29,20 @@ public partial class SettingsWindow : Window
         var exe = Environment.ProcessPath ?? "";
 
         // scheduled task
-        if (updated.AutoCleanSchedule != old.AutoCleanSchedule)
+        if (!AutoClean.SameTask(AutoCleanRules.From(updated), AutoCleanRules.From(old)))
         {
             try
             {
-                var schedule = Enum.Parse<AutoCleanSchedule>(updated.AutoCleanSchedule);
-                AutoClean.Schedule(schedule, exe);
+                AutoClean.Schedule(AutoCleanRules.From(updated), exe);
             }
             catch (Exception ex)
             {
                 Dialogs.Error($"Automatic cleanup could not be configured: {ex.Message}");
                 updated.AutoCleanSchedule = old.AutoCleanSchedule;
+                updated.AutoCleanTime = old.AutoCleanTime;
+                updated.AutoCleanDay = old.AutoCleanDay;
+                updated.AutoCleanOnlyIdle = old.AutoCleanOnlyIdle;
+                updated.AutoCleanOnBattery = old.AutoCleanOnBattery;
             }
         }
 

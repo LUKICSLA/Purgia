@@ -38,8 +38,22 @@ public sealed class AppSettings
     /// <summary>Number of live log lines (3 - 15)</summary>
     public int LiveLogLines { get; set; } = 10;
 
-    /// <summary>Auto-clean: Off / Daily / Weekly</summary>
+    /// <summary>Auto-clean: Off / Daily / Weekly / Monthly; the rest is explained in <see cref="SystemTools.AutoCleanRules"/></summary>
     public string AutoCleanSchedule { get; set; } = "Off";
+    public string AutoCleanTime { get; set; } = "12:00";
+    public DayOfWeek AutoCleanDay { get; set; } = DayOfWeek.Sunday;
+    public bool AutoCleanOnlyIdle { get; set; }
+    public bool AutoCleanOnBattery { get; set; }
+    public int AutoCleanBelowFreePercent { get; set; }
+    public int AutoCleanUntilFreePercent { get; set; }
+    public int AutoCleanMinCategoryMb { get; set; }
+    public bool AutoCleanSkipComingBack { get; set; } = true;
+    public bool AutoCleanSkipRunning { get; set; }
+    /// <summary>Show a notification with the result</summary>
+    public bool AutoCleanNotify { get; set; }
+    /// <summary>Use <see cref="AutoCleanCategories"/> instead of the selection on the Cleanup page</summary>
+    public bool AutoCleanOwnCategories { get; set; }
+    public Dictionary<string, bool> AutoCleanCategories { get; set; } = new();
 
     /// <summary>Context menu item</summary>
     public bool ExplorerContextMenu { get; set; }

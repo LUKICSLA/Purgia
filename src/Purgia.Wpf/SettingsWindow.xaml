@@ -232,12 +232,95 @@
                         <TextBlock Text="Automatic cleanup" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="Run" VerticalAlignment="Center" />
-                            <ComboBox ItemsSource="{Binding AutoCleanOptions}" SelectedIndex="{Binding AutoCleanIndex}" Width="220" Margin="8,0,0,0" />
+                            <ComboBox ItemsSource="{Binding AutoCleanOptions}" SelectedIndex="{Binding AutoCleanIndex}" Width="150" Margin="8,0,0,0" />
+                            <StackPanel Orientation="Horizontal" Visibility="{Binding IsAutoCleanWeekly, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="on" VerticalAlignment="Center" Margin="8,0" />
+                                <ComboBox ItemsSource="{Binding AutoCleanDays}" SelectedIndex="{Binding AutoCleanDayIndex}" Width="120" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Visibility="{Binding IsAutoCleanOn, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="at" VerticalAlignment="Center" Margin="8,0" />
+                                <ComboBox ItemsSource="{Binding AutoCleanTimes}" SelectedItem="{Binding AutoCleanTime}" Width="80" />
+                            </StackPanel>
                         </StackPanel>
-                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,6,0,0"
-                                   Text="A scheduled Windows task starts Purgia without a window and cleans the categories selected in Cleanup – except the Recycle Bin and categories with a warning. If the PC was off at that time, the cleanup runs at the next opportunity; it does not run on battery." />
-                        <TextBlock Text="{Binding AutoCleanCategoriesText}" Style="{StaticResource Muted}" FontSize="11" Margin="0,4,0,0" />
-                        <TextBlock Text="{Binding LastAutoCleanText, StringFormat='Last run: {0}'}" FontSize="12" Margin="0,6,0,0" />
+                        <StackPanel Visibility="{Binding IsAutoCleanOn, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,6,0,8"
+                                       Text="A scheduled Windows task starts Purgia without a window. If the PC was off at that time, it runs at the next opportunity." />
+                            <TextBlock Text="{Binding AutoCleanNextText}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8" />
+                            <Border Style="{StaticResource WarningBox}" Margin="0,0,0,8" Visibility="{Binding AutoCleanTaskProblem, Converter={StaticResource NullToCollapsed}}">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="Repair" Command="{Binding RepairAutoCleanCommand}" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding AutoCleanTaskProblem}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                </DockPanel>
+                            </Border>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <TextBlock Text="Only when less than" VerticalAlignment="Center" />
+                                <TextBox Text="{Binding AutoCleanBelowFreePercent}" Width="50" Margin="8,0" />
+                                <TextBlock Text="% of the system drive is free (0 = always)" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                <TextBlock Text="Stop as soon as" VerticalAlignment="Center" />
+                                <TextBox Text="{Binding AutoCleanUntilFreePercent}" Width="50" Margin="8,0" />
+                                <TextBlock Text="% is free (0 = clean everything)" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,0,0,8" Text="Starts with the largest categories, so the other caches stay and your applications stay fast." />
+                            <CheckBox IsChecked="{Binding AutoCleanOnlyIdle}" Content="Wait until nobody uses the PC for 10 minutes" />
+                            <CheckBox IsChecked="{Binding AutoCleanOnBattery}" Margin="0,6,0,0" Content="Run on battery too" />
+                            <CheckBox IsChecked="{Binding AutoCleanNotify}" Margin="0,6,0,0" Content="Show a notification with the result" />
+                        </StackPanel>
+
+                        <TextBlock Text="What it cleans" FontWeight="SemiBold" Margin="0,14,0,2" />
+                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,0,0,6"
+                                   Text="Also for the cleanup when the system drive runs low. Never the Recycle Bin and never categories with a warning." />
+                        <CheckBox IsChecked="{Binding AutoCleanSkipComingBack}" Content="Leave caches that are full again within a week – cleaning them has little effect" />
+                        <CheckBox IsChecked="{Binding AutoCleanSkipRunning}" Margin="0,6,0,0" Content="Leave caches of applications that are running" />
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <TextBlock Text="Leave categories smaller than" VerticalAlignment="Center" />
+                            <TextBox Text="{Binding AutoCleanMinCategoryMb}" Width="60" Margin="8,0" />
+                            <TextBlock Text="MB (0 = clean all)" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,4,0,8"
+                                   Text="With less than 10 % of free space, small and returning caches are cleaned too." />
+                        <CheckBox IsChecked="{Binding AutoCleanOwnCategories}" Content="Choose categories here instead of using the selection on the Cleanup page" />
+                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Margin="22,6,0,0" Height="170"
+                                Visibility="{Binding AutoCleanOwnCategories, Converter={StaticResource BoolToVis}}">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8,6">
+                                <ItemsControl ItemsSource="{Binding AutoCategories}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <CheckBox IsChecked="{Binding IsChecked}" Content="{Binding Name}" Margin="0,2" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Border>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                            <Button Content="Preview" Command="{Binding PreviewAutoCleanCommand}" ToolTip="Shows what it would clean with these settings. Deletes nothing." Margin="0,0,8,0" />
+                            <Button Content="Run now" Command="{Binding RunAutoCleanCommand}" />
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding AutoCleanResult, Converter={StaticResource NullToCollapsed}}" Margin="0,8,0,0">
+                            <TextBlock Text="{Binding AutoCleanResult}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <ScrollViewer MaxHeight="170" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{Binding AutoCleanResultLines}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate><TextBlock Text="{Binding Mode=OneWay}" FontSize="12" TextWrapping="Wrap" Margin="0,2" /></DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                        <TextBlock Text="{Binding LastAutoCleanText, StringFormat='Last run: {0}'}" FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap"
+                                   Visibility="{Binding LastAutoCleanText, Converter={StaticResource NullToCollapsed}}" />
+                        <StackPanel Visibility="{Binding HasAutoRuns, Converter={StaticResource BoolToVis}}" Margin="0,14,0,0">
+                            <TextBlock Text="{Binding AutoRunsText}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6" />
+                            <ComboBox ItemsSource="{Binding AutoCleanHistoryLines}" SelectedIndex="{Binding AutoRunIndex}" />
+                            <ScrollViewer MaxHeight="170" VerticalScrollBarVisibility="Auto" Margin="0,4,0,0">
+                                <ItemsControl ItemsSource="{Binding AutoRunLines}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate><TextBlock Text="{Binding Mode=OneWay}" Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,2" /></DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
 
                         <TextBlock Text="Explorer" Style="{StaticResource SectionTitle}" Margin="0,16,0,8" />
                         <CheckBox IsChecked="{Binding ExplorerContextMenu}" Content="Add “Analyze with Purgia” to the context menu of folders and drives" />

@@ -428,7 +428,7 @@ public sealed class DashboardViewModel : PageViewModel
             ? "Purgia has not deleted anything yet."
             : $"Purgia has freed {ByteSize.Format(st.StatsBytesFreed)} so far · {st.StatsFilesDeleted:N0} files · {st.StatsRuns} {Plural(st.StatsRuns, "cleanup", "cleanups", "cleanups")}" +
               (st.StatsLastRunUtc is { } last ? $" · last {last.ToLocalTime():d MMM yyyy HH:mm}" : "") +
-              (string.IsNullOrEmpty(st.LastAutoCleanText) ? "" : $"\nAutomatic cleanup: {st.LastAutoCleanText}");
+              (App.LastAutoClean() is { Length: > 0 } auto ? $"\nAutomatic cleanup: {auto}" : "");
 
         var low = Drives.Where(d => d.IsLow).Select(d => d.Name.TrimEnd('\\')).ToList();
         Summary = low.Count > 0
