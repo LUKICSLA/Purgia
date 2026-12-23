@@ -3,7 +3,10 @@
 # Purgia
 
 [![Build & test](https://github.com/LUKICSLA/Purgia/actions/workflows/ci.yml/badge.svg)](https://github.com/LUKICSLA/Purgia/actions/workflows/ci.yml)
+[![VirusTotal check](https://github.com/LUKICSLA/Purgia/actions/workflows/virustotal.yml/badge.svg)](https://github.com/LUKICSLA/Purgia/actions/workflows/virustotal.yml)
 [![Latest release](https://img.shields.io/github/v/release/LUKICSLA/Purgia)](https://github.com/LUKICSLA/Purgia/releases/latest)
+[![Stable downloads](https://img.shields.io/github/downloads/LUKICSLA/Purgia/Purgia-win-Setup.exe?displayAssetName=false&label=stable%20downloads)](https://github.com/LUKICSLA/Purgia/releases/latest)
+[![Nightly downloads](https://img.shields.io/github/downloads/LUKICSLA/Purgia/Purgia-nightly-Setup.exe?displayAssetName=false&label=nightly%20downloads&color=orange)](https://github.com/LUKICSLA/Purgia/releases)
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 Disk cleanup, analysis, file recovery, defragmentation, complete uninstall, secure erase, metadata removal and performance tools for Windows 10/11 in one free tool.
