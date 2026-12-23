@@ -98,6 +98,23 @@ h1 { font-size: clamp(3rem, 7.4vw, 5.6rem); font-weight: 750; line-height: 1.02;
 .btn-lg { padding: 17px 30px; font-size: 1.1rem; }
 .btn small { font-weight: 400; }
 
+/* Purgi sits on the top edge of the window and talks about the open page */
+.purgi { display: flex; justify-content: flex-end; align-items: flex-end; gap: 18px; padding-right: 32px; }
+.purgi svg { flex: none; display: block; width: 132px; height: 132px; margin-bottom: -1px; stroke-linecap: round; stroke-linejoin: round; }
+.purgi p { position: relative; display: grid; align-items: center; width: 380px; min-height: 76px; margin-bottom: 26px; padding: 12px 18px; font-size: .97rem; line-height: 1.45; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.purgi p::after { content: ""; position: absolute; left: -7px; top: 50%; width: 12px; height: 12px; margin-top: -6px; background: inherit; border: solid var(--line); border-width: 0 0 1px 1px; transform: rotate(45deg); }
+.purgi :is(.arm-wave, .arm-point, .arm-rest, .eyes-closed, .eyes-happy, .brows-worry, .mouth-smile, .mouth-open, .mouth-flat, .mouth-sad) { visibility: hidden; }
+.purgi:is([data-mood="hello"], [data-mood="happy"]) :is(.arm-wave, .mouth-open),
+.purgi[data-mood="point"] :is(.arm-point, .mouth-smile),
+.purgi[data-mood="idle"] :is(.arm-rest, .mouth-smile),
+.purgi[data-mood="think"] :is(.arm-rest, .mouth-flat),
+.purgi[data-mood="worry"] :is(.arm-rest, .mouth-sad, .brows-worry),
+.purgi[data-mood="happy"] .eyes-happy { visibility: visible; }
+.purgi[data-mood="happy"] .eyes-open, .purgi[data-mood="worry"] .brows-calm { visibility: hidden; }
+.purgi[data-mood="think"] .pupils { transform: translate(.4px, -1.4px); }
+.purgi[data-mood="point"] .pupils { transform: translate(1px, 0); }
+html:not(.js) .purgi { display: none; }
+
 /* App window */
 .app { display: grid; grid-template-columns: 244px 1fr; background: var(--surface); border-radius: 20px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--glow) 30%, var(--line)); box-shadow: 0 0 0 6px var(--edge), 0 40px 110px -30px color-mix(in srgb, var(--glow) 45%, transparent), 0 30px 60px -30px #0008; }
 .side { background: var(--side); color: var(--side-text); padding: 20px 12px; }
@@ -249,6 +266,9 @@ html:not(.js) .app { grid-template-columns: 1fr; }
   .get { padding: 36px 24px; }
   .safe-grid > div { padding: 26px 22px 12px; }
   .app { grid-template-columns: 1fr; }
+  .purgi { padding-right: 0; gap: 14px; }
+  .purgi svg { width: 96px; height: 96px; }
+  .purgi p { flex: 1; min-height: 108px; margin-bottom: 14px; padding: 10px 14px; font-size: .92rem; }
   .side { padding: 12px; }
   .side-brand { display: none; }
   .pages { grid-template-columns: 1fr 1fr; }
@@ -270,6 +290,10 @@ html:not(.js) .app { grid-template-columns: 1fr; }
 @media (prefers-reduced-motion: no-preference) {
   .ring { transition: --share 1.5s cubic-bezier(.2, .7, .2, 1); }
   .app { animation: arrive .7s cubic-bezier(.2, .7, .2, 1) backwards; }
+  .purgi { animation: arrive .7s cubic-bezier(.2, .7, .2, 1) backwards; }
+  .purgi[data-mood="hello"] .arm-wave { transform-origin: 80px 92px; animation: wave .52s 1s ease-in-out 4; }
+  .purgi:not([data-mood="happy"]) .eyes-open { animation: blink 5s infinite; }
+  .purgi:not([data-mood="happy"]) .eyes-closed { animation: blink-closed 5s infinite; }
   /* tour: the line under the current menu item runs out, then the next page opens */
   .stage::after { animation: spin 48s linear infinite; }
   .page { position: relative; }
@@ -292,6 +316,9 @@ html:not(.js) .app { grid-template-columns: 1fr; }
 }
 @property --share { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
 @keyframes arrive { from { transform: translateY(36px); } }
+@keyframes wave { 25% { transform: rotate(-7deg); } 75% { transform: rotate(7deg); } }
+@keyframes blink { 0%, 96% { visibility: visible; } 96.1%, 98.9% { visibility: hidden; } 99%, 100% { visibility: visible; } }
+@keyframes blink-closed { 0%, 96% { visibility: hidden; } 96.1%, 98.9% { visibility: visible; } 99%, 100% { visibility: hidden; } }
 @keyframes spin { to { transform: rotate(1turn); } }
 @keyframes tour-line { from { transform: scaleX(0); } }
 @keyframes show { from { opacity: 0; } }

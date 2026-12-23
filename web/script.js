@@ -23,7 +23,7 @@
     "guide.learn.t": "Učí sa, čo sa oplatí",
     "guide.learn": "Cache, ktorá sa za pár dní znova naplní, už na čistenie neodporúča. Čo sa naučí, ostáva v tvojom PC a dá sa to vymazať.",
     "guide.tour.t": "Prevedie ťa aplikáciou",
-    "guide.tour": "Krátka prehliadka vysvetlí, ako sa Purgia používa a na čo je každá stránka. Zabudovaná príručka sa otvorí pri stránke, na ktorej si (F1).",
+    "guide.tour": "Klikni v aplikácii na Purgi a povie ti, na čo je daná stránka a kde začať. Nechýba ani krátka prehliadka a zabudovaná príručka (F1).",
     "why": "Na väčšine počítačov sa nazbiera kopa samostatných nástrojov: čistič, analyzátor disku, program na obnovu, defragmentátor, odinštalátor, skartovačka súborov. Purgia je všetko v jednom a povie ti, čo z toho sa práve teraz oplatí otvoriť.",
     "feat.title": "Čo v nej nájdeš",
     "feat.sub": "Každá stránka najprv vysvetlí, čo urobí. Nič sa nezmaže bez toho, aby si to predtým videl.",
@@ -130,6 +130,7 @@
     document.documentElement.lang = lang;
     langBtn.textContent = lang === "sk" ? "EN" : "SK";
     renderDemo();
+    renderPurgi();
     renderFigures();
     syncTour();
   }
@@ -187,6 +188,27 @@
     statusEl.textContent = dict()[step ? "demo.done" : "demo.scanning"];
   }
 
+  /* ---------- Purgi: a word about the open page ---------- */
+  const SAYS = {
+    home: { mood: "hello", en: "Hi, I'm Purgi, your guide. Open any page and I'll tell you about it.", sk: "Ahoj, som Purgi, tvoja sprievodkyňa. Otvor hociktorú stránku a poviem ti o nej." },
+    clean: { mood: "point", en: "Look through the list first. Only what you tick is deleted.", sk: "Najprv si pozri zoznam. Zmaže sa len to, čo označíš." },
+    analyze: { mood: "think", en: "The bigger the box, the more space it takes. Start with the biggest one.", sk: "Čím väčší obdĺžnik, tým viac miesta zaberá. Začni tým najväčším." },
+    recover: { mood: "worry", en: "Deleted something by mistake? Don't save anything to that drive until you get it back.", sk: "Zmazal si niečo omylom? Neukladaj na ten disk nič, kým to nezískaš späť." },
+    defrag: { mood: "point", en: "Found a bad sector? Back up first, repair second.", sk: "Našiel sa chybný sektor? Najprv zálohuj, až potom opravuj." },
+    perf: { mood: "happy", en: "Apps put to sleep aren't gone. One click wakes them up again.", sk: "Uspané aplikácie nie sú preč. Jedným klikom ich zase zobudíš." },
+    uninst: { mood: "idle", en: "Uninstallers like to leave things behind. I'll show you what is left.", sk: "Odinštalátory po sebe rady niečo nechajú. Ukážem ti, čo zostalo." },
+    erase: { mood: "worry", en: "Careful, nobody can bring this back. Not even me.", sk: "Pozor, toto už nikto nevráti späť. Ani ja." },
+    priv: { mood: "point", en: "A photo can give away where you live. I'll remove the location and leave the picture alone.", sk: "Fotka môže prezradiť, kde bývaš. Polohu odstránim a obrázok nechám tak." },
+    more: { mood: "happy", en: "Turn on the monitor and it will tell you when space is running out.", sk: "Zapni si monitor a dá ti vedieť, keď začne dochádzať miesto." }
+  };
+  const purgiEl = document.getElementById("purgi");
+  let purgiPage = "home";
+  function renderPurgi() {
+    const s = SAYS[purgiPage];
+    purgiEl.dataset.mood = s.mood;
+    document.getElementById("purgi-says").textContent = s[lang] || s.en;
+  }
+
   /* ---------- Pages of the window: tabs with arrow keys ---------- */
   const tabs = [...document.querySelectorAll(".page")];
   const narrow = matchMedia("(max-width: 860px)");
@@ -200,6 +222,8 @@
       if (on && focus) t.focus({ preventScroll: narrow.matches });
     });
     play(document.getElementById("p-" + id));
+    purgiPage = id;
+    renderPurgi();
     // on a phone the page opens below the menu, so bring it into view
     if (focus && narrow.matches) document.querySelector(".panels").scrollIntoView({ block: "nearest" });
   }
