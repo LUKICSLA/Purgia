@@ -156,6 +156,7 @@ public sealed class MftIndex
             }
             LiveLog.Info($"File table of {drive[..2]} read in {sw.Elapsed.TotalSeconds:0.0} s: {index.FileCount:N0} files, {index.DirectoryCount:N0} folders");
             Log.Write($"MFT {drive}: {index.FileCount} files, {index.DirectoryCount} folders, {index.BadRecords} unreadable records, {sw.ElapsedMilliseconds} ms");
+            ActivityStore.Checked(index.FileCount);
             folder = record;
             if (_shared is not null) _shared[drive] = index;
             return index;

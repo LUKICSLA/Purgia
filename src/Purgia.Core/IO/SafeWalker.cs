@@ -1,4 +1,5 @@
 using System.IO.Enumeration;
+using Purgia.Core.Util;
 
 namespace Purgia.Core.IO;
 
@@ -28,6 +29,12 @@ public static class SafeWalker
     public static List<FsEntry> ReadDirectory(string directory, FileSystemEnumerable<FsEntry>.FindPredicate? include = null)
     {
         var list = new List<FsEntry>();
+        int files = 0;
+        bool Include(ref FileSystemEntry e)
+        {
+            if (!e.IsDirectory) files++;
+            return include is null || include(ref e);
+        }
         try
         {
             var enumerable = new FileSystemEnumerable<FsEntry>(
@@ -39,7 +46,7 @@ public static class SafeWalker
                     e.IsDirectory ? 0 : e.Length,
                     e.LastWriteTimeUtc.UtcDateTime,
                     e.Attributes),
-                Options) { ShouldIncludePredicate = include };
+                Options) { ShouldIncludePredicate = Include };
 
             foreach (var item in enumerable)
                 list.Add(item);
@@ -48,21 +55,29 @@ public static class SafeWalker
         {
             // inaccessible / missing / just deleted - ignore
         }
+        ActivityStore.Checked(files);
         return list;
     }
 
     /// <summary>Looks at direct children without creating their names and paths; what was seen before an error stays seen</summary>
     public static void VisitDirectory(string directory, FileSystemEnumerable<bool>.FindPredicate visit)
     {
+        int files = 0;
+        bool Visit(ref FileSystemEntry e)
+        {
+            if (!e.IsDirectory) files++;
+            return visit(ref e);
+        }
         try
         {
-            var enumerable = new FileSystemEnumerable<bool>(directory, (ref FileSystemEntry _) => true, Options) { ShouldIncludePredicate = visit };
+            var enumerable = new FileSystemEnumerable<bool>(directory, (ref FileSystemEntry _) => true, Options) { ShouldIncludePredicate = Visit };
             foreach (var _ in enumerable) { }
         }
         catch (Exception ex) when (IsIoNoise(ex))
         {
             // inaccessible / missing / just deleted - ignore
         }
+        ActivityStore.Checked(files);
     }
 
     public static bool IsReparsePoint(FileAttributes a) => (a & FileAttributes.ReparsePoint) != 0;

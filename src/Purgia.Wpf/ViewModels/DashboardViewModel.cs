@@ -67,7 +67,6 @@ public sealed class AdviceVm
 public sealed class DashboardViewModel : PageViewModel
 {
     private readonly MainViewModel _main;
-    private string _summary = "";
 
     public DashboardViewModel(MainViewModel main)
     {
@@ -110,8 +109,8 @@ public sealed class DashboardViewModel : PageViewModel
     public ObservableCollection<DriveVm> Drives { get; } = new();
     public ObservableCollection<QuickFindingVm> Findings { get; } = new();
 
-    private string _statsText = "";
-    public string StatsText { get => _statsText; private set => SetProperty(ref _statsText, value); }
+    private string _autoCleanText = "";
+    public string AutoCleanText { get => _autoCleanText; private set => SetProperty(ref _autoCleanText, value); }
 
     // ------------------------------------------------------------------ PC check: score, recommended steps, all results
     private AdviceInputs? _adviceInputs;
@@ -365,7 +364,6 @@ public sealed class DashboardViewModel : PageViewModel
             case HealthAction.Analyzer: _main.Navigate(_main.Analyzer); break;
         }
     }
-    public string Summary { get => _summary; private set => SetProperty(ref _summary, value); }
 
     public ICommand RefreshCommand { get; }
     public ICommand FreeUpCommand { get; }
@@ -421,13 +419,12 @@ public sealed class DashboardViewModel : PageViewModel
     /// <summary>The disks are read in the background - one that has to spin up first must not freeze the window</summary>
     private async Task RefreshAsync(bool fresh)
     {
-        ShowStats();
+        ShowAutoClean();
         IReadOnlyList<LocalDrive> drives;
         try { drives = await Task.Run(() => LocalDrives.Get(fresh)); }
         catch (Exception ex) { Log.Write("DRIVES " + ex.Message); return; }
 
         Drives.Clear();
-        long total = 0, free = 0;
         foreach (var d in drives.Where(d => d.Ready))
         {
             Drives.Add(new DriveVm
@@ -440,23 +437,9 @@ public sealed class DashboardViewModel : PageViewModel
                 Free = d.Free,
                 ForecastText = Forecast(d.Letter, d.Free),
             });
-            total += d.Total;
-            free += d.Free;
         }
 
-        var low = Drives.Where(d => d.IsLow).Select(d => d.Name.TrimEnd('\\')).ToList();
-        Summary = low.Count > 0
-            ? $"Drive {string.Join(", ", low)} is running out of space (less than 10 % free)."
-            : $"Total free {ByteSize.Format(free)} of {ByteSize.Format(total)}.";
     }
 
-    private void ShowStats()
-    {
-        var st = App.Settings;
-        StatsText = st.StatsRuns == 0
-            ? "Purgia has not deleted anything yet."
-            : $"Purgia has freed {ByteSize.Format(st.StatsBytesFreed)} so far · {st.StatsFilesDeleted:N0} files · {st.StatsRuns} {Plural(st.StatsRuns, "cleanup", "cleanups", "cleanups")}" +
-              (st.StatsLastRunUtc is { } last ? $" · last {last.ToLocalTime():d MMM yyyy HH:mm}" : "") +
-              (App.LastAutoClean() is { Length: > 0 } auto ? $"\nAutomatic cleanup: {auto}" : "");
-    }
+    public void ShowAutoClean() => AutoCleanText = AutoClean.StatusText(AutoCleanRules.From(App.Settings), AutoCleanHistory.Load(), DateTime.Now);
 }

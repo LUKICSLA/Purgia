@@ -6,8 +6,7 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
             <TextBlock Text="Overview" Style="{StaticResource PageTitle}" />
-            <TextBlock Text="{Binding Summary}" Style="{StaticResource PageSubtitle}" />
-            <TextBlock Text="{Binding StatsText}" Style="{StaticResource PageSubtitle}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding AutoCleanText}" Style="{StaticResource PageSubtitle}" />
 
             <!-- recommendations -->
             <Border tour:TourTarget.Id="advice" Style="{StaticResource Card}" Margin="0,18,0,0" Padding="22">

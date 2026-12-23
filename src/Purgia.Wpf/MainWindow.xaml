@@ -25,6 +25,7 @@
     <Window.Resources>
         <DataTemplate DataType="{x:Type vm:DashboardViewModel}"><views:DashboardView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:CleanerViewModel}"><views:CleanerView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:ActivityViewModel}"><views:ActivityView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:FreeSpaceViewModel}"><views:FreeSpaceView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:AnalyzerViewModel}"><views:AnalyzerView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:LargeFilesViewModel}"><views:LargeFilesView /></DataTemplate>

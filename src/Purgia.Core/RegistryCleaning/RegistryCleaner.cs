@@ -552,6 +552,7 @@ public static class RegistryCleaner
                 result.Errors.Add($"{issue.FullKey}: {ex.Message}");
             }
         }
+        ActivityStore.Count(ActivityCounter.RegistryFixed, result.Fixed);
         Log.Flush();
         return result;
     }

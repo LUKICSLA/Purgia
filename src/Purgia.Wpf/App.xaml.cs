@@ -43,7 +43,16 @@ public partial class App : Application
     {
         SyncWithStored();
         Settings.AddStats(bytes, files);
+        CountActivity(bytes, files);
         SettingsStore.Save(Settings);
+    }
+
+    /// <summary>The same numbers day by day (Activity page)</summary>
+    private static void CountActivity(long bytes, long files)
+    {
+        ActivityStore.Count(ActivityCounter.BytesFreed, bytes);
+        ActivityStore.Count(ActivityCounter.FilesDeleted, files);
+        if (bytes > 0 || files > 0) ActivityStore.Count(ActivityCounter.Cleanups);
     }
 
     /// <summary>Without a window everything on disk is newer than our copy; the window owns the settings and takes over only the counters</summary>
@@ -89,6 +98,7 @@ public partial class App : Application
     {
         Settings = SettingsStore.Load();
         ApplyRuntimeSettings();
+        ActivityStore.Enabled = true;
         CleanEngine.Cleaned += Purgia.Core.Analysis.AdvisorStore.OnCleaned; // window, monitor and automatic cleanup
         Log.Prune(Math.Max(1, Settings.KeepLogsDays));
 
@@ -296,6 +306,7 @@ public partial class App : Application
             var r = Task.Run(() => AutoClean.RunNow(Settings, AutoCleanTrigger.Schedule, CancellationToken.None)).GetAwaiter().GetResult();
             SyncWithStored(); // the cleanup took a while
             Settings.AddStats(r.Freed, r.Files);
+            CountActivity(r.Freed, r.Files);
             Settings.LastAutoCleanText = null; // the history has it
             if (Settings.AutoCleanNotify && r.NotNeeded.Length == 0) TrayMonitor.ShowOnce("Automatic cleanup", $"Purgia {r.Summary}.");
         }

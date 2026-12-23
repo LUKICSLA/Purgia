@@ -99,6 +99,12 @@ internal static class SelfTest
             }
         }
 
+        Step("activity");
+        vm.Navigate(vm.Activity);
+        foreach (var c in vm.Activity.Cards) { vm.Activity.Selected = c; await Idle(); }
+        for (int i = 0; i < vm.Activity.Periods.Count; i++) { vm.Activity.PeriodIndex = i; await Idle(); }
+        Check(vm.Activity.Chart.Count == 12 && vm.Activity.Cards.All(c => c.Capacity == 12), "activity charts for every period");
+
         Step("menu");
         var groups = TourContent.Build(vm).Where(s => s.Pages.Length > 0).ToList();
         vm.Navigate(vm.SecureErase);

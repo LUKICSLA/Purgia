@@ -250,7 +250,9 @@ public sealed class AppsViewModel : PageViewModel
                 await AppUninstaller.RunAsync(row.App, Silent, l => _live = l, ct);
                 waited = true;
             }, () => _live);
-            if (InstalledApps.StillInstalled(row.App) &&
+            bool gone = !InstalledApps.StillInstalled(row.App);
+            if (gone) ActivityStore.Count(ActivityCounter.ProgramsRemoved);
+            if (!gone &&
                 !Dialogs.Confirm($"{row.Name} still appears to be installed{(waited ? "" : " (Purgia stopped waiting)")}. The uninstaller may have been cancelled or may still be running.\n\nLook for its leftovers anyway?", "Uninstall"))
                 continue;
             done.Add(row);

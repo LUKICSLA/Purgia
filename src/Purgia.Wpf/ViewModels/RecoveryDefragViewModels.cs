@@ -795,6 +795,7 @@ public sealed class RecoveryViewModel : PageViewModel
                         if (r.File.ModifiedUtc > DateTime.MinValue.AddDays(1))
                             try { System.IO.File.SetLastWriteTimeUtc(path, r.File.ModifiedUtc); } catch { }
                         LiveLog.Done($"Recovered · {r.File.FullPath} → {path}");
+                        ActivityStore.Count(ActivityCounter.FilesRecovered);
                         ok++;
                         if (repair && r.File.Integrity != IntegrityState.Valid && FileRepair.CanRepair(System.IO.Path.GetExtension(path)))
                         {

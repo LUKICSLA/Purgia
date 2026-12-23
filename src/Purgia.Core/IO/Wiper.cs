@@ -147,6 +147,7 @@ public static class Wiper
             try { File.SetCreationTimeUtc(current, old); File.SetLastWriteTimeUtc(current, old); File.SetLastAccessTimeUtc(current, old); } catch (IOException) { }
             File.Delete(current);
             Log.Write($"SHRED {path}");
+            ActivityStore.Count(ActivityCounter.FilesErased);
             if (!ok) error = $"{path}: the read-back did not match - the drive may remap writes (SSD or a failing disk)";
             return true;
         }

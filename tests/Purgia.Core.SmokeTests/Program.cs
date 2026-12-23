@@ -686,6 +686,66 @@ try
         Check(LocalDrives.Get().All(d => d.Type is DriveType.Fixed or DriveType.Removable) && ReferenceEquals(LocalDrives.Get(), LocalDrives.Get()), "local drives are read once");
     }
 
+    Console.WriteLine("Activity:");
+    {
+        var oldPath = ActivityStore.FilePath;
+        var logs = P("actlogs");
+        Mk(P("actlogs", "purgia_2026-12-20_225000.log"), 0);
+        File.WriteAllLines(P("actlogs", "purgia_2026-12-20_225000.log"), new[]
+        {
+            @"22:50:00 DEL  C:\\a.tmp", @"22:50:01 DEL  C:\\b.tmp (read-only)", "22:50:02 --- freed 1.50 KB, deleted 2, skipped 0", "22:50:30 --- freed 2,00 MB, deleted 0, skipped 0",
+            "22:51:00 ERROR something", "   at Some.Method()", "00:10:00 REG  DeleteKey HKCU\\x", @"00:11:00 BIN  C:\\c.txt", "00:11:01 BIN  Recycle Bin emptied", "00:12:00 SLEEP Chat: 3 items off",
+            "00:12:01 SLEEP Idle: 0 items off", @"00:13:00 SHRED C:\\d.txt", @"00:13:01 SHRED folder C:\\d: 4 files", @"00:14:00 RECOVER D:\\e.jpg -> C:\\e.jpg", "00:15:00 === Deleting 3 items (permanently)",
+            "00:20:00 --- freed 0 B, deleted 0, skipped 5", @"23:00:00 DEL  C:\\later.tmp",
+        });
+        Mk(P("actlogs", "purgia_nonsense.log"), 5);
+        var d20 = new DateOnly(2026, 12, 20);
+        var d21 = new DateOnly(2026, 12, 21);
+        var log = ActivityStore.FromLogs(logs, new DateTime(2026, 12, 21, 22, 0, 0));
+        Check(log.Get(d20, ActivityCounter.FilesDeleted) == 2 && log.Get(d20, ActivityCounter.BytesFreed) == 1536 + (2 << 20) && log.Get(d20, ActivityCounter.Cleanups) == 1, "activity from the log: files, sizes with a dot or a comma, categories of one cleanup");
+        Check(log.Get(d21, ActivityCounter.RegistryFixed) == 1 && log.Get(d21, ActivityCounter.FilesDeleted) == 1 && log.Get(d21, ActivityCounter.AppsSlept) == 1 && log.Get(d21, ActivityCounter.FilesErased) == 1
+              && log.Get(d21, ActivityCounter.FilesRecovered) == 1 && log.Get(d21, ActivityCounter.Cleanups) == 1, "activity from the log: past midnight, and nothing this process counts itself");
+        Check(ActivityStore.FromLogs(P("no-such-folder"), DateTime.Now) is { Days.Count: 0 }, "activity: no log");
+
+        ActivityStore.FilePath = P("act", "activity.json");
+        ActivityStore.Count(ActivityCounter.FilesDeleted, 5);
+        Check(!File.Exists(ActivityStore.FilePath), "activity: nothing is counted until the app turns it on");
+        ActivityStore.Enabled = true;
+        var todayIs = DateOnly.FromDateTime(DateTime.Now);
+        Mk(ActivityStore.FilePath, 0);
+        File.WriteAllText(ActivityStore.FilePath, "{}"); // exists, so the real log is not read
+        ActivityStore.Count(ActivityCounter.FilesDeleted, 5);
+        ActivityStore.Count(ActivityCounter.FilesDeleted);
+        ActivityStore.Count(ActivityCounter.BytesFreed, -3);
+        for (int n = 0; n < 7; n++) Mk(P("actscan", "sub", n + ".txt"), 1);
+        Parallel.For(0, 50, _ => { SafeWalker.ReadDirectory(P("actscan", "sub"), (ref System.IO.Enumeration.FileSystemEntry e) => false); });
+        var act = ActivityStore.Load();
+        Check(act.Get(todayIs, ActivityCounter.FilesDeleted) == 6 && act.Get(todayIs, ActivityCounter.BytesFreed) == 0 && act.Get(todayIs, ActivityCounter.FilesChecked) == 350, $"activity is counted ({act.Get(todayIs, ActivityCounter.FilesChecked)} files checked)");
+        // what another Purgia process adds stays
+        File.WriteAllText(ActivityStore.FilePath, "{\"Days\":{\"2001-01-01\":{\"Cleanups\":9},\"" + todayIs.ToString("yyyy-MM-dd") + "\":{\"FilesDeleted\":100}}}");
+        ActivityStore.Count(ActivityCounter.FilesDeleted, 1);
+        act = ActivityStore.Load();
+        Check(act.Get(todayIs, ActivityCounter.FilesDeleted) == 101 && act.Days.Count == 1, "activity: processes add up, old days are forgotten");
+        File.WriteAllText(ActivityStore.FilePath, "{ broken");
+        Check(ActivityStore.Load().Days.Count == 0, "activity: a damaged file starts again");
+        ActivityStore.Enabled = false;
+        ActivityStore.FilePath = oldPath;
+
+        var data = new ActivityData { Days = { ["2026-02-28"] = new() { ["Cleanups"] = 1 }, ["2026-03-01"] = new() { ["Cleanups"] = 2 }, ["2026-03-15"] = new() { ["Cleanups"] = 4 }, ["2026-03-16"] = new() { ["Cleanups"] = 8 } } };
+        var days = ActivityChart.Columns(data, ActivityCounter.Cleanups, new DateOnly(2026, 3, 15), 30);
+        Check(days.Count == 30 && days[^1].Value == 4 && days.Sum(c => c.Value) == 7 && days[0].From == new DateOnly(2026, 2, 14), "chart by days");
+        var months = ActivityChart.Columns(data, ActivityCounter.Cleanups, new DateOnly(2026, 3, 15), 0, 12);
+        Check(months.Count == 12 && months[^1].Value == 6 && months[^2].Value == 1 && months[0].From == new DateOnly(2025, 4, 1), "chart by months");
+        bool grid = true;
+        foreach (var bytes in new[] { false, true })
+            for (long max = 1; max < long.MaxValue / 8; max = max * 5 / 3 + 1)
+            {
+                long step = ActivityChart.Step(max, bytes);
+                if (step < 1 || (max + step - 1) / step is < 1 or > 5) { grid = false; Console.WriteLine($"{max} {bytes} {step}"); }
+            }
+        Check(grid && ActivityChart.Step(4512, false) == 2000 && ActivityChart.Step(3L << 30, true) == 1L << 30 && ActivityChart.Step(3, false) == 1, "grid lines at round values");
+    }
+
     Console.WriteLine("Free up space:");
     {
         const long G = 1L << 30;
@@ -785,6 +845,12 @@ try
         Check(Acts(Goal(0.05, true)) == "back:SkippedEnough,big:Cleaned,busy:Cleaned,small:SkippedEnough", "returning caches go last");
         goalRules = goalRules with { BelowFreePercent = 20, UntilFreePercent = 5 };
         Check(Goal(0.15, true).NotNeeded == "", "a goal below the limit does not block the cleanup");
+
+        var weeklyRules = new AutoCleanRules { Schedule = AutoCleanSchedule.Weekly };
+        var ran = new DateTime(2026, 12, 20, 12, 0, 0, DateTimeKind.Local).ToUniversalTime();
+        var status = AutoClean.StatusText(weeklyRules, new AutoCleanRun[] { new() { Utc = ran.AddDays(3), Trigger = AutoCleanTrigger.Manual }, new() { Utc = ran.AddDays(2), NotNeeded = "not needed" }, new() { Utc = ran } }, new DateTime(2026, 12, 23, 13, 0, 0));
+        Check(status.Contains("20 ") && status.Contains("27 ") && !status.Contains("22 ") && !status.Contains("23 ") && AutoClean.StatusText(new(), Array.Empty<AutoCleanRun>(), DateTime.Now) is var none
+              && none.Contains("none yet") && none.Contains("not scheduled"), $"Overview: last and next automatic cleanup ({status.Replace("\n", " | ")})");
 
         DateTime? Next(AutoCleanSchedule sch, string now, DayOfWeek day = DayOfWeek.Sunday) =>
             AutoClean.NextRun(new() { Schedule = sch, Day = day }, DateTime.Parse(now, System.Globalization.CultureInfo.InvariantCulture));

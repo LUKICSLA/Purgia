@@ -244,6 +244,7 @@ public static class AppSleep
             }
         }
         Log.Write($"SLEEP {app.Name}: {off} items off");
+        if (off > 0) ActivityStore.Count(ActivityCounter.AppsSlept);
         return off;
     }
 

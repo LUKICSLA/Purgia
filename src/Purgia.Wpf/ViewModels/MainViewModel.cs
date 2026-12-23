@@ -29,6 +29,7 @@ public sealed class MainViewModel : ObservableObject
         EmptyFolders = new EmptyFoldersViewModel();
         Projects = new ProjectsViewModel();
         Registry = new RegistryViewModel();
+        Activity = new ActivityViewModel();
         Startup = new StartupViewModel();
         Performance = new PerformanceViewModel();
         Memory = new MemoryViewModel();
@@ -47,7 +48,7 @@ public sealed class MainViewModel : ObservableObject
 
         Pages = new ObservableCollection<PageViewModel>
         {
-            Dashboard, Cleaner, FreeSpace, Registry, Startup, Performance, Memory, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, Compression, InstallerCache, CloudFiles, FolderMover, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, SecureErase, Health, SurfaceScan, Tools,
+            Dashboard, Cleaner, FreeSpace, Registry, Activity, Startup, Performance, Memory, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, Compression, InstallerCache, CloudFiles, FolderMover, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, SecureErase, Health, SurfaceScan, Tools,
         };
         _currentPage = Dashboard;
 
@@ -90,6 +91,7 @@ public sealed class MainViewModel : ObservableObject
     public EmptyFoldersViewModel EmptyFolders { get; }
     public ProjectsViewModel Projects { get; }
     public RegistryViewModel Registry { get; }
+    public ActivityViewModel Activity { get; }
     public StartupViewModel Startup { get; }
     public AppsViewModel Apps { get; }
     public HealthViewModel Health { get; }
@@ -264,5 +266,6 @@ public sealed class MainViewModel : ObservableObject
         LiveLog.ApplySettings();
         OnPropertyChanged(nameof(ShowGuide));
         Dashboard.GuideChanged();
+        Dashboard.ShowAutoClean();
     }
 }

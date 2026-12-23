@@ -321,6 +321,17 @@ public static class AutoClean
         }
     }
 
+    /// <summary>When it last cleaned by itself and when it runs next, in two lines (Overview)</summary>
+    /// <param name="history">Newest first</param>
+    public static string StatusText(AutoCleanRules rules, IEnumerable<AutoCleanRun> history, DateTime now)
+    {
+        var last = history.FirstOrDefault(r => r.Trigger != AutoCleanTrigger.Manual && r.NotNeeded.Length == 0);
+        return "Last automatic cleanup: " + (last is null ? "none yet" : $"{last.Utc.ToLocalTime():dddd d MMM yyyy HH:mm}")
+            + "\nNext automatic cleanup: " + (NextRun(rules, now) is { } next
+                ? $"{next:dddd d MMM yyyy HH:mm}" + (rules.OnlyWhenIdle ? ", or later once nobody uses the PC" : "")
+                : "not scheduled – turn it on in Settings");
+    }
+
     // ------------------------------------------------------------------ what is cleaned
 
     /// <summary>Categories automatic cleanup may ever touch: no Recycle Bin, nothing with a warning</summary>

@@ -114,6 +114,8 @@ You don't have to know which page to open. When Purgia opens, it looks at the fr
 
 Everything stays on this PC in `%AppData%\Purgia\advisor.json`: category names, sizes, dates and which steps you took or put off. Turn it off or erase it in [Settings](topic:settings).
 
+At the top you see when [automatic cleanup](topic:monitoring) last cleaned and when it runs next.
+
 ## Drives
 
 Every drive with its used and free space. **Analyze usage** opens the [Disk analyzer](topic:analyzer) for that drive.
@@ -222,6 +224,23 @@ Every fix first creates a `.reg` file with the state before the change. On the *
 
 > [!NOTE]
 > Cleaning the registry does not make Windows noticeably faster – it removes clutter and broken references. Entries under HKLM need [administrator rights](topic:admin).
+"""),
+
+        new("activity", "Activity", "\uE9D2", """
+# Activity
+
+What Purgia did on this PC, as numbers and charts: files deleted, space freed, cleanups, files checked and more.
+
+1. Choose the period at the top right – 7, 30 or 90 days, or 12 months.
+2. Click a number to see it in the big chart, day by day.
+3. Point at a column to see the date and the exact value.
+
+- Work done by [automatic cleanup and the monitor](topic:monitoring) is counted too.
+- **Files checked** counts every file a scan has looked at. The same file is counted again in the next scan.
+- Days from before Purgia had this page are filled in from its log. The log does not know everything, so those days may show less.
+- Only numbers are stored, without names of files or programs. They stay on this PC for about a year.
+
+To see which files were deleted, open [Deletion history](topic:deletionhistory) or the log folder in [Settings](topic:settings).
 """),
 
         new("startup", "Startup", "\uE7E8", """
