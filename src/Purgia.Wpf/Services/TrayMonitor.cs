@@ -13,7 +13,7 @@ public sealed class TrayMonitor : IDisposable
     public const string MutexName = @"Local\Purgia.Tray";
     public const string ExitEventName = @"Local\Purgia.Tray.Exit";
 
-    private enum PendingAction { None, Check, Cleaner, OpenApp }
+    private enum PendingAction { None, Check, Cleaner, OpenApp, Disks }
 
     private readonly WinForms.NotifyIcon _icon;
     private readonly DispatcherTimer _slowTimer;
@@ -41,7 +41,7 @@ public sealed class TrayMonitor : IDisposable
         _icon.BalloonTipClicked += (_, _) => OnBalloonClicked();
 
         _slowTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(15) };
-        _slowTimer.Tick += (_, _) => { App.ReloadSettings(); App.RecordFreeSpace(); CheckLowSpace(); _ = CheckJunkAsync(); _ = KeepAppsAsleepAsync(); _ = CheckAppUpdateAsync(); };
+        _slowTimer.Tick += (_, _) => { App.ReloadSettings(); App.RecordFreeSpace(); CheckLowSpace(); _ = CheckJunkAsync(); _ = KeepAppsAsleepAsync(); _ = CheckAppUpdateAsync(); _ = CheckDisksAsync(); };
         _slowTimer.Start();
 
         _browserTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
@@ -122,6 +122,9 @@ public sealed class TrayMonitor : IDisposable
                 break;
             case PendingAction.Cleaner:
                 _openUi(OpenCleaner);
+                break;
+            case PendingAction.Disks:
+                _openUi(vm => vm.Navigate(vm.Health));
                 break;
             case PendingAction.OpenApp:
                 _openUi(null); // the update bar is shown once the window opens
@@ -232,6 +235,27 @@ public sealed class TrayMonitor : IDisposable
         }
         catch (Exception ex) { Log.Write("ERROR monitor: " + ex.Message); }
         finally { _junkCheckRunning = false; }
+    }
+
+    // ------------------------------------------------------------------ disks getting worse
+
+    private DateTime _lastDiskCheck = DateTime.MinValue;
+
+    private async Task CheckDisksAsync()
+    {
+        if (!App.Settings.MonitorDisks || DateTime.UtcNow - _lastDiskCheck < TimeSpan.FromHours(24)) return;
+        _lastDiskCheck = DateTime.UtcNow;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            var disks = await Purgia.Core.SystemTools.DiskHealth.QueryAsync(cts.Token);
+            var news = await Task.Run(() => Purgia.Core.SystemTools.DiskHistory.TakeNew(disks, DateTime.UtcNow));
+            if (news.Count > 0)
+                Notify(news[0].Finding.Level == Purgia.Core.SystemTools.DiskFindingLevel.Bad ? "A disk is failing" : "A disk needs attention",
+                    $"{news[0].Disk.Name}: {news[0].Finding.Title}. {news[0].Finding.Text}", PendingAction.Disks, WinForms.ToolTipIcon.Warning);
+            Log.Flush();
+        }
+        catch (Exception ex) { Log.Write("ERROR monitor disks: " + ex.Message); }
     }
 
     // ------------------------------------------------------------------ new Purgia version

@@ -39,6 +39,8 @@ public sealed record AdviceInputs
     public int? StartupEnabled { get; init; }
     /// <summary>Worst disk state: 0 healthy, 1 warning, 2 unhealthy, 3 unknown</summary>
     public int? WorstDiskLevel { get; init; }
+    /// <summary>What is wrong with that disk; empty = not known</summary>
+    public string DiskProblem { get; init; } = "";
     public int? OutdatedApps { get; init; }
     public IReadOnlyList<string> OtherLowDrives { get; init; } = Array.Empty<string>();
 }
@@ -79,11 +81,11 @@ public static class Advisor
 
         // a disk that is dying comes before everything else
         if (i.WorstDiskLevel == 2)
-            all.Add(new Advice("disk", AdviceSeverity.Critical, "Back up your data – a disk reports a failure",
-                "Windows marks a physical disk as unhealthy. Copy important files elsewhere before anything else.", AdviceAction.DiskHealth, "Show disk health", 100));
+            all.Add(new Advice("disk", AdviceSeverity.Critical, "Back up your data – a disk is failing",
+                i.DiskProblem.Length > 0 ? i.DiskProblem : "Windows marks a physical disk as unhealthy. Copy important files elsewhere before anything else.", AdviceAction.DiskHealth, "Show disk health", 100));
         else if (i.WorstDiskLevel == 1)
             all.Add(new Advice("disk", AdviceSeverity.Warning, "A disk needs attention",
-                "A disk reports a warning or high wear. Make sure you have a backup.", AdviceAction.DiskHealth, "Show disk health", 90));
+                i.DiskProblem.Length > 0 ? i.DiskProblem : "A disk reports a warning or high wear. Make sure you have a backup.", AdviceAction.DiskHealth, "Show disk health", 90));
 
         // space on the system drive
         double share = i.SystemTotalBytes > 0 ? (double)i.SystemFreeBytes / i.SystemTotalBytes : 1;

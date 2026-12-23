@@ -217,6 +217,8 @@
                         </StackPanel>
                         <CheckBox IsChecked="{Binding MonitorAutoCleanLowSpace}" Margin="22,4,0,0"
                                   Content="When the system drive runs low, clean it automatically (the automatic cleanup categories, at most every 6 h)" />
+                        <CheckBox IsChecked="{Binding MonitorDisks}" Margin="22,4,0,0"
+                                  Content="Check the disks once a day and warn when one gets worse" />
                         <CheckBox IsChecked="{Binding MonitorKeepAppsAsleep}" Margin="22,4,0,0"
                                   Content="Put sleeping apps back to sleep when they switch their startup entries, tasks or services on again" />
                         <CheckBox IsChecked="{Binding MonitorCleanBrowsersOnClose}" Margin="22,4,0,0"

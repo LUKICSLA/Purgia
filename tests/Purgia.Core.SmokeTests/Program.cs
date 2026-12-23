@@ -200,6 +200,90 @@ try
     var disks = DiskHealth.Parse("[{\"Name\":\"Samsung SSD 990 PRO\",\"MediaType\":\"SSD\",\"BusType\":\"NVMe\",\"HealthStatus\":\"Healthy\",\"Size\":2000398934016,\"Temperature\":41,\"Wear\":3,\"PowerOnHours\":1234,\"ReadErrors\":null},{\"Name\":\"WD\",\"MediaType\":\"HDD\",\"Size\":1000,\"Temperature\":null}]");
     Check(disks.Count == 2 && disks[0].Temperature == 41 && disks[0].Wear == 3 && disks[0].PowerOnHours == 1234 && disks[0].ReadErrors is null && !disks[1].HasCounters,
         "disk health parsing");
+    var nvme = new byte[512];
+    BitConverter.TryWriteBytes(nvme.AsSpan(1), (ushort)(273 + 44)); nvme[3] = 100; nvme[5] = 7;
+    BitConverter.TryWriteBytes(nvme.AsSpan(48), 40_000_000UL); BitConverter.TryWriteBytes(nvme.AsSpan(128), 5000UL);
+    Check(SmartReader.ParseNvme(nvme) is { Wear: 7, Temperature: 44, PowerOnHours: 5000, BytesWritten: 20_480_000_000_000 } && SmartReader.ParseNvme(new byte[512]) is null, "NVMe health log: wear, temperature, hours, data written");
+    var stat0 = new byte[512]; stat0[0] = 1; new byte[] { 4, 0, 1, 5, 7 }.CopyTo(stat0, 8);
+    var stat7 = new byte[512]; stat7[0] = 1; stat7[2] = 7; stat7[8] = 12; stat7[15] = 0xC0;
+    var stat1 = new byte[512]; stat1[0] = 1; stat1[2] = 1; BitConverter.TryWriteBytes(stat1.AsSpan(24), 1000L | 0xC0L << 56);
+    Check(SmartReader.StatisticsPages(stat0).SequenceEqual(new[] { 0, 1, 5, 7 }) && SmartReader.StatisticsPages(null).Count == 0 && SmartReader.Statistic(stat7, 7, 8) == 12 && SmartReader.Statistic(stat1, 1, 24) == 1000, "ATA device statistics");
+    stat7[15] = 0x80;
+    Check(SmartReader.Statistic(stat7, 7, 8) is null && SmartReader.Statistic(stat1, 7, 8) is null && SmartReader.Statistic(null, 7, 8) is null, "supported but not valid, another page, no answer -> unknown");
+    var smartData = new byte[512];
+    foreach (var (slot, id, value) in new[] { (0, 9, 99), (1, 177, 91), (2, 231, 35) }) { smartData[2 + slot * 12] = (byte)id; smartData[5 + slot * 12] = (byte)value; }
+    Check(SmartReader.AttributeWear("Samsung SSD 860 EVO 500GB", smartData) == 9 && SmartReader.AttributeWear("CT500MX500SSD1", smartData) is null && SmartReader.AttributeWear("Some SSD", smartData) is null, "SMART attribute only for a known manufacturer");
+    DiskHealthInfo Disk(string bus, string media, int? wear) => new() { BusType = bus, MediaType = media, Wear = wear };
+    Check(DiskHealth.Refine(Disk("SATA", "SSD", 0), null).Wear is null && DiskHealth.Refine(Disk("SATA", "SSD", 0), new SmartReading { Wear = 9 }).Wear == 9 && DiskHealth.Refine(Disk("SATA", "SSD", 5), null).Wear == 5
+          && DiskHealth.Refine(Disk("NVMe", "SSD", 0), null).Wear == 0 && DiskHealth.Refine(Disk("SATA", "HDD", 0), null).Wear is null, "a 0 % from Windows that only means 'unknown' is not shown");
+    Check(DiskHealth.Parse("[{\"DeviceId\":\"2\",\"Name\":\"x\"}]")[0].Number == 2, "disk number");
+    {
+        // more from the NVMe log
+        nvme[0] = 2; nvme[4] = 10; nvme[112] = 9; nvme[144] = 3; nvme[160] = 1; nvme[192] = 30; nvme[196] = 5; BitConverter.TryWriteBytes(nvme.AsSpan(224), 7200);
+        Check(SmartReader.ParseNvme(nvme) is { CriticalWarning: 2, Spare: 100, SpareLimit: 10, PowerCycles: 9, UnsafeShutdowns: 3, Uncorrectable: 1, HotMinutes: 35, ThrottledMinutes: 120 }, "NVMe health log: spare, heat, power cuts, errors");
+
+        byte[] Smart(params (int Id, int Value, long Raw)[] attributes)
+        {
+            var b = new byte[512];
+            for (int n = 0; n < attributes.Length; n++)
+            {
+                b[2 + n * 12] = (byte)attributes[n].Id; b[5 + n * 12] = (byte)attributes[n].Value;
+                BitConverter.GetBytes(attributes[n].Raw).AsSpan(0, 6).CopyTo(b.AsSpan(7 + n * 12));
+            }
+            return b;
+        }
+        var identify = new byte[512]; identify[152] = 0x0E; identify[154] = 0x04; // can 1.5/3/6, runs at 3
+        var hdd = SmartReader.FromAta("WDC WD10EZEX", true, Smart((5, 200, 0x0003_0000_0008), (12, 99, 77), (197, 200, 2), (198, 200, 1), (199, 200, 4)), identify, _ => null);
+        Check(hdd is { Wear: null, Reallocated: 8, Pending: 2, Uncorrectable: 1, CableErrors: 4, PowerCycles: 77, SataMaxSpeed: 3, SataSpeed: 2, SelfTestFailed: false }, "HDD: sectors, cable, connection");
+        var strange = SmartReader.FromAta("Some SSD", false, Smart((5, 1, 99), (197, 1, 99), (231, 35, 35)), null, _ => null);
+        Check(strange is { Wear: null, Reallocated: null, Pending: null, SataSpeed: null }, "SSD of an unknown manufacturer: no guessing");
+        var samsung = SmartReader.FromAta("Samsung SSD 860 EVO", false, Smart((177, 91, 100), (241, 99, 2_000_000), (235, 99, 12)), null, page => page switch { 0 => stat0, 1 => stat1, _ => null });
+        Check(samsung is { Wear: 9, BytesWritten: 512_000, UnsafeShutdowns: 12 } && SmartReader.FromAta("Samsung SSD 860 EVO", false, Smart((241, 99, 2000)), null, _ => null).BytesWritten == 1_024_000, "SSD: statistics first, attributes instead");
+
+        // self-test
+        var st = new byte[512]; st[363] = 0xF3;
+        Check(DiskSelfTest.ParseAta(st) is { Running: true, Percent: 70 }, "SATA self-test running");
+        st[363] = 0x70; Check(DiskSelfTest.ParseAta(st) is { Running: false, Failed: true }, "SATA self-test: read failure");
+        st[363] = 0x10; Check(DiskSelfTest.ParseAta(st) is { Running: false, Failed: false }, "an interrupted self-test is not a fault");
+        var nt = new byte[512]; nt[0] = 1; nt[1] = 40;
+        Check(DiskSelfTest.ParseNvme(nt) is { Running: true, Percent: 40 }, "NVMe self-test running");
+        nt[0] = 0; nt[4] = 0x17; Check(DiskSelfTest.ParseNvme(nt) is { Failed: true }, "NVMe self-test: failed segment");
+        nt[4] = 0x10; Check(DiskSelfTest.ParseNvme(nt) is { Failed: false, Running: false }, "NVMe self-test passed");
+        nt[4] = 0x0F; Check(DiskSelfTest.ParseNvme(nt) is null, "NVMe drive never tested");
+        var cmd = DiskSelfTest.NvmeCommand();
+        Check(cmd.Length == 144 && cmd[80] == 0x14 && cmd[120] == 1 && BitConverter.ToInt32(cmd, 24) == 64, "NVMe self-test command: short test only");
+
+        // history and findings
+        var oldDisks = DiskHistory.FilePath;
+        DiskHistory.FilePath = Path.Combine(Path.GetTempPath(), "purgia-disks-" + Guid.NewGuid().ToString("N") + ".json");
+        var day0 = new DateTime(2026, 11, 1, 12, 0, 0, DateTimeKind.Utc);
+        DiskHealthInfo Hdd(long re, long pending = 0, long cable = 0) => new() { Name = "HDD", Serial = "1", MediaType = "HDD", HealthStatus = "Healthy", Drive = new SmartReading { Reallocated = re, Pending = pending, CableErrors = cable } };
+        DiskHealthInfo Ask(DiskHealthInfo d, int day) => DiskHistory.Record(new[] { d }, day0.AddDays(day))[0];
+        string Found(DiskHealthInfo d) => string.Join(",", d.Findings.Select(f => $"{f.Id}:{f.Level}"));
+        Check(Found(Ask(Hdd(0, 0, 500), 0)) == "", "old cable errors alone are no problem");
+        Check(Found(Ask(Hdd(4, 0, 500), 5)) == "reallocated:Warning" , "new bad sectors -> warning");
+        var worse = Ask(Hdd(150, 2, 520), 10);
+        Check(Found(worse) == "pending:Bad,reallocated:Bad,cable:Warning" && Purgia.Core.Analysis.HealthScore.DiskLevel(worse) == 2 && worse.Findings[1].Title.Contains("150 more in 10 days"), $"growing fast -> failing although Windows says healthy ({Found(worse)})");
+        Check(DiskHistory.TakeNew(new[] { worse }, day0.AddDays(10)).Count == 3 && DiskHistory.TakeNew(new[] { worse }, day0.AddDays(11)).Count == 0 && DiskHistory.TakeNew(new[] { worse }, day0.AddDays(41)).Count == 3, "the monitor tells each problem once in 30 days");
+        Check(Purgia.Core.Analysis.HealthScore.DiskProblemText(new[] { worse }).StartsWith("HDD: 2 sectors cannot be read"), "the worst problem is named on Overview");
+        for (int n = 45; n <= 80; n += 5) worse = Ask(Hdd(150, 0, 520), n);
+        Check(Found(worse) == "reallocated:Info" && Purgia.Core.Analysis.HealthScore.DiskLevel(worse) == 0, $"unchanged for a month -> only a note ({Found(worse)})");
+
+        DiskHealthInfo Ssd(int wear, long gb) => new() { Name = "SSD", Serial = "2", MediaType = "SSD", BusType = "NVMe", HealthStatus = "Healthy", Wear = wear, BytesWritten = gb << 30, Drive = new SmartReading { Wear = wear, Spare = 100, SpareLimit = 10, HotMinutes = 0 } };
+        Check(Ask(Ssd(10, 10_000), 0) is { BytesPerDay: null, YearsLeft: null }, "no pace on the first day");
+        var pace = Ask(Ssd(10, 10_300), 10);
+        Check(Math.Abs(pace.BytesPerDay!.Value / (1L << 30) - 30) < 0.01 && pace.YearsLeft is > 8.4 and < 8.6 && pace.Findings.Count == 0, $"30 GB a day, {pace.YearsLeft:0.0} years left");
+        Check(Ask(Ssd(1, 10_600), 20).YearsLeft is null, "no estimate from 1 % of wear");
+        var weak = Ssd(95, 10_700) with { PcieSpeed = 3, PcieWidth = 2, PcieMaxSpeed = 3, PcieMaxWidth = 4, Drive = new SmartReading { Spare = 5, SpareLimit = 10, HotMinutes = 50 } };
+        Check(Found(Ask(weak, 21)) == "spare:Bad,wear:Warning,heat:Info,link:Info", "SSD: spare cells, wear, heat, fewer lanes");
+        Ask(new DiskHealthInfo { Name = "HDD", Serial = "1", MediaType = "HDD", Drive = null }, 80);
+        Check(DiskHistory.Load()["HDD|1"].Samples[^1].Values[DiskSample.Reallocated] == 150, "a reading without admin rights does not erase the better one");
+        for (int n = 81; n < 600; n++) DiskHistory.Record(new[] { Hdd(150) }, day0.AddDays(n));
+        Check(DiskHistory.Load()["HDD|1"].Samples.Count <= DiskHistory.KeepDays + 1, "history does not grow forever");
+        Check(Purgia.Core.Analysis.HealthScore.DiskLevel(new DiskHealthInfo()) == 3, "a disk without any data stays unknown");
+        File.Delete(DiskHistory.FilePath);
+        DiskHistory.FilePath = oldDisks;
+    }
     Check(DiskHealth.Parse("{\"Name\":\"Single\",\"Size\":5}").Count == 1 && DiskHealth.Parse("").Count == 0, "single disk / empty output");
     var auto = AutoClean.SelectCategories(new Dictionary<string, bool>());
     Check(auto.All(c => c.Kind == CategoryKind.Files && c.Warning is null && c.DefaultEnabled), "automatic cleanup: no Recycle Bin and no risky categories");

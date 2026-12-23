@@ -104,6 +104,8 @@ public sealed class AppSettings
     public List<SystemTools.SleepingApp> SleepingApps { get; set; } = new();
     /// <summary>Put sleeping apps back to sleep when they switch their background items on again</summary>
     public bool MonitorKeepAppsAsleep { get; set; } = true;
+    /// <summary>Read the state of the disks once a day and warn when it gets worse</summary>
+    public bool MonitorDisks { get; set; } = true;
 
     // ---- statistics (not settings, just stored state)
     public long StatsBytesFreed { get; set; }

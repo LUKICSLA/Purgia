@@ -50,6 +50,7 @@ public sealed class SettingsViewModel : ObservableObject
         MonitorCleanBrowsersOnClose = s.MonitorCleanBrowsersOnClose;
         MonitorAutoCleanLowSpace = s.MonitorAutoCleanLowSpace;
         MonitorKeepAppsAsleep = s.MonitorKeepAppsAsleep;
+        MonitorDisks = s.MonitorDisks;
         ThemeIndex = s.Theme switch { "light" => 1, "dark" => 2, _ => 0 };
         var auto = AutoCleanRules.From(s);
         AutoCleanIndex = (int)auto.Schedule;
@@ -146,6 +147,7 @@ public sealed class SettingsViewModel : ObservableObject
     public bool MonitorCleanBrowsersOnClose { get; set; }
     public bool MonitorAutoCleanLowSpace { get; set; }
     public bool MonitorKeepAppsAsleep { get; set; }
+    public bool MonitorDisks { get; set; }
 
     // ------------------------------------------------------------------ automatic cleanup
     private static readonly DayOfWeek[] WeekDays =
@@ -426,6 +428,7 @@ public sealed class SettingsViewModel : ObservableObject
         MonitorCleanBrowsersOnClose = MonitorCleanBrowsersOnClose,
         MonitorAutoCleanLowSpace = MonitorAutoCleanLowSpace,
         MonitorKeepAppsAsleep = MonitorKeepAppsAsleep,
+        MonitorDisks = MonitorDisks,
         Theme = ThemeIndex switch { 1 => "light", 2 => "dark", _ => "system" },
         AutoCleanSchedule = ((AutoCleanSchedule)Math.Max(0, AutoCleanIndex)).ToString(),
         AutoCleanTime = AutoCleanTime,

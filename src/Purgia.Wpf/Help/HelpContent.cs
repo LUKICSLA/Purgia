@@ -741,7 +741,28 @@ The drive Windows and Purgia run from, and drives with the page file, cannot be 
         new("health", "Disk health", "\uE95E", """
 # Disk health
 
-The state of your SSDs and hard drives according to Windows: **health**, **temperature**, **wear**, **power-on hours** and **errors**. Click **Refresh** to read it again.
+The state of your SSDs and hard drives according to Windows: **health**, **temperature**, **wear**, **data written**, **power-on hours** and **errors**. Click **Refresh** to read it again.
+
+**Wear** is the share of the rated life an SSD has used. Purgia asks the drive itself, because Windows shows 0 % also for drives that do not tell it. It is a whole number, so a drive stays **under 1 %** for a long time. **Not reported by the drive** means that neither the drive nor Windows gives a usable value – often with USB enclosures and some SATA brands. Run Purgia as administrator to read SATA drives.
+
+## What Purgia watches
+
+Purgia stores a few counters of each drive once a day, only on this PC. A number that **grows** says more than one that has been there for years, so the card warns about:
+
+- **bad, unreadable or unrepaired sectors** – back up your data; a growing number means the drive is failing,
+- **spare cells running out**, a drive that predicts its own failure or a self-test that found a fault,
+- **damaged transfers** over the SATA cable – usually the cable, not the drive,
+- **heat** – the drive slows down to protect itself; a heatsink or better airflow helps,
+- **a slower connection** than the drive can use – another port, slot or cable may help,
+- **unexpected power cuts** – often the power supply or switching the PC off without shutting down.
+
+After a few days it also shows how much you **write a day**, and once at least 3 % of the rated life is used, how long the rest lasts at that pace. **Details** list everything the drive reports, with the firmware and serial number for a warranty claim.
+
+Problems also appear in the steps on the [Overview](topic:dashboard), and the [monitor](topic:monitoring) checks the disks once a day.
+
+## Short test
+
+The drive tests itself in about 2 minutes. Your data is not changed and you can keep using the PC. It needs administrator rights, and not every drive offers it. Windows allows it on NVMe drives only about once in 10 minutes.
 
 ## Speed test
 
@@ -901,6 +922,7 @@ Show the live log in the bottom panel (3–15 lines). **Write the list of delete
 - **notify** when a drive has less free space than a limit,
 - **notify** when cache and temporary files exceed a size (checked every 6 hours),
 - **clean the system drive automatically** when it runs low (the automatic cleanup categories, at most every 6 hours),
+- **check the disks** once a day and warn when one gets worse (without administrator rights it sees NVMe drives and what Windows knows, not the counters of SATA drives),
 - **put sleeping apps back to sleep** when they switch their startup items on again (see [Performance](topic:performance)),
 - **clean a browser's cache after it is closed** – only the cache, never history, cookies or passwords.
 

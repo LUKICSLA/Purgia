@@ -19,6 +19,8 @@ public sealed record HealthInputs
     public int? StartupEnabled { get; init; }
     /// <summary>Worst disk state: 0 healthy, 1 warning, 2 unhealthy, 3 unknown</summary>
     public int? WorstDiskLevel { get; init; }
+    /// <summary>What is wrong with that disk; empty = not known</summary>
+    public string DiskProblem { get; init; } = "";
     public int? OutdatedApps { get; init; }
     public double? DaysUntilFull { get; init; }
     public IReadOnlyList<string> OtherLowDrives { get; init; } = Array.Empty<string>();
@@ -40,6 +42,7 @@ public static class HealthScore
         JunkBytes = Advisor.WorthCleaning(a, memory, nowUtc),
         StartupEnabled = a.StartupEnabled,
         WorstDiskLevel = a.WorstDiskLevel,
+        DiskProblem = a.DiskProblem,
         OutdatedApps = a.OutdatedApps,
         OtherLowDrives = a.OtherLowDrives,
     });
@@ -88,8 +91,8 @@ public static class HealthScore
         // disks
         items.Add(i.WorstDiskLevel switch
         {
-            2 => new HealthItem("A disk reports a failure", "Windows marks a physical disk as unhealthy. Back up important data now.", HealthLevel.Bad, 35, HealthAction.DiskHealth, "Show disk health"),
-            1 => new HealthItem("A disk needs attention", "A disk reports a warning or high wear. Make sure you have a backup.", HealthLevel.Warning, 15, HealthAction.DiskHealth, "Show disk health"),
+            2 => new HealthItem("A disk is failing", i.DiskProblem.Length > 0 ? i.DiskProblem : "Windows marks a physical disk as unhealthy. Back up important data now.", HealthLevel.Bad, 35, HealthAction.DiskHealth, "Show disk health"),
+            1 => new HealthItem("A disk needs attention", i.DiskProblem.Length > 0 ? i.DiskProblem : "A disk reports a warning or high wear. Make sure you have a backup.", HealthLevel.Warning, 15, HealthAction.DiskHealth, "Show disk health"),
             0 => new HealthItem("Disks are healthy", "All physical disks report a healthy state.", HealthLevel.Good, 0),
             _ => new HealthItem("Disk state unknown", "Windows did not report the state of the disks.", HealthLevel.Unknown, 0, HealthAction.DiskHealth, "Show disk health"),
         });
@@ -116,12 +119,22 @@ public static class HealthScore
         return new HealthReport(score, grade, ordered);
     }
 
-    /// <summary>Windows HealthStatus -> 0 healthy, 1 warning, 2 unhealthy, 3 unknown</summary>
-    public static int DiskLevel(DiskHealthInfo d) => d.HealthStatus switch
+    /// <summary>Windows HealthStatus and what the drive says -> 0 healthy, 1 warning, 2 unhealthy, 3 unknown</summary>
+    public static int DiskLevel(DiskHealthInfo d)
     {
-        "Healthy" => d.Wear >= 90 ? 1 : 0,
-        "Warning" => 1,
-        "Unhealthy" => 2,
-        _ => 3,
-    };
+        int found = d.Findings.Count == 0 ? 0 : (int)d.Findings.Max(f => f.Level);
+        int windows = d.HealthStatus switch
+        {
+            "Healthy" => d.Wear >= 90 ? 1 : 0,
+            "Warning" => 1,
+            "Unhealthy" => 2,
+            _ => found > 0 ? 0 : 3,
+        };
+        return Math.Max(windows, found);
+    }
+
+    /// <summary>"Samsung SSD 970: Spare cells are running out. Back up…"; empty = no problem</summary>
+    public static string DiskProblemText(IEnumerable<DiskHealthInfo> disks) =>
+        disks.SelectMany(d => d.Findings.Where(f => f.Level != DiskFindingLevel.Info).Select(f => (d.Name, Finding: f)))
+            .OrderByDescending(x => x.Finding.Level).Select(x => $"{x.Name}: {x.Finding.Title}. {x.Finding.Text}").FirstOrDefault() ?? "";
 }

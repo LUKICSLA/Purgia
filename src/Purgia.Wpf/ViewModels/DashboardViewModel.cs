@@ -219,9 +219,12 @@ public sealed class DashboardViewModel : PageViewModel
             try { return (int?)StartupManager.List().Count(x => x.Enabled); }
             catch (Exception ex) { LiveLog.Warn("Startup programs: " + ex.Message); return null; }
         }, ct);
+        var diskProblem = "";
         var diskTask = WithTimeout(async t =>
         {
-            var levels = (await DiskHealth.QueryAsync(t)).Select(HealthScore.DiskLevel).Where(l => l < 3).ToList();
+            var disks = await DiskHealth.QueryAsync(t);
+            diskProblem = HealthScore.DiskProblemText(disks);
+            var levels = disks.Select(HealthScore.DiskLevel).Where(l => l < 3).ToList();
             return levels.Count == 0 ? null : levels.Max();
         }, TimeSpan.FromSeconds(30), ct);
         var updatesTask = !withUpdates ? Task.FromResult<int?>(null) : WithTimeout(async t =>
@@ -255,6 +258,7 @@ public sealed class DashboardViewModel : PageViewModel
             DownloadsFolder = Found(QuickKind.Downloads)?.Target,
             StartupEnabled = startupTask.Result,
             WorstDiskLevel = diskTask.Result,
+            DiskProblem = diskProblem,
             // the quiet check does not ask winget - keep what the last full check found
             OutdatedApps = withUpdates ? updatesTask.Result : _adviceInputs?.OutdatedApps,
             OtherLowDrives = findings.Where(f => f.Kind == QuickKind.LowDrive && f.Target is not null)

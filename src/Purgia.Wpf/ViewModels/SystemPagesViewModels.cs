@@ -194,11 +194,19 @@ public sealed class StartupViewModel : PageViewModel
 
 // ======================================================================== Disk health
 
-public sealed class DiskHealthVm
+public sealed record DiskDetail(string Label, string Value);
+
+public sealed class DiskHealthVm : ObservableObject
 {
     private static readonly bool Elevated = Admin.IsElevated;
 
-    public DiskHealthVm(DiskHealthInfo d) => Info = d;
+    public DiskHealthVm(DiskHealthInfo d)
+    {
+        Info = d;
+        Details = BuildDetails(d).ToList();
+        ToggleDetailsCommand = new RelayCommand(() => ShowDetails = !ShowDetails);
+        TestCommand = new AsyncCommand(TestAsync, () => !_testing);
+    }
     public DiskHealthInfo Info { get; }
 
     public string Name => string.IsNullOrWhiteSpace(Info.Name) ? "Disk" : Info.Name;
@@ -210,13 +218,7 @@ public sealed class DiskHealthVm
     }.Where(s => !string.IsNullOrWhiteSpace(s) && s != "Unspecified"));
 
     /// <summary>0 healthy, 1 warning, 2 unhealthy, 3 unknown</summary>
-    public int Level => Info.HealthStatus switch
-    {
-        "Healthy" => Info.Wear >= 90 ? 1 : 0,
-        "Warning" => 1,
-        "Unhealthy" => 2,
-        _ => 3,
-    };
+    public int Level => Purgia.Core.Analysis.HealthScore.DiskLevel(Info);
 
     public string LevelKey => Level switch { 0 => "ok", 1 => "warn", 2 => "bad", _ => "unknown" };
 
@@ -224,7 +226,7 @@ public sealed class DiskHealthVm
     {
         0 => "Healthy",
         1 => "Warning",
-        2 => "Unhealthy – back up your data",
+        2 => "Back up your data",
         _ => "Unknown state",
     };
 
@@ -234,7 +236,84 @@ public sealed class DiskHealthVm
 
     public bool HasWear => Info.Wear is not null;
     public double WearShare => Math.Clamp((Info.Wear ?? 0) / 100.0, 0, 1);
-    public string WearText => Info.Wear is { } w ? $"{w} % of rated life used" : "—";
+    public string WearText => Info.Wear switch
+    {
+        0 => "under 1 % of rated life used",
+        { } w => $"{w} % of rated life used",
+        _ when Info.MediaType == "HDD" => "— (SSDs only)",
+        _ => Elevated ? "not reported by the drive" : "—",
+    };
+
+    public string WrittenText => Info.BytesWritten is not { } b || b <= 0 ? "—"
+        : ByteSize.Format(b) + (Info.BytesPerDay is { } day ? $" · {ByteSize.Format((long)day)} a day" : "");
+
+    public IReadOnlyList<DiskFinding> Findings => Info.Findings;
+
+    // ------------------------------------------------------------------ details
+    private bool _showDetails;
+    public bool ShowDetails
+    {
+        get => _showDetails;
+        set { if (SetProperty(ref _showDetails, value)) OnPropertyChanged(nameof(DetailsText)); }
+    }
+    public string DetailsText => ShowDetails ? "Hide details" : "Details";
+    public ICommand ToggleDetailsCommand { get; }
+    public IReadOnlyList<DiskDetail> Details { get; }
+
+    /// <summary>Only what the drive really says</summary>
+    private static IEnumerable<DiskDetail> BuildDetails(DiskHealthInfo d)
+    {
+        var o = d.Drive;
+        if (d.YearsLeft is { } y) yield return new("Rated life left", y > 20 ? "over 20 years at this pace" : y < 1 ? "under a year at this pace" : $"about {y:0} {(y < 1.5 ? "year" : "years")} at this pace");
+        if (o?.Spare is { } spare) yield return new("Spare cells", $"{spare} %");
+        if (o?.Reallocated is { } re) yield return new(d.MediaType == "HDD" ? "Replaced bad sectors" : "Replaced blocks", $"{re:N0}");
+        if (o?.Pending is { } p) yield return new("Unreadable sectors", $"{p:N0}");
+        if (o?.Uncorrectable is { } u) yield return new("Unrepaired errors", $"{u:N0}");
+        if (o?.CableErrors is { } c) yield return new("Damaged transfers", $"{c:N0}");
+        if (o?.HotMinutes is { } h) yield return new("Too hot", DiskFindings.Hours(h) + " in total");
+        if (o?.ThrottledMinutes is { } t and > 0) yield return new("Slowed by heat", DiskFindings.Hours(t) + " in total");
+        if (o?.SataSpeed is { } s) yield return new("Connection", "SATA " + DiskFindings.SataText(s));
+        if (d is { PcieSpeed: { } ps, PcieWidth: { } pw }) yield return new("Connection", DiskFindings.PcieText(ps, pw));
+        if (o?.PowerCycles is { } pc) yield return new("Switched on", $"{pc:N0}×");
+        if (o?.UnsafeShutdowns is { } us) yield return new("Unexpected power cuts", $"{us:N0}");
+        if (d.Firmware.Length > 0) yield return new("Firmware", d.Firmware);
+        if (d.Serial.Length > 0) yield return new("Serial number", d.Serial);
+    }
+
+    // ------------------------------------------------------------------ short test of the drive
+    private bool _testing;
+    private string _testText = "";
+    public string TestText { get => _testText; private set => SetProperty(ref _testText, value); }
+    public bool CanTest => Elevated && Info.Drive is not null && Info.Number is not null;
+    public ICommand TestCommand { get; }
+
+    private async Task TestAsync()
+    {
+        int disk = Info.Number!.Value;
+        _testing = true;
+        try
+        {
+            TestText = "Starting the test…";
+            var state = await Task.Run(() => DiskSelfTest.Read(disk, Info.BusType));
+            if (state is not { Running: true }) // one may run already, started before a refresh
+            {
+                var error = await Task.Run(() => DiskSelfTest.Start(disk, Info.BusType));
+                if (error.Length > 0) { TestText = error; return; }
+            }
+            var until = DateTime.UtcNow.AddMinutes(15);
+            do
+            {
+                await Task.Delay(4000);
+                state = await Task.Run(() => DiskSelfTest.Read(disk, Info.BusType));
+                if (state is { Running: true }) TestText = $"Testing… {state.Percent} %. You can keep using the PC.";
+            }
+            while (state is { Running: true } && DateTime.UtcNow < until);
+            TestText = state is null ? "The drive did not give a result." : state.Running ? "The test is still running. Come back later." : state.Text;
+            LiveLog.Add(state is { Failed: true } ? LiveKind.Warning : LiveKind.Info, $"{Name}: self-test – {TestText}");
+        }
+        catch (Exception ex) { TestText = ex.Message; }
+        finally { _testing = false; CommandManager.InvalidateRequerySuggested(); }
+    }
 
     public string PowerOnText => Info.PowerOnHours is { } h and > 0
         ? $"{h:N0} h (≈ {h / 24.0 / 365.0:0.0} years)"
@@ -244,7 +323,7 @@ public sealed class DiskHealthVm
         ? "—"
         : $"read {Info.ReadErrors ?? 0:N0} · write {Info.WriteErrors ?? 0:N0}";
 
-    public string? Note => Info.HasCounters ? null
+    public string? Note => Info.HasCounters && (Elevated || Info.Wear is not null || Info.MediaType == "HDD") ? null
         : Elevated ? "The disk does not provide detailed data (temperature, wear)."
         : "Temperature, wear and power-on hours are shown after running Purgia as administrator.";
 }
@@ -326,6 +405,7 @@ public sealed class HealthViewModel : PageViewModel
                 Disks.Add(vm);
                 LiveLog.Add(vm.Level == 0 ? LiveKind.Done : vm.Level == 3 ? LiveKind.Info : LiveKind.Warning,
                     $"{vm.Name}: {vm.HealthText}" + (d.Temperature is { } t and > 0 ? $", {t} °C" : ""));
+                foreach (var f in d.Findings) LiveLog.Add(f.Level == DiskFindingLevel.Info ? LiveKind.Info : LiveKind.Warning, $"{vm.Name}: {f.Title}. {f.Text}");
             }
             StatusText = list.Count == 0 ? "Could not read disk data." : $"Disks loaded: {list.Count}";
         });
