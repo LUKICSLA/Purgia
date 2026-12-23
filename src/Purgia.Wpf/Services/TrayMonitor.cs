@@ -13,7 +13,7 @@ public sealed class TrayMonitor : IDisposable
     public const string MutexName = @"Local\Purgia.Tray";
     public const string ExitEventName = @"Local\Purgia.Tray.Exit";
 
-    private enum PendingAction { None, QuickCheck, Cleaner, OpenApp }
+    private enum PendingAction { None, Check, Cleaner, OpenApp }
 
     private readonly WinForms.NotifyIcon _icon;
     private readonly DispatcherTimer _slowTimer;
@@ -66,10 +66,10 @@ public sealed class TrayMonitor : IDisposable
     {
         var menu = new WinForms.ContextMenuStrip();
         menu.Items.Add("Open Purgia", null, (_, _) => _openUi(null));
-        menu.Items.Add("Quick check", null, (_, _) => _openUi(vm =>
+        menu.Items.Add("Check this PC", null, (_, _) => _openUi(vm =>
         {
             vm.Navigate(vm.Dashboard);
-            if (vm.Dashboard.QuickCheckCommand.CanExecute(null)) vm.Dashboard.QuickCheckCommand.Execute(null);
+            if (vm.Dashboard.CheckCommand.CanExecute(null)) vm.Dashboard.CheckCommand.Execute(null);
         }));
         menu.Items.Add("Clean now…", null, (_, _) => _openUi(OpenCleaner));
         menu.Items.Add(new WinForms.ToolStripSeparator());
@@ -96,11 +96,11 @@ public sealed class TrayMonitor : IDisposable
         _pending = PendingAction.None;
         switch (action)
         {
-            case PendingAction.QuickCheck:
+            case PendingAction.Check:
                 _openUi(vm =>
                 {
                     vm.Navigate(vm.Dashboard);
-                    if (vm.Dashboard.QuickCheckCommand.CanExecute(null)) vm.Dashboard.QuickCheckCommand.Execute(null);
+                    if (vm.Dashboard.CheckCommand.CanExecute(null)) vm.Dashboard.CheckCommand.Execute(null);
                 });
                 break;
             case PendingAction.Cleaner:
@@ -136,8 +136,8 @@ public sealed class TrayMonitor : IDisposable
                 if (_lowSpaceNotified.TryGetValue(d.Name, out var last) && DateTime.UtcNow - last < TimeSpan.FromHours(12)) continue;
                 _lowSpaceNotified[d.Name] = DateTime.UtcNow;
                 Notify($"Drive {d.Name.TrimEnd('\\')} is running out of space",
-                    $"Only {ByteSize.Format(d.AvailableFreeSpace)} left. Click for a quick check of what can be freed.",
-                    PendingAction.QuickCheck, WinForms.ToolTipIcon.Warning);
+                    $"Only {ByteSize.Format(d.AvailableFreeSpace)} left. Click to see what can be freed.",
+                    PendingAction.Check, WinForms.ToolTipIcon.Warning);
             }
             catch { }
         }
@@ -158,8 +158,8 @@ public sealed class TrayMonitor : IDisposable
             _lowSpaceNotified[drive] = DateTime.UtcNow;
             Notify($"Drive {drive.TrimEnd('\\')} was low on space",
                 $"Purgia cleaned cache and temporary files and freed {ByteSize.Format(r.BytesFreed)}. Free now: {ByteSize.Format(free)}." +
-                (free < limit ? " It is still low – click for a quick check of what else can be freed." : ""),
-                free < limit ? PendingAction.QuickCheck : PendingAction.None, free < limit ? WinForms.ToolTipIcon.Warning : WinForms.ToolTipIcon.Info);
+                (free < limit ? " It is still low – click to see what else can be freed." : ""),
+                free < limit ? PendingAction.Check : PendingAction.None, free < limit ? WinForms.ToolTipIcon.Warning : WinForms.ToolTipIcon.Info);
         }
         catch (Exception ex) { Log.Write("ERROR low space auto-clean: " + ex.Message); }
         finally { _lowSpaceCleaning = false; }

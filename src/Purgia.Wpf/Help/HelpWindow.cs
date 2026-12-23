@@ -85,8 +85,13 @@ internal sealed class HelpWindow : Window
         };
 
         var left = new DockPanel { Margin = new Thickness(12, 14, 12, 12) };
+        var tour = new Button { Content = "Take the tour", Margin = new Thickness(0, 0, 0, 8), HorizontalAlignment = HorizontalAlignment.Right, ToolTip = "Shows in the main window what each page is for" };
+        tour.Click += (_, _) => StartTour();
         var top = new StackPanel();
-        top.Children.Add(_back);
+        var firstRow = new Grid();
+        firstRow.Children.Add(_back);
+        firstRow.Children.Add(tour);
+        top.Children.Add(firstRow);
         top.Children.Add(_search);
         top.Children.Add(_searchHint);
         DockPanel.SetDock(top, Dock.Top);
@@ -106,6 +111,16 @@ internal sealed class HelpWindow : Window
         PreviewKeyDown += OnKey;
         PreviewMouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1) { GoBack(); e.Handled = true; } };
         Loaded += (_, _) => _search.Focus();
+    }
+
+    /// <summary>The guided tour runs in the main window</summary>
+    private void StartTour()
+    {
+        if (Application.Current.MainWindow is not MainWindow { IsVisible: true } main) return;
+        Close();
+        if (main.WindowState == WindowState.Minimized) main.WindowState = WindowState.Normal;
+        main.Activate();
+        main.StartTour();
     }
 
     private static ListBoxItem NavItem(HelpTopic t)

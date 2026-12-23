@@ -60,6 +60,12 @@ public sealed class AppSettings
     /// <summary>Check for updates at startup</summary>
     public bool CheckForAppUpdates { get; set; } = true;
 
+    /// <summary>Look for recommendations when the window opens</summary>
+    public bool AdvisorOnStart { get; set; } = true;
+
+    /// <summary>Remember how fast cleaned categories fill up again</summary>
+    public bool AdvisorLearn { get; set; } = true;
+
     /// <summary>Update channel: "stable" = published releases, "nightly" = automatic nightly builds</summary>
     public string UpdateChannel { get; set; } = "stable";
 
@@ -118,8 +124,7 @@ public static class SettingsStore
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    public static string Folder { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Purgia");
+    public static string Folder { get; } = AppFolders.Settings;
 
     public static string FilePath => Path.Combine(Folder, "settings.json");
 

@@ -226,12 +226,16 @@ public sealed class AnalyzerViewModel : PageViewModel
             var result = await Task.Run(() => DiskAnalyzer.Analyze(root, smallLimit, progress, ct), ct);
 
             // comparison with the previous analysis
-            var previous = SnapshotStore.Load(result.Root.FullPath);
-            var current = SnapshotStore.Create(result.Root);
-            SnapshotStore.Save(current);
+            var (previous, growth) = await Task.Run(() =>
+            {
+                var before = SnapshotStore.Load(result.Root.FullPath);
+                var current = SnapshotStore.Create(result.Root);
+                SnapshotStore.Save(current);
+                return (before, before is null ? [] : SnapshotStore.TopGrowth(before, current, 40, 10L * 1024 * 1024));
+            }, ct);
             if (previous is not null)
             {
-                foreach (var g in SnapshotStore.TopGrowth(previous, current, 40, 10L * 1024 * 1024))
+                foreach (var g in growth)
                     Growth.Add(new GrowthRowVm { Item = g });
                 previous.Sizes.TryGetValue(result.Root.FullPath, out var beforeTotal);
                 long diff = result.Root.Size - beforeTotal;

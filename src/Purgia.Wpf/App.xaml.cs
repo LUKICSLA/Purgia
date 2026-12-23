@@ -47,6 +47,7 @@ public partial class App : Application
     private static void ApplyRuntimeSettings()
     {
         Log.Enabled = Settings.WriteLog;
+        Purgia.Core.Analysis.AdvisorStore.Learn = Settings.AdvisorLearn;
         Deleter.SecureMethod = Settings.SecureDeleteAll ? WipeMethods.Get(Settings.SecureDeleteWipe) : null;
         ScanTuning.MaxThreads = Settings.ScanThreads;
         ScanTuning.SetSkippedDirectories(Settings.SkipVirtualizedFolders
@@ -68,6 +69,7 @@ public partial class App : Application
     {
         Settings = SettingsStore.Load();
         ApplyRuntimeSettings();
+        CleanEngine.Cleaned += Purgia.Core.Analysis.AdvisorStore.OnCleaned; // window, monitor and automatic cleanup
         Log.Prune(Math.Max(1, Settings.KeepLogsDays));
 
         DispatcherUnhandledException += OnUnhandled;
@@ -75,6 +77,13 @@ public partial class App : Application
         ThemeManager.Apply(ThemeManager.Parse(Settings.Theme));
 
         var args = e.Args;
+        if (SelfTest.IsRequested(args))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            SelfTest.Run(this);
+            return;
+        }
+
         if (args.Any(a => a.Equals("--auto-clean", StringComparison.OrdinalIgnoreCase)))
         {
             RunAutoClean();
@@ -110,9 +119,15 @@ public partial class App : Application
         RecordFreeSpace();
         var window = new MainWindow();
         MainWindow = window;
-        ShowWhatsNewWhenReady(window);
+        // started for one task from Explorer - don't scan next to it and don't cover it with the tour
+        bool forTask = args.Any(a => a.StartsWith("--", StringComparison.Ordinal));
+        ShowNewsWhenReady(window, withTour: !forTask);
         window.Show();
-        if (window.DataContext is ViewModels.MainViewModel mainVm) _ = mainVm.CheckAppUpdateAsync();
+        if (window.DataContext is ViewModels.MainViewModel mainVm)
+        {
+            _ = mainVm.CheckAppUpdateAsync();
+            if (!forTask) _ = mainVm.Dashboard.AdviseOnStartAsync();
+        }
         RefreshIntegrations();
 
         EraseQueue.StartServer(path => Current.Dispatcher.BeginInvoke(() =>
@@ -145,13 +160,17 @@ public partial class App : Application
         Text: "TextBrush", Muted: "MutedBrush", Link: "AccentTextBrush",
         PrimaryButtonStyle: "AccentButton");
 
-    /// <summary>First start of the main window after an update: the automatically generated release notes of the new version (shown once)</summary>
-    private static void ShowWhatsNewWhenReady(Window window) =>
+    /// <summary>First start of the main window after an update: the automatically generated release notes of the new version (shown once).
+    /// Then the guided tour, once for every user, new or existing. One after the other: the release notes are a modal window.</summary>
+    private static void ShowNewsWhenReady(MainWindow window, bool withTour) =>
         window.ContentRendered += (_, _) => window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
         {
-            if (ReleaseNotes.TakeForStartup() is not { } info) return;
-            Log.Write($"UPDATE showing release notes {info.PreviousVersion ?? "?"} -> {info.Version}");
-            WhatsNewWindow.ShowFor(window, "Purgia", info, WhatsNewLook, UpdateService.RepoUrl);
+            if (ReleaseNotes.TakeForStartup() is { } info)
+            {
+                Log.Write($"UPDATE showing release notes {info.PreviousVersion ?? "?"} -> {info.Version}");
+                WhatsNewWindow.ShowFor(window, "Purgia", info, WhatsNewLook, UpdateService.RepoUrl);
+            }
+            if (withTour && window.IsVisible && Tour.TourSeen.TakeFirst()) window.StartTour();
         }));
 
     /// <summary>"What's new" (sidebar version, Settings › Purgia updates): the release notes of the running version, any time</summary>
@@ -213,12 +232,13 @@ public partial class App : Application
         }
         var w = new MainWindow();
         Current.MainWindow = w;
-        ShowWhatsNewWhenReady(w);
+        ShowNewsWhenReady(w, withTour: then is null);
         w.Loaded += (_, _) =>
         {
             if (w.DataContext is not ViewModels.MainViewModel vm) return;
             then?.Invoke(vm);
             _ = vm.CheckAppUpdateAsync();
+            if (then is null) _ = vm.Dashboard.AdviseOnStartAsync();
         };
         w.Show();
         w.Activate();
@@ -309,6 +329,7 @@ public partial class App : Application
     {
         Log.Write("CRASH " + e.Exception);
         Log.Flush();
+        if (Dialogs.Intercept is not null) { SelfTest.Unhandled(e.Exception); e.Handled = true; return; }
         Dialogs.Error("An unexpected error occurred:\n\n" + e.Exception.Message);
         e.Handled = true;
     }

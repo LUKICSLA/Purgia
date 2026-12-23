@@ -83,8 +83,7 @@ public static class RegistryCleaner
     private static readonly RegistryHive HKCU = RegistryHive.CurrentUser;
     private static readonly RegistryHive HKLM = RegistryHive.LocalMachine;
 
-    public static string BackupDirectory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Purgia", "registry-backups");
+    public static string BackupDirectory { get; } = Path.Combine(Util.AppFolders.Data, "registry-backups");
 
     // ================================================================== Catalog
 

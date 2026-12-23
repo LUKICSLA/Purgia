@@ -20,9 +20,13 @@ Purgia frees disk space and keeps Windows tidy: it cleans cache and temporary fi
 
 Purgia never sends your data anywhere. The only network requests are the optional check for new Purgia versions and – only when you click **Check** on the Drivers page – Windows Update and NVIDIA's driver lookup.
 
+## New here?
+
+Click **Take the tour** at the top left of this window. It shows in the main window how Purgia is used and what each page is for. It opens by itself once, on the first start of a version that has it; Esc closes it.
+
 ## Quick start
 
-1. Open **Overview** and click **Quick check** – in a few seconds you see how much cache, Recycle Bin, hiberfil.sys, Windows.old and Downloads take up. See [Overview](topic:dashboard).
+1. Open **Overview** – **Recommended for this PC** tells you what is worth doing right now and why. **Show all results** lists how much cache, Recycle Bin, hiberfil.sys, Windows.old and Downloads take up. See [Overview](topic:dashboard).
 2. Go to **Cleanup**, keep the **Recommended** categories, click **Analyze** and then **Clean**. See [Cleanup](topic:cleaner).
 3. For more space, try **Deep scan** on the Cleanup page and the pages **Disk analyzer**, **Large files** and **Duplicates**.
 4. If something important was deleted by mistake, go to **File recovery** as soon as possible. See [File recovery](topic:recovery).
@@ -95,13 +99,17 @@ Click **Run as administrator** at the bottom left of the window. Purgia restarts
 
 The start page: your drives at a glance and the fastest ways to free space.
 
-## Quick check
+## Recommended for this PC
 
-**Quick check** looks in a few seconds at the usual suspects – cache and temporary files, the Recycle Bin, `hiberfil.sys`, Windows.old, the Downloads folder and nearly full drives. **Analyze and clean** opens [Cleanup](topic:cleaner) and immediately analyzes the selected categories – you still confirm before anything is deleted.
+You don't have to know which page to open. When Purgia opens, it looks at the free space and how fast it shrinks, cache, the Recycle Bin, Windows.old, Downloads, startup programs and the state of the disks, and shows **up to three steps** – the most important first, each with the reason and a button that takes you to the right page. If nothing needs doing, it says so. Nothing is changed or deleted without you.
 
-## PC health check
+- **The score** from 0 to 100 sums up free space and its trend, cache worth cleaning, startup programs, the state of the disks and outdated programs. Whatever costs points has a recommended step.
+- **Show all results** opens the details: what the score is made of, including what is fine, and where space can be freed (cache, Recycle Bin, `hiberfil.sys`, Windows.old, Downloads).
+- **Check again** repeats the check and also asks winget for outdated programs. The automatic check does not use the network.
+- **Not now** hides a step for a week, the next time for a month and then for half a year. It returns sooner if the problem gets worse. Serious problems, such as a failing disk, can't be hidden.
+- **It learns.** After a cleanup Purgia notices how fast each category fills up again. A cache that is back within a week is no longer counted, because cleaning it has little effect – [Cleanup](topic:cleaner) marks it too. If it stays small after a later cleanup, it counts again.
 
-**Check PC health** gives a score from 0 to 100 based on free space, junk files, startup programs, the disk's SMART state, outdated programs and maintenance. Every finding has a one-click fix or a link to the page that solves it.
+Everything stays on this PC in `%AppData%\Purgia\advisor.json`: category names, sizes, dates and which steps you took or put off. Turn it off or erase it in [Settings](topic:settings).
 
 ## Drives
 
@@ -863,6 +871,12 @@ Treat folders with only desktop.ini / Thumbs.db as empty, and the Disk analyzer'
 ## Purgia updates
 
 **Check for a new version at startup**, **Check now** and **What's new**. The **Update channel**: *Stable* (published releases) or *Nightly* (built automatically every night when there are new changes). Switching back to Stable offers the newest stable version, even when it is lower than the nightly one. Only a small delta package is downloaded.
+
+## Recommendations
+
+- **Check what to recommend when Purgia opens and after a cleanup** – the steps at the top of [Overview](topic:dashboard).
+- **Learn from cleanups** which caches come back too fast to be worth cleaning.
+- **Forget what Purgia learned** erases this memory, including the steps you put off.
 
 ## Smart monitoring and automatic cleanup
 

@@ -20,15 +20,8 @@ public sealed class DeepScanOptions
 
     public IReadOnlyList<string> Exclusions { get; init; } = Array.Empty<string>();
 
-    internal bool IsExcluded(string path)
-    {
-        foreach (var ex in Exclusions)
-        {
-            if (string.IsNullOrWhiteSpace(ex)) continue;
-            try { if (PathSafety.IsSameOrUnder(path, ex)) return true; } catch { }
-        }
-        return false;
-    }
+    private PathFilter? _filter;
+    internal bool IsExcluded(string path) => (_filter ??= new PathFilter(Exclusions)).Contains(path);
 }
 
 /// <summary>

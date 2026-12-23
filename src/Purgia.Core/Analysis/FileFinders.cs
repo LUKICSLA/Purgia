@@ -24,12 +24,13 @@ public static class LargeFileFinder
     {
         progress.Phase = "Searching for large files";
         LiveLog.Section($"Large files over {ByteSize.Format(minBytes)}: {root}");
+        var excluded = new PathFilter(exclusions);
         var heap = new PriorityQueue<FsEntry, long>();
-        foreach (var f in SafeWalker.EnumerateFiles(root, "*", true, ct, d => { progress.CurrentPath = d; LiveLog.Scan(d); }))
+        foreach (var f in SafeWalker.EnumerateFiles(root, "*", true, ct, d => { progress.CurrentPath = d; LiveLog.Scan(d); }, excluded))
         {
             Interlocked.Increment(ref progress.Scanned);
             if (f.Length < minBytes) continue;
-            if (IsExcluded(f.Path, exclusions)) continue;
+            if (excluded.Contains(f.Path)) continue;
 
             if (heap.Count < topN || (heap.TryPeek(out _, out var min) && f.Length > min))
                 LiveLog.Info($"Found  {ByteSize.Format(f.Length)}  {f.Path}");
@@ -46,16 +47,6 @@ public static class LargeFileFinder
         list.Reverse();
         LiveLog.Done($"Done: {list.Count:N0} large files, {ByteSize.Format(list.Sum(x => x.Length))} in total");
         return list;
-    }
-
-    internal static bool IsExcluded(string path, IReadOnlyList<string> exclusions)
-    {
-        foreach (var e in exclusions)
-        {
-            if (string.IsNullOrWhiteSpace(e)) continue;
-            try { if (PathSafety.IsSameOrUnder(path, e)) return true; } catch { }
-        }
-        return false;
     }
 }
 
@@ -80,12 +71,13 @@ public static class DuplicateFinder
         // 1) group by size
         progress.Phase = "Scanning files";
         LiveLog.Section($"Duplicates: {root}");
+        var excluded = new PathFilter(exclusions);
         var bySize = new Dictionary<long, List<FsEntry>>();
-        foreach (var f in SafeWalker.EnumerateFiles(root, "*", true, ct, d => { progress.CurrentPath = d; LiveLog.Scan(d); }))
+        foreach (var f in SafeWalker.EnumerateFiles(root, "*", true, ct, d => { progress.CurrentPath = d; LiveLog.Scan(d); }, excluded))
         {
             Interlocked.Increment(ref progress.Scanned);
             if (f.Length < Math.Max(1, minBytes)) continue;
-            if (LargeFileFinder.IsExcluded(f.Path, exclusions)) continue;
+            if (excluded.Contains(f.Path)) continue;
             if (!bySize.TryGetValue(f.Length, out var l)) bySize[f.Length] = l = new List<FsEntry>();
             l.Add(f);
         }
@@ -93,7 +85,7 @@ public static class DuplicateFinder
         var candidates = bySize.Values.Where(l => l.Count > 1).ToList();
         // hard links to the same data are one file, not duplicates
         if (OperatingSystem.IsWindows())
-            candidates = candidates.Select(CollapseHardLinks).Where(l => l.Count > 1).ToList();
+            candidates = candidates.Select(l => CollapseHardLinks(l, ct)).Where(l => l.Count > 1).ToList();
         var parallel = ScanTuning.Parallel(ct);
 
         // 2) partial fingerprint
@@ -152,12 +144,15 @@ public static class DuplicateFinder
         return ordered;
     }
 
-    private static List<FsEntry> CollapseHardLinks(List<FsEntry> files)
+    private static List<FsEntry> CollapseHardLinks(List<FsEntry> files, CancellationToken ct)
     {
         var seen = new HashSet<(uint, ulong)>();
         var list = new List<FsEntry>();
         foreach (var f in files)
+        {
+            ct.ThrowIfCancellationRequested();
             if (HardLinks.FileId(f.Path) is not { } id || seen.Add((id.Volume, id.Index))) list.Add(f);
+        }
         return list;
     }
 
@@ -228,11 +223,12 @@ public static class EmptyFolderFinder
         progress.Phase = "Searching for empty folders";
         LiveLog.Section($"Empty folders: {root}");
         var result = new List<string>();
+        var excluded = new PathFilter(exclusions);
         foreach (var child in SafeWalker.ReadDirectory(root))
         {
             if (!child.IsDirectory || SafeWalker.IsReparsePoint(child.Attributes)) continue;
             if (ScanTuning.IsSkipped(child.Path)) continue;
-            Visit(child.Path, ignoreJunk, exclusions, progress, result, ct);
+            Visit(child.Path, ignoreJunk, excluded, progress, result, ct);
         }
         result.Sort(StringComparer.OrdinalIgnoreCase);
         LiveLog.Done($"Done: {result.Count:N0} empty folders");
@@ -240,7 +236,7 @@ public static class EmptyFolderFinder
     }
 
     /// <summary>Returns true if the folder is (recursively) empty</summary>
-    private static bool Visit(string dir, bool ignoreJunk, IReadOnlyList<string> exclusions, FinderProgress progress,
+    private static bool Visit(string dir, bool ignoreJunk, PathFilter excluded, FinderProgress progress,
         List<string> result, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -248,11 +244,9 @@ public static class EmptyFolderFinder
         Interlocked.Increment(ref progress.Scanned);
         LiveLog.Scan(dir);
 
-        bool excludedOrSystem = LargeFileFinder.IsExcluded(dir, exclusions) || !PathSafety.CanUserDelete(dir, true, out _);
-
         var entries = SafeWalker.ReadDirectory(dir);
         bool empty = true;
-        var emptyChildren = new List<string>();
+        int before = result.Count; // everything added from here on lies below this folder
 
         foreach (var e in entries)
         {
@@ -260,8 +254,7 @@ public static class EmptyFolderFinder
             if (e.IsDirectory && ScanTuning.IsSkipped(e.Path)) { empty = false; continue; }
             if (e.IsDirectory)
             {
-                if (Visit(e.Path, ignoreJunk, exclusions, progress, result, ct)) emptyChildren.Add(e.Path);
-                else empty = false;
+                if (!Visit(e.Path, ignoreJunk, excluded, progress, result, ct)) empty = false;
             }
             else if (!(ignoreJunk && IsJunk(e.Name)))
             {
@@ -269,10 +262,10 @@ public static class EmptyFolderFinder
             }
         }
 
-        if (empty && !excludedOrSystem && IsAccessible(dir))
+        if (empty && !excluded.Contains(dir) && PathSafety.CanUserDelete(dir, true, out _) && IsAccessible(dir))
         {
             // whole subtree empty - the parent is enough
-            result.RemoveAll(r => emptyChildren.Any(c => PathSafety.IsSameOrUnder(r, c)));
+            result.RemoveRange(before, result.Count - before);
             result.Add(dir);
             LiveLog.Info("Empty  " + dir);
             return true;

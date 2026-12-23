@@ -11,8 +11,7 @@ public static class Log
 
     public static bool Enabled { get; set; } = true;
 
-    public static string LogDirectory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Purgia", "logs");
+    public static string LogDirectory { get; } = Path.Combine(AppFolders.Data, "logs");
 
     public static string? CurrentFile { get; private set; }
 

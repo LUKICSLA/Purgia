@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
+using Purgia.Core.Analysis;
 using Purgia.Core.Cleaning;
 using Purgia.Core.IO;
 using Purgia.Core.SystemTools;
@@ -76,6 +77,10 @@ public sealed class CategoryItemVm : ObservableObject
     public string CountText => _size is null ? "" : $"{_count:N0} {(Category.Kind == CategoryKind.RecycleBin ? "items" : "files")}";
 
     public string Status { get => _status; set => SetProperty(ref _status, value); }
+
+    private string? _historyText;
+    /// <summary>"Came back within 3 days…" – learned from earlier cleanups</summary>
+    public string? HistoryText { get => _historyText; set => SetProperty(ref _historyText, value); }
 
     public string? RunningText => Scan is { RunningProcesses.Count: > 0 } s
         ? "Running: " + string.Join(", ", s.RunningProcesses) + " – locked files will be skipped"
@@ -214,8 +219,18 @@ public sealed class CleanerViewModel : PageViewModel
             }
             Groups.Add(gvm);
         }
+        ShowHistory(AdvisorStore.Load());
         SelectedItem = Groups.FirstOrDefault()?.Items.FirstOrDefault();
         UpdateSummaryFromScans();
+    }
+
+    /// <summary>Marks categories that filled up again soon after the last cleanup</summary>
+    private void ShowHistory(AdvisorMemory memory)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var i in AllItems)
+            i.HistoryText = App.Settings.AdvisorLearn && memory.CameBackIn(i.Category.Id, now) is { } days
+                ? $"Came back within {(days <= 1 ? "a day" : $"{Math.Ceiling(days):0} days")} last time – cleaning it has little effect" : null;
     }
 
     private void OnItemChecked(CategoryItemVm item)
@@ -264,6 +279,9 @@ public sealed class CleanerViewModel : PageViewModel
                 RefreshGroups();
             }
             UpdateSummaryFromScans();
+            var sizes = items.Where(i => i.Category.Kind == CategoryKind.Files && i.Scan is not null)
+                .Select(i => (i.Category.Id, i.Scan!.TotalBytes)).ToList();
+            ShowHistory(await Task.Run(() => AdvisorStore.Observe(sizes)));
             StatusText = "Analysis finished.";
         }, () => _livePath, () => _liveProgress);
         _liveProgress = double.NaN;

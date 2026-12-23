@@ -372,22 +372,22 @@ try
     var healthy = Purgia.Core.Analysis.HealthScore.Evaluate(new()
     {
         SystemTotalBytes = 500L << 30, SystemFreeBytes = 200L << 30, JunkBytes = 50L << 20, StartupEnabled = 4,
-        WorstDiskLevel = 0, OutdatedApps = 0, LastCleanUtc = now.AddDays(-3),
-    }, now);
+        WorstDiskLevel = 0, OutdatedApps = 0,
+    });
     Check(healthy.Score == 100 && healthy.Grade == "Excellent", $"healthy PC = 100 ({healthy.Score})");
     var sick = Purgia.Core.Analysis.HealthScore.Evaluate(new()
     {
         SystemTotalBytes = 500L << 30, SystemFreeBytes = 15L << 30, JunkBytes = 8L << 30, StartupEnabled = 20,
-        WorstDiskLevel = 2, OutdatedApps = 12, LastCleanUtc = null, OtherLowDrives = new[] { "D:" },
-    }, now);
+        WorstDiskLevel = 2, OutdatedApps = 12, OtherLowDrives = new[] { "D:" },
+    });
     Check(sick.Score == 0 && sick.Grade == "Poor" && sick.Items[0].Level == Purgia.Core.Analysis.HealthLevel.Bad && sick.Items[0].Penalty == 35,
         $"failing disk first, score clamped to 0 ({sick.Score})");
     var mid = Purgia.Core.Analysis.HealthScore.Evaluate(new()
     {
         SystemTotalBytes = 100L << 30, SystemFreeBytes = 15L << 30, JunkBytes = 2L << 30, StartupEnabled = 10,
-        WorstDiskLevel = 3, OutdatedApps = null, LastCleanUtc = now.AddDays(-45),
-    }, now);
-    Check(mid.Score == 100 - 8 - 8 - 6 - 5 && mid.Items.Count(i => i.Level == Purgia.Core.Analysis.HealthLevel.Unknown) == 2,
+        WorstDiskLevel = 3, OutdatedApps = null,
+    });
+    Check(mid.Score == 100 - 8 - 6 && mid.Items.Count(i => i.Level == Purgia.Core.Analysis.HealthLevel.Unknown) == 2,
         $"partial data: unknown items do not cost points ({mid.Score})");
 
     // ------------------------------------------------------------ custom cleanup rules
@@ -510,6 +510,176 @@ try
           && Purgia.Core.Analysis.DiskForecast.DaysUntilFull(fh, "D:", 100L << 30, today) is null
           && Purgia.Core.Analysis.DiskForecast.DaysUntilFull(fh.Take(3), "C:", 30L << 30, today) is null,
           $"disk-full forecast: 1 GB a day -> ~30 days, stable drive and too little data -> none (got {daysFull:0.0})");
+
+    Console.WriteLine("Fast paths keep the same answers:");
+    {
+        var filter = new PathFilter(new[] { P("pf", "keep") + Path.DirectorySeparatorChar, P("pf", "x", "..", "other"), "", "  " });
+        Check(filter.Contains(P("pf", "keep")) && filter.Contains(P("pf", "KEEP", "a.txt")) && filter.Contains(P("pf", "other", "b"))
+              && !filter.Contains(P("pf", "keep2")) && !filter.Contains(P("pf")) && !new PathFilter(Array.Empty<string>()).Contains(root),
+              "prepared exclusions: whole folder names, any case, trailing separator, ..");
+
+        Mk(P("pf", "keep", "deep", "big.bin"), 5000);
+        Mk(P("pf", "keep2", "big.bin"), 4000);
+        var entered = new List<string>();
+        var walkedFiles = SafeWalker.EnumerateFiles(P("pf"), "*", true, default, entered.Add, filter).Select(f => f.Length).ToList();
+        Check(walkedFiles.SequenceEqual(new long[] { 4000 }) && !entered.Any(d => d.Contains("deep")), "excluded folders are not even entered");
+
+        for (int n = 0; n < 40; n++) Directory.CreateDirectory(P("ef", "all", $"a{n}", "b", "c"));
+        for (int n = 0; n < 40; n++) Directory.CreateDirectory(P("ef", "mixed", $"a{n}", "b"));
+        Mk(P("ef", "mixed", "a7", "file.txt"));
+        Mk(P("ef", "junk", "desktop.ini"));
+        Directory.CreateDirectory(P("ef", "excl", "inside"));
+        var emptyFound = EmptyFolderFinder.Find(P("ef"), true, new[] { P("ef", "excl", "inside") }, new(), default);
+        Check(emptyFound.Count == 1 + 39 + 1 + 1 && emptyFound.Contains(P("ef", "all")) && emptyFound.Contains(P("ef", "junk"))
+              && emptyFound.Contains(P("ef", "mixed", "a7", "b")) && emptyFound.Contains(P("ef", "mixed", "a8")) && !emptyFound.Any(d => d.Contains("excl")),
+              $"empty folders: only the top-most ones ({emptyFound.Count})");
+
+        Mk(P("an", "a.TXT"), 100); Mk(P("an", "b.txt"), 200); Mk(P("an", "noext"), 50); Mk(P("an", "sub", "c.bin"), 3000);
+        var analyzed = DiskAnalyzer.Analyze(P("an"), 1000, new(), default);
+        Check(analyzed.Root.Size == 3350 && analyzed.Root.FileCount == 4 && analyzed.Root.DirCount == 1 && analyzed.Extensions.Count == 3
+              && analyzed.Extensions.Single(x => x.Extension.Equals(".txt", StringComparison.OrdinalIgnoreCase)) is { Bytes: 300, Count: 2 }
+              && analyzed.Root.Children.Single(c => c.Kind == NodeKind.SmallFiles) is { Size: 350, FileCount: 3 }
+              && analyzed.Root.Children.Single(c => c.Name == "sub").Children.Single() is { Kind: NodeKind.File, Name: "c.bin", Size: 3000 },
+              "analyzer: totals, extensions in any case, small files merged");
+    }
+
+    Console.WriteLine("This PC and older data:");
+    {
+        // the real catalog of the PC the tests run on (on Windows: with everything installed there)
+        var real = CategoryCatalog.Build();
+        Check(real.Select(c => c.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() == real.Count, $"category ids are unique ({real.Count} categories)");
+        var never = new[]
+            {
+                Environment.SpecialFolder.UserProfile, Environment.SpecialFolder.Windows, Environment.SpecialFolder.System, Environment.SpecialFolder.ProgramFiles,
+                Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.CommonApplicationData, Environment.SpecialFolder.ApplicationData,
+                Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.MyDocuments, Environment.SpecialFolder.MyPictures, Environment.SpecialFolder.DesktopDirectory,
+            }.Select(Environment.GetFolderPath).Where(d => d.Length > 0).Select(PathSafety.Normalize).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var dangerous = real.SelectMany(c => c.Targets.Where(t => t.Pattern is "*" or "*.*" && t.Recursive
+            && (never.Contains(PathSafety.Normalize(t.Directory)) || Path.GetPathRoot(t.Directory) == t.Directory)).Select(t => c.Id + ": " + t)).ToList();
+        Check(dangerous.Count == 0, "no category cleans a whole system or personal folder" + string.Concat(dangerous.Select(d => " | " + d)));
+
+        if (OperatingSystem.IsWindows())
+        {
+            string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows), pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            Check(!PathSafety.CanUserDelete(win, true, out _) && !PathSafety.CanUserDelete(Path.Combine(win, "System32", "a.dll"), false, out _)
+                  && !PathSafety.CanUserDelete(Path.Combine(pf, "App", "a.exe"), false, out _) && !PathSafety.CanUserDelete(win.ToUpperInvariant() + @"\Temp\..", true, out _)
+                  && !PathSafety.CanUserDelete(@"C:\pagefile.sys", false, out _) && !PathSafety.CanUserDelete(@"D:\$RECYCLE.BIN\x", false, out _),
+                  "Windows, Program Files and system files are refused in any spelling");
+            Check(!PathSafety.IsSameOrUnder(win + "2", win) && PathSafety.CanUserDelete(@"D:\Windows2\old.iso", false, out _), "a folder with a similar name is not refused");
+        }
+
+        // settings.json written by an older version
+        var oldSettings = System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{\"TempMinAgeHours\":48,\"Theme\":\"dark\",\"SomethingRemoved\":true}")!;
+        Check(oldSettings is { TempMinAgeHours: 48, Theme: "dark", ConfirmBeforeDelete: true, AdvisorOnStart: true, AdvisorLearn: true, UseRecycleBinForTools: true, SecureDeleteAll: false },
+            "settings of an older version: kept, new switches get their defaults, removed ones are ignored");
+        var oldMemory = System.Text.Json.JsonSerializer.Deserialize<AdvisorMemory>("{}")!;
+        Check(Advisor.Evaluate(new AdviceInputs { StartupEnabled = 12 }, oldMemory, DateTime.UtcNow).Items.Count == 1, "empty memory of recommendations works");
+        Check(AppFolders.Settings != AppFolders.Data && Path.IsPathFullyQualified(AppFolders.Data), "data folders");
+    }
+
+    Console.WriteLine("Recommendations:");
+    {
+        const long gb = 1L << 30;
+        var adv0 = new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc);
+        var ok = new AdviceInputs { SystemTotalBytes = 500 * gb, SystemFreeBytes = 250 * gb, WorstDiskLevel = 0, StartupEnabled = 4, Elevated = true };
+
+        Check(Advisor.Evaluate(ok, new(), adv0) is { Items.Count: 0, Hidden: 0, Note: "" }, "healthy PC -> nothing to do");
+        Check(Advisor.Evaluate(new AdviceInputs(), new(), adv0).Items.Count == 0, "nothing measured -> no made-up advice");
+
+        // learning how fast a cache comes back
+        var mem = new AdvisorMemory();
+        mem.RecordClean("teams", 6 * gb, 6 * gb, adv0);
+        Check(!mem.Observe("teams", 2 * gb, adv0.AddDays(2)) && mem.CameBackIn("teams", adv0.AddDays(2)) is null, "a third back after two days -> too early to say");
+        Check(mem.Observe("teams", 5 * gb, adv0.AddDays(5)) && mem.CameBackIn("teams", adv0.AddDays(5)) is 5, "back within a week -> learned");
+        Check(mem.CameBackIn("teams", adv0.AddDays(5 + 91)) is null, "an old observation expires");
+        mem.RecordClean("teams", 5 * gb, 5 * gb, adv0.AddDays(6));
+        Check(mem.Observe("teams", gb, adv0.AddDays(16)) && mem.CameBackIn("teams", adv0.AddDays(16)) is null, "stays small after the next cleanup -> unlearned");
+        mem.RecordClean("npm", 4 * gb, 4 * gb, adv0);
+        Check(mem.Observe("npm", 4 * gb, adv0.AddDays(40)) && mem.CameBackIn("npm", adv0.AddDays(40)) is null, "full again after 40 unobserved days -> not called fast");
+        mem.RecordClean("chrome", 3 * gb, gb, adv0);
+        Check(!mem.Observe("chrome", 2 * gb, adv0.AddDays(1)), "files in use that stayed do not count as coming back");
+        mem.RecordClean("tiny", 10 << 20, 10 << 20, adv0);
+        Check(!mem.Categories.ContainsKey("tiny"), "tiny cleanups teach nothing");
+
+        // what is counted in the recommendation
+        var learned = new AdvisorMemory();
+        learned.RecordClean("teams", 6 * gb, 6 * gb, adv0);
+        learned.Observe("teams", 6 * gb, adv0.AddDays(3));
+        var low = ok with
+        {
+            SystemFreeBytes = 40 * gb, DaysUntilFull = 9, BytesPerDay = -2.1 * gb, RecycleBinBytes = 2 * gb, Elevated = false,
+            Junk = new AdviceJunk[] { new("teams", "Teams – cache", 6 * gb), new("temp", "Temp", 3 * gb), new("wu", "Windows Update", 4 * gb, NeedsAdmin: true) },
+        };
+        var lowRep = Advisor.Evaluate(low, learned, adv0.AddDays(4));
+        Check(lowRep.Items[0] is { Id: "space", Severity: AdviceSeverity.Warning, Action: AdviceAction.Cleaner } sp && sp.Bytes == 5 * gb
+              && sp.Title.Contains("9 days") && sp.Reason.Contains("administrator") && lowRep.Note.Contains("Teams"),
+              "promises only what stays free and can be deleted; explains the rest");
+        Check(Advisor.Evaluate(ok with { Junk = new AdviceJunk[] { new("teams", "Teams – cache", 6 * gb) } }, learned, adv0.AddDays(4)) is { Items.Count: 0, Note.Length: > 0 },
+              "only a cache that comes back -> cleaning is not recommended");
+        Check(Advisor.Evaluate(ok with { SystemFreeBytes = 20 * gb }, new(), adv0).Items[0] is { Action: AdviceAction.Analyzer, Target: "C:\\" }, "full drive without junk -> analyzer");
+
+        // one card: the score and the stepsV must never contradict each otherV
+        int combosV = 0, wrongV = 0;
+        foreach (var freeV in new long[] { 10, 40, 80, 250 })
+        foreach (var fullV in new double?[] { null, 3, 20, 90 })
+        foreach (var junkGb in new long[] { 0, 2, 8 })
+        foreach (var fastV in new[] { false, true })
+        foreach (var stV in new int?[] { null, 8, 9, 20 })
+        foreach (var diskV in new int?[] { null, 0, 1, 2 })
+        foreach (var appsV in new int?[] { null, 2, 3, 11 })
+        foreach (var otherV in new[] { Array.Empty<string>(), new[] { "D:" } })
+        {
+            var inpV = new AdviceInputs
+            {
+                SystemTotalBytes = 500 * gb, SystemFreeBytes = freeV * gb, DaysUntilFull = fullV, BytesPerDay = fullV is null ? null : -gb, StartupEnabled = stV,
+                WorstDiskLevel = diskV, OutdatedApps = appsV, OtherLowDrives = otherV, Junk = new AdviceJunk[] { new(fastV ? "teams" : "temp", "X", junkGb * gb) },
+            };
+            var stepsV = Advisor.Evaluate(inpV, learned, adv0.AddDays(4)).Items;
+            var healthV = HealthScore.Evaluate(inpV, learned, adv0.AddDays(4));
+            combosV++;
+            if ((healthV.Score < 100) != (stepsV.Count > 0) || healthV.Items.Any(x => x.Level is HealthLevel.Warning or HealthLevel.Bad) != (stepsV.Count > 0)) wrongV++;
+        }
+        Check(wrongV == 0, $"score below 100 exactly when a step is recommended ({combosV} states, {wrongV} contradictions)");
+
+        // feedback
+        var fb = new AdvisorMemory();
+        var many = ok with { StartupEnabled = 12, OutdatedApps = 5 };
+        Check(Advisor.Evaluate(many, fb, adv0).Items.Select(a => a.Id).SequenceEqual(new[] { "startup", "updates" }), "order by priority");
+        fb.Dismiss("startup", AdviceSeverity.Info, adv0);
+        Check(Advisor.Evaluate(many, fb, adv0.AddDays(6)) is { Hidden: 1, Items: [{ Id: "updates" }] }, "Not now hides for a week");
+        Check(Advisor.Evaluate(many, fb, adv0.AddDays(8)).Items.Select(a => a.Id).SequenceEqual(new[] { "updates", "startup" }), "then it returns lower");
+        Check(Advisor.Evaluate(many with { StartupEnabled = 20 }, fb, adv0.AddDays(1)).Items[0].Id == "startup", "a problem that got worse is shown again early");
+        fb.Dismiss("startup", AdviceSeverity.Info, adv0.AddDays(8));
+        Check(fb.IsHidden("startup", AdviceSeverity.Info, adv0.AddDays(30)) && !fb.IsHidden("startup", AdviceSeverity.Info, adv0.AddDays(39)), "the second time for a month");
+        fb.Accept("startup");
+        Check(!fb.IsHidden("startup", AdviceSeverity.Info, adv0.AddDays(9)) && Advisor.Evaluate(many, fb, adv0.AddDays(9)).Items[0].Id == "startup", "accepting brings it back up");
+        for (int rep = 0; rep < 5; rep++) fb.Dismiss("disk", AdviceSeverity.Critical, adv0);
+        Check(Advisor.Evaluate(many with { WorstDiskLevel = 2, SystemFreeBytes = gb }, fb, adv0).Items[0] is { Id: "disk", CanDismiss: false }, "a failing disk cannot be silenced and comes first");
+
+        // real cleanup -> file on disk
+        var oldPath = AdvisorStore.FilePath;
+        AdvisorStore.FilePath = P("advisor", "advisor.json");
+        CleanEngine.Cleaned += AdvisorStore.OnCleaned;
+        try
+        {
+            Mk(P("advcache", "big.bin"), 101 << 20);
+            var cat = new CleanCategory { Id = "adv", Group = CleanGroup.Apps, Name = "Adv", Targets = { new CleanTarget { Directory = P("advcache") } } };
+            CleanEngine.Clean(CleanEngine.Scan(cat, new()), new());
+            Check(AdvisorStore.Load().Categories.TryGetValue("adv", out var cm) && cm.FreedBytes == 101L << 20 && cm.CleanedUtc is not null, "a cleanup is remembered in advisor.json");
+            Mk(P("advcache", "big.bin"), 101 << 20);
+            AdvisorStore.Observe(new[] { ("adv", CleanEngine.Scan(cat, new()).TotalBytes) });
+            Check(AdvisorStore.Load().CameBackIn("adv", DateTime.UtcNow) is not null, "the next analysis notices it is back");
+            Parallel.For(0, 20, rep => AdvisorStore.Update(m => m.Accept("x")));
+            Check(AdvisorStore.Load().Feedback["x"].Accepted == 20, "parallel updates are not lost");
+            File.WriteAllText(AdvisorStore.FilePath, "{broken");
+            Check(AdvisorStore.Load().Categories.Count == 0, "a corrupted file starts again");
+            AdvisorStore.Forget();
+            AdvisorStore.Learn = false;
+            CleanEngine.Clean(CleanEngine.Scan(cat, new()), new());
+            Check(!File.Exists(AdvisorStore.FilePath), "learning off -> nothing is written");
+        }
+        finally { AdvisorStore.Learn = true; CleanEngine.Cleaned -= AdvisorStore.OnCleaned; AdvisorStore.FilePath = oldPath; }
+    }
 
     Console.WriteLine("File carving:");
     static byte[] Be32(long v) => new[] { (byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v };

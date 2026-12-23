@@ -97,6 +97,12 @@ jobs:
           -p:Version=${{ steps.ver.outputs.version }} -p:PublishSingleFile=false
           -p:DebugType=none -p:DebugSymbols=false -o publish
 
+      - name: Self-test of the published app # a nightly whose window or a page does not open is not published
+        if: steps.ver.outputs.skip != 'true'
+        shell: pwsh
+        timeout-minutes: 10
+        run: ./tools/self-test.ps1 -Exe publish/Purgia.exe
+
       - name: Release notes
         if: steps.ver.outputs.skip != 'true'
         shell: pwsh

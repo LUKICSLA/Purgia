@@ -67,6 +67,7 @@ public static class ProjectArtifactFinder
     {
         progress.Phase = "Searching for projects";
         LiveLog.Section($"Project artifacts: {root}");
+        var excluded = new PathFilter(exclusions);
         var found = new List<ArtifactItem>();
         var stack = new Stack<string>();
         stack.Push(root);
@@ -80,7 +81,8 @@ public static class ProjectArtifactFinder
             LiveLog.Scan(dir);
 
             var entries = SafeWalker.ReadDirectory(dir);
-            var ctx = new ProjectContext
+            ProjectContext? ctx = null; // most folders hold nothing a rule asks about
+            ProjectContext Context() => ctx ??= new ProjectContext
             {
                 Dir = dir,
                 FileNames = entries.Where(e => !e.IsDirectory).Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase),
@@ -93,10 +95,10 @@ public static class ProjectArtifactFinder
                 if (e.Name is ".git" or ".svn" or ".hg") continue;
                 if (ScanTuning.IsSkipped(e.Path)) continue;
 
-                var rule = Rules.FirstOrDefault(r => string.Equals(r.DirName, e.Name, StringComparison.OrdinalIgnoreCase) && r.Applies(ctx));
+                var rule = Rules.FirstOrDefault(r => string.Equals(r.DirName, e.Name, StringComparison.OrdinalIgnoreCase) && r.Applies(Context()));
                 if (rule is not null)
                 {
-                    if (LargeFileFinder.IsExcluded(e.Path, exclusions) || !PathSafety.CanUserDelete(e.Path, true, out _)) continue;
+                    if (excluded.Contains(e.Path) || !PathSafety.CanUserDelete(e.Path, true, out _)) continue;
                     found.Add(new ArtifactItem { Path = e.Path, Kind = rule.Kind, ProjectDir = dir });
                     LiveLog.Info($"Found  {rule.Kind}  {e.Path}");
                     continue; // do not enter the artifact

@@ -32,6 +32,8 @@ public sealed class SettingsViewModel : ObservableObject
         SecureDeleteAll = s.SecureDeleteAll;
         SecureDeleteMethod = Purgia.Core.IO.WipeMethods.Get(s.SecureDeleteWipe);
         CheckForAppUpdates = s.CheckForAppUpdates;
+        AdvisorOnStart = s.AdvisorOnStart;
+        AdvisorLearn = s.AdvisorLearn;
         UpdateChannelIndex = UpdateService.Normalize(s.UpdateChannel) == UpdateService.Nightly ? 1 : 0;
         MonitorEnabled = s.MonitorEnabled;
         MonitorLowSpaceGb = s.MonitorLowSpaceGb;
@@ -71,6 +73,16 @@ public sealed class SettingsViewModel : ObservableObject
     public Purgia.Core.IO.WipeMethod SecureDeleteMethod { get; set; }
     public IReadOnlyList<Purgia.Core.IO.WipeMethod> WipeMethodList => Purgia.Core.IO.WipeMethods.All;
     public bool CheckForAppUpdates { get; set; }
+    public bool AdvisorOnStart { get; set; }
+    public bool AdvisorLearn { get; set; }
+    private string _forgetAdvisorText = "";
+    public string ForgetAdvisorText { get => _forgetAdvisorText; private set => SetProperty(ref _forgetAdvisorText, value); }
+    public ICommand ForgetAdvisorCommand => _forgetAdvisor ??= new RelayCommand(() =>
+    {
+        Purgia.Core.Analysis.AdvisorStore.Forget();
+        ForgetAdvisorText = "Forgotten.";
+    });
+    private ICommand? _forgetAdvisor;
     public int UpdateChannelIndex { get; set; }
     public string[] UpdateChannelOptions { get; } =
     {
@@ -206,6 +218,8 @@ public sealed class SettingsViewModel : ObservableObject
         SecureDeleteWipe = SecureDeleteMethod.Id,
         EraseMethod = App.Settings.EraseMethod,
         CheckForAppUpdates = CheckForAppUpdates,
+        AdvisorOnStart = AdvisorOnStart,
+        AdvisorLearn = AdvisorLearn,
         UpdateChannel = UpdateChannelIndex == 1 ? UpdateService.Nightly : UpdateService.Stable,
         MonitorEnabled = MonitorEnabled,
         MonitorLowSpaceGb = Math.Clamp(MonitorLowSpaceGb, 1, 2000),

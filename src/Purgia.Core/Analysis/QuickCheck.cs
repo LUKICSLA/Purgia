@@ -14,11 +14,16 @@ public enum QuickAction
     OpenFolder,
 }
 
+public enum QuickKind { Junk, RecycleBin, Hibernation, WindowsOld, Downloads, LowDrive }
+
 public sealed class QuickFinding
 {
+    public required QuickKind Kind { get; init; }
     public required string Title { get; init; }
     public required string Detail { get; init; }
     public long Bytes { get; init; }
+    /// <summary>Downloads: files older than 90 days</summary>
+    public long OldBytes { get; init; }
     public bool IsWarning { get; init; }
     public QuickAction Action { get; init; }
     public string? Target { get; init; }
@@ -32,7 +37,10 @@ public static class QuickCheck
     public static long Reclaimable(IEnumerable<QuickFinding> findings) =>
         findings.Where(f => f.Action is QuickAction.OpenCleaner or QuickAction.OpenTools).Sum(f => f.Bytes);
 
-    public static List<QuickFinding> Run(CleanOptions options, FinderProgress progress, CancellationToken ct)
+    /// <param name="categories">Categories to measure; null = the recommended ones</param>
+    /// <param name="onScanned">Result of each category</param>
+    public static List<QuickFinding> Run(CleanOptions options, FinderProgress progress, CancellationToken ct,
+        IEnumerable<CleanCategory>? categories = null, Action<CategoryScanResult>? onScanned = null)
     {
         var findings = new List<QuickFinding>();
         LiveLog.Section("Quick check");
@@ -41,7 +49,7 @@ public static class QuickCheck
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
         // 1) cache and temporary files (recommended categories)
-        var cats = CategoryCatalog.Build().Where(c => c.DefaultEnabled && c.Kind == CategoryKind.Files).ToList();
+        var cats = (categories ?? CategoryCatalog.Build().Where(c => c.DefaultEnabled)).Where(c => c.Kind == CategoryKind.Files).ToList();
         progress.Total = cats.Count + 5;
         progress.Processed = 0;
         var perCat = new List<(string Name, long Bytes)>();
@@ -50,6 +58,7 @@ public static class QuickCheck
             ct.ThrowIfCancellationRequested();
             progress.Phase = c.Name;
             var r = CleanEngine.Scan(c, options, ct, d => progress.CurrentPath = d);
+            onScanned?.Invoke(r);
             if (r.TotalBytes > 0) perCat.Add((c.Name, r.TotalBytes));
             progress.Processed++;
         }
@@ -60,6 +69,7 @@ public static class QuickCheck
                 .Select(x => $"{x.Name.Replace(" – cache", "")} {ByteSize.Format(x.Bytes)}");
             findings.Add(new QuickFinding
             {
+                Kind = QuickKind.Junk,
                 Title = "Cache and temporary files",
                 Detail = $"{perCat.Count} categories. Largest: {string.Join(", ", top)}.",
                 Bytes = cacheBytes, Action = QuickAction.OpenCleaner, ActionText = "Clean",
@@ -74,6 +84,7 @@ public static class QuickCheck
         if (binBytes > 0)
             findings.Add(new QuickFinding
             {
+                Kind = QuickKind.RecycleBin,
                 Title = "Recycle Bin", Detail = $"{binItems:N0} items waiting to be emptied.",
                 Bytes = binBytes, Action = QuickAction.OpenCleaner, ActionText = "Empty",
             });
@@ -89,6 +100,7 @@ public static class QuickCheck
             LiveLog.Info($"hiberfil.sys: {ByteSize.Format(hiber.Length)}");
             findings.Add(new QuickFinding
             {
+                Kind = QuickKind.Hibernation,
                 Title = "Hibernation file (hiberfil.sys)",
                 Detail = "If you use neither hibernation nor Fast Startup, turning it off frees this space.",
                 Bytes = hiber.Length, Action = QuickAction.OpenTools, ActionText = "Tools",
@@ -107,6 +119,7 @@ public static class QuickCheck
             LiveLog.Info($"Windows.old: at least {ByteSize.Format(bytes)}");
             findings.Add(new QuickFinding
             {
+                Kind = QuickKind.WindowsOld,
                 Title = "Previous Windows installation (Windows.old)",
                 Detail = "A Windows upgrade left the old installation behind. Windows Disk Cleanup removes it (in Tools).",
                 Bytes = bytes, Action = QuickAction.OpenTools, ActionText = "Tools",
@@ -134,6 +147,7 @@ public static class QuickCheck
             if (total > 200L * 1024 * 1024)
                 findings.Add(new QuickFinding
                 {
+                    Kind = QuickKind.Downloads, OldBytes = oldBytes,
                     Title = "Downloads folder",
                     Detail = $"{files:N0} files. Older than 90 days: {ByteSize.Format(oldBytes)}, installers and disk images: {ByteSize.Format(installers)}.",
                     Bytes = total, Action = QuickAction.OpenLargeFiles, Target = downloads, ActionText = "Open",
@@ -153,6 +167,7 @@ public static class QuickCheck
                 LiveLog.Warn($"Drive {d.Name} has only {freeShare:P0} free space");
                 findings.Add(new QuickFinding
                 {
+                    Kind = QuickKind.LowDrive,
                     Title = $"Drive {d.Name.TrimEnd('\\')} is almost full",
                     Detail = $"Only {ByteSize.Format(d.AvailableFreeSpace)} free ({freeShare:P0}). See what takes up the most space.",
                     IsWarning = true, Action = QuickAction.OpenAnalyzer, Target = d.Name, ActionText = "Analyze",

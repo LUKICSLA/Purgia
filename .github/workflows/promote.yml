@@ -1,0 +1,106 @@
+name: Promote nightly to stable
+
+# Makes a nightly the new stable version: Actions › Promote nightly to stable › Run workflow
+#   Builds exactly the commit the nightly was built from, so stable gets the same code 1:1 - newer commits on main are left out
+#   It is built again because the version and the update channel are written inside the packages
+#   Version: the nightly's own number without the suffix, 1.0.11-nightly.20261224.15 -> 1.0.11 (<Version> in the project need not be changed)
+#   Published right away: installed stable copies are offered the update immediately
+#   The checks are in tools/find-nightly.ps1, the build in tools/release.ps1
+
+on:
+  workflow_dispatch:
+    inputs:
+      nightly:
+        description: "Nightly tag, e.g. v1.0.11-nightly.20261224.15 (empty = the newest)"
+        type: string
+        default: ""
+      dry_run:
+        description: "Only build the packages, publish nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # create the release and its tag
+
+concurrency:
+  group: nightly # never at the same time as a nightly build, which also deletes old nightlies
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  promote:
+    name: Promote to stable
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0 # tags and history for the version and release notes
+
+      - name: Which nightly?
+        id: pick
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NIGHTLY: ${{ inputs.nightly }}
+        run: |
+          $n = ./tools/find-nightly.ps1 -Tag ("$env:NIGHTLY".Trim())
+          Write-Host "$($n.Tag) ($($n.Commit)) -> $($n.Version), previous stable: $($n.Previous)"
+          "tag=$($n.Tag)" >> $env:GITHUB_OUTPUT
+          "commit=$($n.Commit)" >> $env:GITHUB_OUTPUT
+          "version=$($n.Version)" >> $env:GITHUB_OUTPUT
+          "previous=$($n.Previous)" >> $env:GITHUB_OUTPUT
+          $later = git rev-list --count "$($n.Commit)..HEAD"
+          if ([int]$later -gt 0) { Write-Host "::notice::$later newer commits on main are not in $($n.Tag) and will not be in stable." }
+
+      - name: Switch to the nightly's commit
+        shell: pwsh
+        env:
+          COMMIT: ${{ steps.pick.outputs.commit }}
+        run: |
+          $main = git rev-parse HEAD
+          git checkout --quiet --detach $env:COMMIT
+          if ($LASTEXITCODE) { throw "checkout failed" }
+          git checkout --quiet $main -- tools/release.ps1 # the build script of today, also for older nightlies
+          if ($LASTEXITCODE) { throw "checkout failed" }
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test, build, pack${{ inputs.dry_run && ' (dry run)' || ' and publish' }}
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.pick.outputs.version }}
+          COMMIT: ${{ steps.pick.outputs.commit }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: ./tools/release.ps1 -Version $env:VERSION -Commit $env:COMMIT -Upload:($env:DRY_RUN -ne "true")
+
+      - name: Upload packages as workflow artifact
+        if: success() || failure() # keep whatever was built, also when the upload to GitHub failed
+        uses: actions/upload-artifact@v7
+        with:
+          name: purgia-velopack
+          path: Releases/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Summary
+        shell: pwsh
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+          COMMIT: ${{ steps.pick.outputs.commit }}
+          VERSION: ${{ steps.pick.outputs.version }}
+          PREVIOUS: ${{ steps.pick.outputs.previous }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          $head = if ($env:DRY_RUN -eq "true") { "### Dry run: $env:TAG would become Purgia $env:VERSION" }
+                  else { "### $env:TAG is now stable: [Purgia $env:VERSION]($env:REPO/releases/tag/v$env:VERSION)" }
+          @($head, "", "Commit ``$($env:COMMIT.Substring(0, 7))``, previous stable version $env:PREVIOUS.") | Add-Content $env:GITHUB_STEP_SUMMARY

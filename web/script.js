@@ -9,30 +9,37 @@
     "nav.download": "Stiahnuť",
     "hero.eyebrow": "Zadarmo a open source · Windows 10 / 11",
     "hero.title": "Čistý disk.<br><span class=\"grad\">Rýchle PC.</span>",
-    "hero.lead": "Purgia vyčistí nepotrebné súbory, ukáže, čo zaberá disk, vráti zmazané súbory, úplne odstráni programy a natrvalo vymaže dáta. Jedna aplikácia, bez reklám a bez telemetrie.",
+    "hero.lead": "Purgia ti povie, čo tvoj počítač potrebuje a prečo. Vyčistí nepotrebné súbory, ukáže, čo zaberá disk, vráti zmazané súbory, úplne odstráni programy a natrvalo vymaže dáta. Bez reklám a bez telemetrie.",
     "hero.download": "Stiahnuť pre Windows",
     "hero.more": "Čo to vie?",
     "hero.meta": "inštalátor alebo portable zip, .NET netreba",
-    "demo.title": "Čistenie",
-    "demo.found": "sa dá uvoľniť",
-    "demo.scanning": "Prehľadávam...",
-    "demo.done": "Hotovo - nič sa nemaže bez potvrdenia",
-    "demo.clean": "Vyčistiť",
+    "demo.title": "Prehľad",
+    "demo.head": "Odporúčané pre tento PC",
+    "demo.scanning": "Zisťujem stav tohto PC…",
+    "demo.done": "Tri kroky sa teraz oplatia, najdôležitejší je prvý.",
+    "guide.title": "Nemusíš vedieť, kde začať",
+    "guide.sub": "Purgia sa pozrie na stav počítača a povie ti, čo sa práve teraz oplatí urobiť.",
+    "guide.rec.t": "Najviac tri kroky",
+    "guide.rec": "Najdôležitejší je prvý, každý má dôvod, namerané čísla a tlačidlo na správnu stránku. Ak netreba nič robiť, povie to.",
+    "guide.learn.t": "Učí sa, čo sa oplatí",
+    "guide.learn": "Cache, ktorá sa za pár dní znova naplní, už na čistenie neodporúča. Čo sa naučí, ostáva v tvojom PC a dá sa to vymazať.",
+    "guide.tour.t": "Prevedie ťa aplikáciou",
+    "guide.tour": "Krátka prehliadka vysvetlí, ako sa Purgia používa a na čo je každá stránka. Zabudovaná príručka sa otvorí pri stránke, na ktorej si (F1).",
     "why": "Na väčšine počítačov sa nazbiera kopa samostatných nástrojov: čistič, analyzátor disku, program na obnovu, defragmentátor, odinštalátor, skartovačka súborov. <strong>Purgia je všetko v jednom</strong> - zadarmo, open source a opatrná v tom, čo maže.",
     "feat.title": "Čo v nej nájdeš",
     "feat.sub": "Každá stránka najprv vysvetlí, čo urobí. Nič sa nezmaže bez toho, aby si to predtým videl.",
     "feat.clean.t": "Čistenie a register",
-    "feat.clean.l": "<li>62 kategórií: Windows, prehliadače, aplikácie, cache grafiky, vývojárske nástroje</li><li>Vlastné pravidlá čistenia s maskami súborov</li><li>Položky registra len vtedy, keď cieľ preukázateľne neexistuje, so zálohou .reg</li><li>Kontrola zdravia PC a rýchla kontrola za pár sekúnd</li>",
+    "feat.clean.l": "<li>Vyše 60 kategórií: Windows, prehliadače, aplikácie, cache grafiky, vývojárske nástroje</li><li>Hĺbkový sken celého PC a vlastné pravidlá čistenia</li><li>Zabudnuté inštalátory v priečinku Windows, často niekoľko GB</li><li>Položky registra len vtedy, keď cieľ preukázateľne neexistuje, so zálohou .reg</li>",
     "feat.analyze.t": "Analýza disku",
     "feat.analyze.l": "<li>Mapa obsadenia a zmeny od poslednej analýzy</li><li>Veľké súbory, duplikáty a podobné fotky</li><li>Duplikáty nahradené pevnými odkazmi - žiadna kópia sa nestratí</li><li>Staré inštalátory a rozbalené archívy v Stiahnutých, predpoveď zaplnenia disku</li>",
     "feat.recover.t": "Obnova súborov",
     "feat.recover.l": "<li>NTFS, FAT, exFAT a RAW disky, USB kľúče a SD karty</li><li>Hĺbkové prehľadanie, ktoré poskladá aj fragmentované súbory</li><li>Body obnovenia, história mazania a neuložené dokumenty</li><li>Oprava poškodených fotiek a dokumentov</li>",
-    "feat.defrag.t": "Defragmentácia",
-    "feat.defrag.l": "<li>NTFS, FAT32 aj exFAT - aj externé disky</li><li>Celý disk so zhutnením voľného miesta</li><li>Veľké súbory presunuté na koniec disku</li><li>Týždenné spustenie, keď sa PC nepoužíva</li>",
+    "feat.defrag.t": "Disky",
+    "feat.defrag.l": "<li>Stav, teplota a rýchlosť každého disku</li><li>Test povrchu nájde chybné sektory aj súbory na nich, na každom súborovom systéme</li><li>Defragmentácia NTFS, FAT32 aj exFAT - aj externých diskov</li><li>Týždenná defragmentácia pevných diskov, keď sa PC nepoužíva</li>",
     "feat.perf.t": "Výkon",
-    "feat.perf.l": "<li>Uspávanie aplikácií na pozadí - Wake up vráti všetko späť</li><li>Programy pri štarte, naplánované úlohy a čas štartu</li><li>Ovládače z Windows Update, grafické ovládače priamo od NVIDIA</li><li>Odstránenie starých verzií ovládačov z Driver Store</li><li>Hromadná aktualizácia zastaraných programov</li>",
+    "feat.perf.l": "<li>Uspávanie aplikácií na pozadí - Wake up vráti všetko späť</li><li>Čo zaberá RAM a jej bezpečné uvoľnenie</li><li>Programy pri štarte, naplánované úlohy a čas štartu</li><li>Ovládače z Windows Update a od NVIDIA, odstránenie starých verzií</li><li>Hromadná aktualizácia zastaraných programov</li>",
     "feat.more.t": "Miesto a automatika",
-    "feat.more.l": "<li>Kompresia priečinkov a presun priečinkov na iný disk</li><li>Monitor v lište, ktorý vyčistí disk, keď dochádza miesto</li><li>Plánované čistenie a defragmentácia</li><li>Svetlá a tmavá téma podľa Windows</li>",
+    "feat.more.l": "<li>Stiahnuté súbory z OneDrive, Dropboxu a iCloudu späť len v cloude</li><li>Kompresia priečinkov a presun priečinkov na iný disk</li><li>Monitor v lište, ktorý vie vyčistiť disk, keď dochádza miesto, a plánované čistenie</li><li>Svetlá a tmavá téma podľa Windows</li>",
     "feat.uninst.t": "Úplná odinštalácia",
     "feat.uninst.l": "<li>Zvyšky po každej odinštalácii - rýchly alebo hĺbkový sken registra</li><li>Viac programov naraz, potichu, ak to program dovolí</li><li>Vynútené odstránenie pokazených programov, inštalácia so sledovaním</li><li>Bod obnovenia vopred, staré zvyšky, pravý klik v Prieskumníkovi</li>",
     "feat.erase.t": "Bezpečné mazanie",
@@ -53,7 +60,7 @@
     "sec.reg.t": "Zálohy registra",
     "sec.reg": "Každá oprava registra sa zálohuje a dá sa vrátiť jedným klikom",
     "sec.rec.t": "Obnova iba číta",
-    "sec.rec": "Na zdrojový disk sa nikdy nezapisuje; súbory sa ukladajú na iný disk",
+    "sec.rec": "Hľadanie nikdy nezapisuje na zdrojový disk; uloženie na ten istý disk je možné až po varovaní",
     "sec.left.t": "Zvyšky dvakrát overené",
     "sec.left": "Priečinok s iným nainštalovaným programom sa nikdy neponúkne; neisté položky ostanú neoznačené",
     "sec.wipe.t": "Žiadne mazanie omylom",
@@ -84,7 +91,7 @@
   const EN = {};
   document.querySelectorAll("[data-i18n]").forEach(el => { EN[el.dataset.i18n] = el.innerHTML; });
   EN.copied = "Copied";
-  EN["demo.done"] = "Done - nothing is deleted without asking";
+  EN["demo.done"] = "Three steps are worth taking now, the most important first.";
 
   const store = {
     get: k => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -104,7 +111,7 @@
     });
     document.documentElement.lang = lang;
     langBtn.textContent = lang === "sk" ? "EN" : "SK";
-    renderCats();
+    renderDemo();
   }
   langBtn.addEventListener("click", () => {
     lang = lang === "sk" ? "en" : "sk";
@@ -130,40 +137,45 @@
   });
   osDark.addEventListener("change", syncThemeIcon);
 
-  /* ---------- Demo cleanup (illustration only) ---------- */
-  const CATS = [
-    { en: "Windows temporary files", sk: "Dočasné súbory Windows", mb: 1840 },
-    { en: "Windows Update leftovers", sk: "Zvyšky Windows Update", mb: 2310 },
-    { en: "Browser cache (3 profiles)", sk: "Cache prehliadačov (3 profily)", mb: 960 },
-    { en: "Shader caches (GPU)", sk: "Cache shaderov (GPU)", mb: 512 },
-    { en: "Developer caches (npm, NuGet)", sk: "Vývojárske cache (npm, NuGet)", mb: 3120 }
+  /* ---------- Demo of the recommendations (illustration only, invented numbers) ---------- */
+  const TIPS = [
+    { level: "warn",
+      en: ["C: will be full in about 9 days", "40 GB free, 2.1 GB less every day. Cleanup can free about 18 GB.", "Review cleanup"],
+      sk: ["C: bude plný asi o 9 dní", "Voľných 40 GB, každý deň o 2,1 GB menej. Čistenie uvoľní asi 18 GB.", "Pozrieť čistenie"] },
+    { level: "warn",
+      en: ["Start fewer programs after sign-in", "17 programs start by themselves and slow the sign-in down.", "Review startup"],
+      sk: ["Spúšťaj po prihlásení menej programov", "17 programov sa spúšťa samo a spomaľuje prihlásenie.", "Pozrieť štart"] },
+    { level: "info",
+      en: ["Update your programs", "5 programs have a newer version.", "Show updates"],
+      sk: ["Aktualizuj programy", "5 programov má novšiu verziu.", "Zobraziť"] }
   ];
-  const fmt = mb => (mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : Math.round(mb) + " MB");
-  const CHECK = '<span class="box"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg></span>';
-  const catsEl = document.getElementById("cats");
-  const totalEl = document.getElementById("total");
-  const barEl = document.getElementById("progress");
+  const SCORE = 65;
+  const tipsEl = document.getElementById("tips");
+  const scoreEl = document.getElementById("score");
+  const ringEl = document.getElementById("ring");
   const statusEl = document.getElementById("status");
-  let step = 0;
+  let step = 0; // 0 = checking, 1-3 = steps shown
 
-  function renderCats() {
-    catsEl.innerHTML = CATS.map((c, i) =>
-      `<li class="${i < step ? "" : i === step ? "now" : "pending"}">${CHECK}<span>${c[lang] || c.en}</span><span class="size">${i < step ? fmt(c.mb) : "..."}</span></li>`
-    ).join("");
-    const freed = CATS.slice(0, step).reduce((s, c) => s + c.mb, 0);
-    totalEl.textContent = fmt(freed);
-    barEl.style.width = `${(step / CATS.length) * 100}%`;
-    statusEl.textContent = dict()[step >= CATS.length ? "demo.done" : "demo.scanning"];
+  function renderDemo() {
+    // all steps keep their place, so the window does not grow
+    tipsEl.innerHTML = TIPS.map((t, i) => {
+      const [title, why, button] = t[lang] || t.en;
+      return `<li class="${t.level}${i < step ? "" : " wait"}"><i></i><div><b>${title}</b><span>${why}</span></div><span class="fake-btn">${button}</span></li>`;
+    }).join("");
+    scoreEl.textContent = step ? SCORE : "–";
+    ringEl.style.setProperty("--share", step ? SCORE + "%" : "0%");
+    statusEl.textContent = dict()[step ? "demo.done" : "demo.scanning"];
   }
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduced) step = CATS.length;
+  if (reduced) step = TIPS.length;
   applyLang();
   syncThemeIcon();
   if (!reduced) {
-    setInterval(() => {
-      step = step > CATS.length + 2 ? 0 : step + 1; // pause on the result, then start again
-      renderCats();
+    const timer = setInterval(() => {
+      step++;
+      renderDemo();
+      if (step >= TIPS.length) clearInterval(timer);
     }, 900);
   }
 
@@ -171,7 +183,10 @@
   fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } })
     .then(r => (r.ok ? r.json() : Promise.reject()))
     .then(rel => {
-      if (rel.tag_name) document.getElementById("ver").textContent = rel.tag_name.startsWith("v") ? rel.tag_name : "v" + rel.tag_name;
+      if (rel.tag_name) {
+        document.getElementById("ver").textContent = rel.tag_name.startsWith("v") ? rel.tag_name : "v" + rel.tag_name;
+        document.getElementById("ver-box").hidden = false;
+      }
       const assets = rel.assets || [];
       const exe = assets.find(a => /-Setup\.exe$/i.test(a.name));
       const zip = assets.find(a => /-Portable\.zip$/i.test(a.name));

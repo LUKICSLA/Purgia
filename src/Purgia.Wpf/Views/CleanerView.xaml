@@ -95,6 +95,8 @@
                                                             </StackPanel>
                                                             <TextBlock Text="{Binding RunningText}" FontSize="11" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap"
                                                                        Visibility="{Binding RunningText, Converter={StaticResource NullToCollapsed}}" />
+                                                            <TextBlock Text="{Binding HistoryText}" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
+                                                                       Visibility="{Binding HistoryText, Converter={StaticResource NullToCollapsed}}" />
                                                             <TextBlock Text="{Binding Status}" FontSize="11" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap"
                                                                        Visibility="{Binding Status, Converter={StaticResource NullToCollapsed}}" />
                                                         </StackPanel>

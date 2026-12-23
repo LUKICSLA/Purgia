@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Purgia - free disk cleanup, recovery, uninstaller and secure erase for Windows</title>
-  <meta name="description" content="Free, open-source disk cleaner, disk analyzer, file recovery, defragmentation, complete uninstaller, secure erase, document and photo metadata removal and performance optimizer for Windows 10 and 11. No ads, no telemetry.">
+  <meta name="description" content="Tells you what your PC needs and why. Free, open-source disk cleaner, disk analyzer, file recovery, defragmentation, complete uninstaller, secure erase, document and photo metadata removal and performance optimizer for Windows 10 and 11. No ads, no telemetry.">
   <meta name="theme-color" content="#0b0e12">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/icon-96.png">
   <meta property="og:title" content="Purgia - Clean disk. Fast PC.">
-  <meta property="og:description" content="Disk cleanup, analysis, file recovery, defragmentation, uninstaller, secure erase and performance in one free app for Windows.">
+  <meta property="og:description" content="Tells you what your PC needs and why. Disk cleanup, analysis, file recovery, uninstaller, secure erase and performance in one free app for Windows.">
   <meta property="og:image" content="assets/og-image.png">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary_large_image">
@@ -47,7 +47,7 @@
       <div>
         <p class="eyebrow" data-i18n="hero.eyebrow">Free &amp; open source · Windows 10 / 11</p>
         <h1 data-i18n="hero.title">Clean disk.<br><span class="grad">Fast PC.</span></h1>
-        <p class="lead" data-i18n="hero.lead">Purgia cleans junk, shows what takes up your disk, brings deleted files back, removes programs completely and erases data for good. One app, no ads, no telemetry.</p>
+        <p class="lead" data-i18n="hero.lead">Purgia tells you what your PC needs and why. It cleans junk, shows what takes up your disk, brings deleted files back, removes programs completely and erases data for good. No ads, no telemetry.</p>
         <div class="cta">
           <a class="btn btn-primary" href="https://github.com/LUKICSLA/Purgia/releases/latest" data-dl>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>
@@ -55,25 +55,23 @@
           </a>
           <a class="btn btn-ghost" href="#features" data-i18n="hero.more">What can it do?</a>
         </div>
-        <p class="meta"><span id="ver">v1.0.7</span> · <span data-i18n="hero.meta">installer or portable zip, no .NET needed</span></p>
+        <p class="meta"><span id="ver-box" hidden><span id="ver"></span> · </span><span data-i18n="hero.meta">installer or portable zip, no .NET needed</span></p>
       </div>
 
       <div class="demo" aria-hidden="true">
         <div class="demo-head">
           <span class="dot"></span><span class="dot"></span><span class="dot"></span>
-          <span class="demo-title" data-i18n="demo.title">Cleanup</span>
+          <span class="demo-title" data-i18n="demo.title">Overview</span>
         </div>
         <div class="demo-body">
-          <div class="demo-total">
-            <b id="total">0 MB</b>
-            <span data-i18n="demo.found">can be freed</span>
+          <div class="demo-top">
+            <div class="ring" id="ring"><b id="score">–</b></div>
+            <div>
+              <b data-i18n="demo.head">Recommended for this PC</b>
+              <span id="status" data-i18n="demo.scanning">Checking the state of this PC…</span>
+            </div>
           </div>
-          <div class="bar"><span id="progress"></span></div>
-          <ul class="cats" id="cats"></ul>
-          <div class="demo-foot">
-            <span class="ok" id="status" data-i18n="demo.scanning">Scanning...</span>
-            <span class="fake-btn" data-i18n="demo.clean">Clean up</span>
-          </div>
+          <ul class="tips" id="tips"></ul>
         </div>
       </div>
     </div>
@@ -82,6 +80,26 @@
   <!-- Why -->
   <section class="why wrap">
     <p data-i18n="why">Most PCs end up with a pile of separate tools: a cleaner, a disk analyzer, a recovery program, a defragmenter, an uninstaller, a file shredder. <strong>Purgia is all of them</strong> - free, open source and careful about what it deletes.</p>
+  </section>
+
+  <!-- Guidance -->
+  <section id="guide" class="wrap">
+    <h2 data-i18n="guide.title">You don't have to know where to start</h2>
+    <p class="sub" data-i18n="guide.sub">Purgia looks at the state of your PC and tells you what is worth doing right now.</p>
+    <div class="know">
+      <div class="k k-imp">
+        <h3 data-i18n="guide.rec.t">At most three steps</h3>
+        <p data-i18n="guide.rec">The most important first, each with the reason, the measured numbers and a button to the right page. If nothing needs doing, it says so.</p>
+      </div>
+      <div class="k k-imp">
+        <h3 data-i18n="guide.learn.t">It learns what is worth it</h3>
+        <p data-i18n="guide.learn">A cache that is full again within days is no longer recommended for cleaning. What it learns stays on your PC and can be erased.</p>
+      </div>
+      <div class="k k-imp">
+        <h3 data-i18n="guide.tour.t">It shows you around</h3>
+        <p data-i18n="guide.tour">A short tour explains how Purgia is used and what each page is for. The built-in guide opens at the page you are on (F1).</p>
+      </div>
+    </div>
   </section>
 
   <!-- Features -->
@@ -93,10 +111,10 @@
         <div class="ico"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 10v6M14 10v6"/></svg></div>
         <h3 data-i18n="feat.clean.t">Cleanup &amp; registry</h3>
         <ul data-i18n="feat.clean.l">
-          <li>62 categories: Windows, browsers, apps, GPU caches, developer tools</li>
-          <li>Your own cleanup rules with file masks</li>
+          <li>Over 60 categories: Windows, browsers, apps, GPU caches, developer tools</li>
+          <li>Deep scan of the whole PC and your own cleanup rules</li>
+          <li>Forgotten installers in the Windows folder, often several GB</li>
           <li>Registry entries removed only when the target provably no longer exists, with a .reg backup</li>
-          <li>PC health check and a quick check in seconds</li>
         </ul>
       </article>
       <article class="card">
@@ -121,12 +139,12 @@
       </article>
       <article class="card">
         <div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="4" height="4" rx="1"/><rect x="10" y="4" width="4" height="4" rx="1"/><rect x="17" y="4" width="4" height="4" rx="1"/><rect x="3" y="11" width="4" height="4" rx="1"/><rect x="10" y="11" width="4" height="4" rx="1"/><path d="M3 20h18"/></svg></div>
-        <h3 data-i18n="feat.defrag.t">Defragmentation</h3>
+        <h3 data-i18n="feat.defrag.t">Drives</h3>
         <ul data-i18n="feat.defrag.l">
-          <li>NTFS, FAT32 and exFAT - external drives too</li>
-          <li>Whole drive with free space consolidation</li>
-          <li>Large files moved to the end of the drive</li>
-          <li>Weekly run while the PC is idle</li>
+          <li>State, temperature and speed of every disk</li>
+          <li>Surface test finds bad sectors and the files on them, on any file system</li>
+          <li>Defragmentation of NTFS, FAT32 and exFAT - external drives too</li>
+          <li>Weekly defragmentation of hard drives while the PC is idle</li>
         </ul>
       </article>
       <article class="card">
@@ -134,9 +152,9 @@
         <h3 data-i18n="feat.perf.t">Performance</h3>
         <ul data-i18n="feat.perf.l">
           <li>Background apps put to sleep - Wake up restores everything</li>
+          <li>What uses the RAM, and freeing it safely</li>
           <li>Startup programs, scheduled tasks and boot time</li>
-          <li>Drivers from Windows Update, graphics drivers straight from NVIDIA</li>
-          <li>Old driver versions removed from the Driver Store</li>
+          <li>Drivers from Windows Update and NVIDIA, old versions removed</li>
           <li>Outdated programs updated in bulk</li>
         </ul>
       </article>
@@ -175,15 +193,15 @@
         <div class="ico"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5M12 8v4l3 2"/></svg></div>
         <h3 data-i18n="feat.more.t">Space &amp; automation</h3>
         <ul data-i18n="feat.more.l">
+          <li>Downloaded OneDrive, Dropbox and iCloud files switched back to online-only</li>
           <li>Folder compression and moving folders to another drive</li>
-          <li>Tray monitor that cleans when the drive runs low</li>
-          <li>Scheduled cleanup and defragmentation</li>
+          <li>Tray monitor that can clean when the drive runs low, scheduled cleanup</li>
           <li>Light and dark theme, follows Windows</li>
         </ul>
       </article>
     </div>
     <div class="stats">
-      <div class="stat"><b>62</b><span data-i18n="stat.cats">cleanup categories</span></div>
+      <div class="stat"><b>60+</b><span data-i18n="stat.cats">cleanup categories</span></div>
       <div class="stat"><b>15</b><span data-i18n="stat.erase">secure erase standards</span></div>
       <div class="stat"><b>3</b><span data-i18n="stat.fs">file systems for recovery and defrag</span></div>
       <div class="stat"><b>0</b><span data-i18n="stat.data">bytes of your data sent anywhere</span></div>
@@ -198,7 +216,7 @@
       <div class="sec"><strong data-i18n="sec.prot.t">Protected folders</strong><span data-i18n="sec.prot">Windows, Program Files, your profile and documents are never deleted as a whole</span></div>
       <div class="sec"><strong data-i18n="sec.bin.t">Recycle Bin first</strong><span data-i18n="sec.bin">Tools move files to the Recycle Bin by default; temporary files only after 24 h</span></div>
       <div class="sec"><strong data-i18n="sec.reg.t">Registry backups</strong><span data-i18n="sec.reg">Every registry fix is backed up and can be restored with one click</span></div>
-      <div class="sec"><strong data-i18n="sec.rec.t">Recovery only reads</strong><span data-i18n="sec.rec">The source drive is never written to; files are saved to another drive</span></div>
+      <div class="sec"><strong data-i18n="sec.rec.t">Recovery only reads</strong><span data-i18n="sec.rec">Searching never writes to the source drive; saving to the same drive is possible only after a warning</span></div>
       <div class="sec"><strong data-i18n="sec.left.t">Leftovers checked twice</strong><span data-i18n="sec.left">A folder that holds another installed program is never offered; unsure items stay unselected</span></div>
       <div class="sec"><strong data-i18n="sec.wipe.t">No erase by mistake</strong><span data-i18n="sec.wipe">The Windows drive is refused; partitions and disks are confirmed by typing them</span></div>
       <div class="sec"><strong data-i18n="sec.uac.t">No admin by default</strong><span data-i18n="sec.uac">Starts without UAC - administrator rights only when a tool needs them</span></div>

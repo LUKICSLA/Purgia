@@ -8,6 +8,8 @@ public static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        if (Services.SelfTest.IsRequested(args)) Services.SelfTest.Prepare(args); // before anything reads the settings
+
         // Velopack must run before WPF
         VelopackApp.Build()
             .OnBeforeUninstallFastCallback(_ => CleanupBeforeUninstall())

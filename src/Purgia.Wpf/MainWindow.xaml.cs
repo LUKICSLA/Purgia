@@ -12,6 +12,18 @@ public partial class MainWindow : Window
         InitializeComponent();
     }
 
+    private Tour.TourOverlay? _tour;
+
+    /// <summary>The open tour (self-test)</summary>
+    internal Tour.TourOverlay? Tour => _tour;
+
+    /// <summary>Guided tour of the pages (opens once by itself, Help > Take the tour)</summary>
+    public void StartTour()
+    {
+        if (_tour is not null || DataContext is not MainViewModel vm) return;
+        _tour = new Tour.TourOverlay(Root, PagesList, vm, () => _tour = null);
+    }
+
     protected override void OnClosing(CancelEventArgs e)
     {
         if (DataContext is MainViewModel vm && vm.Pages.Any(p => p.IsBusy))

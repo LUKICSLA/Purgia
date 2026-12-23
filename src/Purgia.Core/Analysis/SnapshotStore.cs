@@ -25,8 +25,7 @@ public static class SnapshotStore
     public const int MaxDepth = 4;
     private const int MaxEntries = 30_000;
 
-    public static string Folder { get; set; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Purgia", "snapshots");
+    public static string Folder { get; set; } = Path.Combine(Util.AppFolders.Data, "snapshots");
 
     private static string FileFor(string root)
     {
@@ -86,10 +85,17 @@ public static class SnapshotStore
         }
         // same growth as the child - keep the child
         items = items.OrderByDescending(i => i.Delta).Take(2000).ToList();
-        var result = items.Where(i => !items.Any(c =>
-                c.Path.Length > i.Path.Length &&
-                c.Path.StartsWith(i.Path.TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
-                c.Delta >= i.Delta * 0.9))
+        bool OneChildGrew(GrowthItem i)
+        {
+            var below = i.Path.TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+            foreach (var c in items)
+            {
+                if (c.Delta < i.Delta * 0.9) return false; // sorted - the rest grew even less
+                if (c.Path.Length > i.Path.Length && c.Path.StartsWith(below, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+        var result = items.Where(i => !OneChildGrew(i))
             .OrderByDescending(i => i.Delta)
             .Take(count)
             .ToList();

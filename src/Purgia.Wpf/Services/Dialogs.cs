@@ -6,10 +6,21 @@ namespace Purgia.Wpf.Services;
 
 public static class Dialogs
 {
+    /// <summary>Self-test: takes every message instead of showing it (kind, text); questions are answered No, nothing is picked</summary>
+    internal static Action<string, string>? Intercept { get; set; }
+
+    private static bool Taken(string kind, string text)
+    {
+        if (Intercept is not { } take) return false;
+        take(kind, text);
+        return true;
+    }
+
     private static Window? Owner => Application.Current?.MainWindow is { IsVisible: true } w ? w : null;
 
     public static bool Confirm(string message, string title = "Purgia")
     {
+        if (Taken("question", message)) return false;
         var r = Owner is { } o
             ? MessageBox.Show(o, message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
             : MessageBox.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
@@ -18,18 +29,21 @@ public static class Dialogs
 
     public static void Info(string message, string title = "Purgia")
     {
+        if (Taken("message", message)) return;
         if (Owner is { } o) MessageBox.Show(o, message, title, MessageBoxButton.OK, MessageBoxImage.Information);
         else MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     public static void Error(string message, string title = "Purgia – error")
     {
+        if (Taken("error", message)) return;
         if (Owner is { } o) MessageBox.Show(o, message, title, MessageBoxButton.OK, MessageBoxImage.Error);
         else MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Error);
     }
 
     public static string? PickFolder(string? initial = null, string title = "Select a folder")
     {
+        if (Taken("picker", title)) return null;
         var dlg = new OpenFolderDialog { Title = title, Multiselect = false };
         if (!string.IsNullOrWhiteSpace(initial) && Directory.Exists(initial)) dlg.InitialDirectory = initial;
         var owner = Owner;
@@ -39,6 +53,7 @@ public static class Dialogs
 
     public static string? SaveFile(string defaultName, string filter = "CSV (semicolon-separated)|*.csv")
     {
+        if (Taken("picker", defaultName)) return null;
         var dlg = new SaveFileDialog
         {
             FileName = defaultName,
@@ -53,6 +68,7 @@ public static class Dialogs
 
     public static string? OpenFile(string filter, string title = "Open")
     {
+        if (Taken("picker", title)) return null;
         var dlg = new OpenFileDialog { Filter = filter, Title = title, CheckFileExists = true };
         var owner = Owner;
         bool? ok = owner is null ? dlg.ShowDialog() : dlg.ShowDialog(owner);
@@ -61,6 +77,7 @@ public static class Dialogs
 
     public static string[] OpenFiles(string title = "Select files", string filter = "All files|*.*")
     {
+        if (Taken("picker", title)) return Array.Empty<string>();
         var dlg = new OpenFileDialog { Filter = filter, Title = title, CheckFileExists = true, Multiselect = true };
         var owner = Owner;
         bool? ok = owner is null ? dlg.ShowDialog() : dlg.ShowDialog(owner);
@@ -69,6 +86,7 @@ public static class Dialogs
 
     public static string[] PickFolders(string title = "Select folders")
     {
+        if (Taken("picker", title)) return Array.Empty<string>();
         var dlg = new OpenFolderDialog { Title = title, Multiselect = true };
         var owner = Owner;
         bool? ok = owner is null ? dlg.ShowDialog() : dlg.ShowDialog(owner);

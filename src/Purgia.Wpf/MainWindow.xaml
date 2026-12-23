@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:Purgia.Wpf.ViewModels"
         xmlns:views="clr-namespace:Purgia.Wpf.Views"
+        xmlns:tour="clr-namespace:Purgia.Wpf.Tour"
         Title="Purgia – disk cleanup and analysis"
         Height="820" Width="1320" MinWidth="1040" MinHeight="660"
         WindowStartupLocation="CenterScreen"
@@ -51,7 +52,7 @@
         <DataTemplate DataType="{x:Type vm:SurfaceScanViewModel}"><views:SurfaceScanView /></DataTemplate>
     </Window.Resources>
 
-    <Grid>
+    <Grid x:Name="Root">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="240" />
             <ColumnDefinition Width="*" />
@@ -73,7 +74,7 @@
                     </StackPanel>
                 </StackPanel>
 
-                <StackPanel DockPanel.Dock="Bottom" Margin="8,8,8,14">
+                <StackPanel DockPanel.Dock="Bottom" tour:TourTarget.Id="bottom" Margin="8,8,8,14">
                     <Border Margin="8,0,8,6" Padding="10,8" CornerRadius="8" Background="{DynamicResource SidebarCardBrush}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xEA18;" FontSize="14" Margin="0,0,8,0">
@@ -114,7 +115,7 @@
                     </Button>
                 </StackPanel>
 
-                <ListBox ItemsSource="{Binding Pages}" SelectedItem="{Binding CurrentPage, Mode=TwoWay}"
+                <ListBox x:Name="PagesList" ItemsSource="{Binding Pages}" SelectedItem="{Binding CurrentPage, Mode=TwoWay}"
                          Background="Transparent" BorderThickness="0"
                          ItemContainerStyle="{StaticResource NavItem}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -152,11 +153,11 @@
                         <TextBlock Text="{Binding AppUpdateText}" Foreground="{DynamicResource AccentButtonTextBrush}" FontWeight="SemiBold" VerticalAlignment="Center" />
                     </DockPanel>
                 </Border>
-                <ContentControl Content="{Binding CurrentPage}" Margin="28,22,28,14" Focusable="False" />
+                <ContentControl tour:TourTarget.Id="page" Content="{Binding CurrentPage}" Margin="28,22,28,14" Focusable="False" />
             </DockPanel>
 
             <!-- bottom panel: status of the current page + live log -->
-            <Border Grid.Row="1" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="28,8,28,8">
+            <Border Grid.Row="1" tour:TourTarget.Id="status" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="28,8,28,8">
                 <StackPanel>
                     <Grid DataContext="{Binding CurrentPage}" MinHeight="26">
                         <Grid.ColumnDefinitions>

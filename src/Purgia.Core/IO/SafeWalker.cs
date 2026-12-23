@@ -50,17 +50,34 @@ public static class SafeWalker
         return list;
     }
 
+    /// <summary>Looks at direct children without creating their names and paths; what was seen before an error stays seen</summary>
+    public static void VisitDirectory(string directory, FileSystemEnumerable<bool>.FindPredicate visit)
+    {
+        try
+        {
+            var enumerable = new FileSystemEnumerable<bool>(directory, (ref FileSystemEntry _) => true, Options) { ShouldIncludePredicate = visit };
+            foreach (var _ in enumerable) { }
+        }
+        catch (Exception ex) when (IsIoNoise(ex))
+        {
+            // inaccessible / missing / just deleted - ignore
+        }
+    }
+
     public static bool IsReparsePoint(FileAttributes a) => (a & FileAttributes.ReparsePoint) != 0;
 
     /// <summary>Files matching the mask (optionally recursive)</summary>
+    /// <param name="excluded">Folders that are not entered at all</param>
     public static IEnumerable<FsEntry> EnumerateFiles(
         string root,
         string pattern = "*",
         bool recursive = true,
         CancellationToken ct = default,
-        Action<string>? onDirectory = null)
+        Action<string>? onDirectory = null,
+        PathFilter? excluded = null)
     {
         if (!Directory.Exists(root)) yield break;
+        if (excluded?.Contains(root) == true) yield break;
         if (IsReparseDirectory(root)) yield break;
 
         bool matchAll = pattern is "*" or "*.*";
@@ -80,7 +97,7 @@ public static class SafeWalker
 
                 if (entry.IsDirectory)
                 {
-                    if (recursive && !ScanTuning.IsSkipped(entry.Path)) stack.Push(entry.Path);
+                    if (recursive && !ScanTuning.IsSkipped(entry.Path) && excluded?.Contains(entry.Path) != true) stack.Push(entry.Path);
                     continue;
                 }
 

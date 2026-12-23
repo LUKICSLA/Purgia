@@ -3,7 +3,11 @@ param(
     [switch]$SkipTests,
     [string]$RepoUrl = "https://github.com/LUKICSLA/Purgia",
     # markdown file shown as the release notes and in the app's "What's new" window (default: generated from the commits since the previous stable tag)
-    [string]$ReleaseNotes
+    [string]$ReleaseNotes,
+    # build this version instead of <Version> in the project (promote.yml)
+    [string]$Version,
+    # commit the release tag is created on; default: the tag exists already, or the newest commit of main
+    [string]$Commit
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -28,8 +32,9 @@ Set-Location $root
 
 $csproj = "src\Purgia.Wpf\Purgia.Wpf.csproj"
 [xml]$proj = Get-Content $csproj
-$version = ($proj.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
-if (-not $version) { throw "Version not found in $csproj" }
+if (-not $Version) { $Version = ($proj.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version }
+if (-not $Version) { throw "Version not found in $csproj" }
+if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "$Version is not a stable version number (X.Y.Z)" }
 Write-Host "Purgia $version" -ForegroundColor Cyan
 
 $sdks = (dotnet --list-sdks 2>$null) -join "`n"
@@ -65,9 +70,15 @@ if (-not $SkipTests) {
 if (Test-Path $publishDir) { Remove-Item $publishDir -Recurse -Force }
 # start clean: leftovers of this or a higher version would make vpk refuse to pack; the previous release is re-downloaded below
 if (Test-Path $releasesDir) { Remove-Item $releasesDir -Recurse -Force }
-dotnet publish $csproj -c Release -r win-x64 --self-contained true `
+dotnet publish $csproj -c Release -r win-x64 --self-contained true "-p:Version=$Version" `
     -p:PublishSingleFile=false -p:DebugType=none -p:DebugSymbols=false -o $publishDir
 if ($LASTEXITCODE) { throw "dotnet publish failed" }
+
+# the app that will be packed, not just its code (commits older than the self-test do not have the script)
+if (-not $SkipTests -and (Test-Path "tools\self-test.ps1")) {
+    Write-Host "`nSelf-test of the published app" -ForegroundColor Cyan
+    & "tools\self-test.ps1" -Exe (Join-Path $publishDir "Purgia.exe")
+}
 
 # previous release -> delta package (no release yet / offline is fine: only a full package is made)
 $ErrorActionPreference = "Continue" # vpk logs to stderr; Windows PowerShell would treat that as fatal
@@ -93,8 +104,9 @@ $checksums | Write-Host
 
 if ($Upload) {
     # published at once (no draft): installed stable copies are offered it right away
+    $commitArgs = if ($Commit) { @("--targetCommitish", $Commit) } else { @() }
     dotnet vpk upload github --repoUrl $RepoUrl --token $env:GITHUB_TOKEN -o $releasesDir `
-        --tag "v$version" --releaseName "Purgia $version" --publish
+        --tag "v$version" --releaseName "Purgia $version" --publish @commitArgs
     if ($LASTEXITCODE) { throw "vpk upload failed" }
     # release page text: the generated notes (the same ones the app shows as "What's new") + SHA-256 checksums
     try {

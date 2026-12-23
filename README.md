@@ -18,7 +18,7 @@ which you can turn off in Settings, and - only when you click Check on the Drive
 
 | Page | Description |
 |---|---|
-| **Overview** | Drives with usage, **PC health check** (score 0-100 from free space, junk files, startup programs, disk SMART state, outdated programs and maintenance - each finding with a one-click fix), **Quick check** (in a few seconds: cache, Recycle Bin, hiberfil.sys, Windows.old, Downloads, nearly full drives) and one-click cleanup. **Disk-full forecast**: daily free space samples show how fast each drive fills up and roughly when it will be full. |
+| **Overview** | **Recommended for this PC**: up to three steps worth taking right now, each with the reason and a button to the right page - from free space and its trend, cache, Recycle Bin, Windows.old, Downloads, startup programs, disk state and outdated programs. **Learns locally** which caches fill up again within days and stops recommending them; steps you put off return later, serious problems always stay. **Health score** 0-100 from the same check, and **all results** on demand: what the score is made of and how much cache, Recycle Bin, hiberfil.sys, Windows.old and Downloads take up. Drives with usage. **Disk-full forecast**: daily free space samples show how fast each drive fills up and roughly when it will be full. |
 | **Live log** | In the bottom panel (3 - 15 lines, shown only during and after an operation): scanned folders, found and deleted files, skipped (in-use) files, tool steps and results. |
 | **Cleanup** | 63 categories in 6 groups: Windows (Temp, Microsoft Store app caches, Windows Update, Delivery Optimization, WER, memory dumps, logs, DirectX cache, Recycle Bin…), browsers (Chrome, Edge, Brave, Vivaldi, Opera/GX, Firefox - all profiles), apps (new and classic Teams, Discord, Slack, VS Code, Cursor, Spotify, Steam, Epic Games Launcher, Zoom, Adobe media cache, OneDrive), graphics (NVIDIA/AMD/Intel shader caches, extracted driver installers), **development** (NuGet, VS ComponentModelCache, npm/Yarn/pnpm, pip, Go, Gradle, Maven, Cargo, JetBrains, Playwright, Electron, Unity) and **privacy** (history, sessions and cookies - off by default). **Custom cleanup rules**: your own folders with file masks, subfolders and minimum age, each shown as a category. **Deep scan** searches the whole PC for what the categories don't know: Chromium/Electron/WebView2 caches of any app (recognized by their file layout, not just a folder name), forgotten temporary files, unfinished downloads, Office lock files, Thumbs.db, memory dumps and CHKDSK fragments on all drives - system folders, `.git`/`node_modules`, cloud placeholders and exclusions are skipped, and only exactly the files found can be deleted. Only categories that exist on the PC are shown; before cleaning you see the size, file count and largest files. Running apps that lock files can be closed politely (like clicking X) before cleaning, and after cleaning Purgia names the programs that still held skipped files open. |
 | **Registry** | 9 checks: orphaned uninstall entries, Run/RunOnce pointing to missing programs, App Paths, MUICache, compatibility entries, SharedDLLs, help files, Windows Installer folders and privacy (Win+R, address bar, recent documents and dialogs). An entry is reported only if it can be **proven** that the target does not exist on a connected local drive. Automatic **.reg backup** before every fix, one-click restore. |
@@ -49,7 +49,7 @@ which you can turn off in Settings, and - only when you click Check on the Drive
 | **Secure erase** | Data destroyed for good: **files and folders** (also their alternate data streams and the slack of the last cluster, names scrambled by renaming, compressed files decompressed first), the **free space** of a drive (files deleted earlier can no longer be recovered), a whole **partition** or a whole **disk** (all partitions removed, every sector overwritten, optionally made usable again). Standards: NIST SP 800-88 Clear, pseudorandom data, British HMG IS5, Russian GOST R 50739-95, US DoD 5220.22-M (E and ECE), US Air Force AFSSI-5020, US Army AR 380-19, RCMP TSSIT OPS-II, Bruce Schneier, German VSITR, Peter Gutmann (35 passes) and first/last 16 KB; random passes come from AES-256 so the last pass can be **read back and verified**. SSDs are detected: TRIM afterwards. The drive or disk Windows and Purgia run from cannot be erased, a partition or disk must be confirmed by typing it. **Erase securely with Purgia** in the context menu of files, folders and drives (Settings), and optionally **everything Purgia deletes is overwritten** (cleanup, tools, uninstall leftovers). |
 | **System tools** | DISM WinSxS analysis/cleanup (incl. ResetBase), deep Windows Update cleanup, hibernation on/off, restore points, TRIM/defrag, flush DNS, wipe free space (cipher /w), Windows Disk Cleanup (Windows.old), Storage Sense. **Which app is locking a file or folder** (Windows Restart Manager) with polite closing of those apps. **Repair a damaged photo or document** (JPEG, PNG, Office, ZIP). |
 
-**Also:** built-in user guide (Help button or F1 - opens the topic for the current page, search across all topics), smart background monitoring (tray icon, low-space and junk notifications, optional automatic cleanup when the system drive runs low, keeps sleeping apps asleep, browser cache cleanup after the browser closes), automatic cleanup via Task Scheduler (daily/weekly, no window, safe categories only), context menu items “Analyze with Purgia” (folders and drives), “Uninstall with Purgia” (programs and shortcuts) and “Erase securely with Purgia” (files, folders and drives), freed-space statistics and CSV export, light and dark theme (follows Windows or set in Settings).
+**Also:** guided tour (how Purgia is used and what each page is for; opens once by itself, any time from Help), built-in user guide (Help button or F1 - opens the topic for the current page, search across all topics), smart background monitoring (tray icon, low-space and junk notifications, optional automatic cleanup when the system drive runs low, keeps sleeping apps asleep, browser cache cleanup after the browser closes), automatic cleanup via Task Scheduler (daily/weekly, no window, safe categories only), context menu items “Analyze with Purgia” (folders and drives), “Uninstall with Purgia” (programs and shortcuts) and “Erase securely with Purgia” (files, folders and drives), freed-space statistics and CSV export, light and dark theme (follows Windows or set in Settings).
 
 Command line: `Purgia.exe --analyze "C:\path"` · `Purgia.exe --uninstall "C:\path\program.exe"` · `Purgia.exe --erase "C:\path"` · `Purgia.exe --auto-clean` · `Purgia.exe --defrag` · `Purgia.exe --tray`
 
@@ -62,6 +62,7 @@ Command line: `Purgia.exe --analyze "C:\path"` · `Purgia.exe --uninstall "C:\pa
 - Before deleting, Purgia verifies that a file still lies inside the category target.
 - Tools (large files, duplicates, …) move files to the **Recycle Bin** by default (unless secure deletion is turned on in Settings - then they are overwritten).
 - Exclusions - folders that are never deleted.
+- Recommendations only open the right page; learning changes their order and what is left out, never what may be deleted. The memory (`%AppData%\Purgia\advisor.json`: category names, sizes, dates, your choices) stays on the PC and can be turned off or erased in Settings.
 - Log of all deleted files in `%LocalAppData%\Purgia\logs`.
 - Registry: changes only for keys that were backed up, and only under the allowed roots of the category. Backups in `%LocalAppData%\Purgia\registry-backups`.
 - File recovery only reads the source drive; a drive image can only be saved to another drive. Secure overwrite touches only clusters that are still free (verified against the live allocation bitmap) and asks for confirmation.
@@ -100,7 +101,14 @@ use **Run as administrator** at the bottom left of the window.
 dotnet build Purgia.sln -c Release                        # whole solution
 dotnet run --project src\Purgia.Wpf                       # run the app
 dotnet run --project tests\Purgia.Core.SmokeTests         # core tests (also run outside Windows)
+.\tools\check.ps1                                        # before a push: build, core tests, self-test of the app
+.\tools\run-clean.ps1                                    # start Purgia as a new user, your own settings stay untouched
+.\tools\status.ps1                                       # what is in stable, in nightly and still waiting
 ```
+
+The **self-test** (`Purgia.exe --self-test`, run by `tools\self-test.ps1`) opens the real window off-screen and walks through every page
+in both themes, the tour, the user guide and Settings, with a temporary data folder. It runs on every push, before a nightly is published
+and before a release is packed.
 
 File recovery integration test on real NTFS, FAT32 and exFAT images (Linux, root, ntfs-3g, mtools, dosfstools,
 exfatprogs, exfat-fuse, Pillow, ffmpeg): `sudo tests/Purgia.Recovery.NtfsTest/run-ntfs-test.sh`. Both run
@@ -136,6 +144,14 @@ git push origin v1.0.10
 Users pick the channel in Settings › Purgia updates › Update channel. Stable copies never see nightly builds;
 switching from Nightly back to Stable offers the newest stable version even though it is lower.
 
+#### Promote a nightly to stable
+
+Actions › [Promote nightly to stable](.github/workflows/promote.yml) › **Run workflow** releases what is in the newest nightly (or in the
+one you enter) as the next stable version - no version change and no tag needed. It builds **exactly the commit** of that nightly, so
+newer commits on `main` stay out; only the version number and the update channel inside the packages differ. The number is the nightly's
+own without the suffix (`1.0.11-nightly.20261224.15` -> `1.0.11`). It is refused when that commit is stable already or when the current
+stable version has changes the nightly lacks. *Dry run* only builds the packages. The release is **published right away**.
+
 The update source is set in `UpdateService.RepoUrl` (`https://github.com/LUKICSLA/Purgia`, must be public).
 Uninstalling removes the context menu, the scheduled task and the monitor autostart; Velopack also deletes
 `%LocalAppData%\Purgia` (logs, registry backups, analyzer snapshots). Settings in `%AppData%\Purgia` stay.
@@ -148,8 +164,10 @@ src/Purgia.Wpf           - WPF interface (MVVM without libraries)
 tests/…SmokeTests        - core smoke tests
 tests/…Recovery.NtfsTest - recovery integration test on real NTFS, FAT32 and exFAT images
 tools/release.ps1        - Velopack packaging and upload
+tools/*.ps1              - checks before a push, clean start, status of the channels, self-test
+tools/find-nightly.ps1   - picks and checks the nightly to promote
 web/                     - website (GitHub Pages, deployed by .github/workflows/pages.yml)
-.github/workflows        - CI (build + tests), release and nightly workflows
+.github/workflows        - CI (build + tests), release, nightly and promote workflows
 ```
 
 Add a new cleanup category in `src/Purgia.Core/Cleaning/CategoryCatalog.cs` (Id, group, name and target folders are enough).

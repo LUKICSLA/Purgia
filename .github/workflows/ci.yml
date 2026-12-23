@@ -1,6 +1,7 @@
 name: Build & test
 
-# Every push and pull request: build the whole solution on Windows and run the core smoke tests, and run the file-recovery integration test on real NTFS, FAT32 and exFAT images on Linux
+# Every push and pull request: build the whole solution on Windows, run the core smoke tests and the self-test of the app
+# (opens the window and walks through every page, tools/self-test.ps1), and run the file-recovery integration test on real NTFS, FAT32 and exFAT images on Linux
 on:
   push:
     branches: [main]
@@ -33,6 +34,11 @@ jobs:
 
       - name: Smoke tests
         run: dotnet run --project tests/Purgia.Core.SmokeTests -c Release --no-build
+
+      - name: Self-test of the app
+        shell: pwsh
+        timeout-minutes: 10
+        run: ./tools/self-test.ps1
 
   recovery:
     name: File recovery on NTFS / FAT32 / exFAT images (Linux)

@@ -41,7 +41,7 @@ public static class InstallTracer
         public HashSet<string> UninstallKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
-    public static string Folder { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Purgia", "traces");
+    public static string Folder { get; } = Path.Combine(Util.AppFolders.Data, "traces");
 
     // folders that change all the time, never part of an installation
     private static readonly HashSet<string> Busy = new(StringComparer.OrdinalIgnoreCase) { "Temp", "Purgia", "CrashDumps", "D3DSCache", "Packages" };

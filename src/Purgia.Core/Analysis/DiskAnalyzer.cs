@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.IO.Enumeration;
 using Purgia.Core.IO;
 using Purgia.Core.Util;
 
@@ -73,6 +74,9 @@ public static class DiskAnalyzer
         };
     }
 
+    /// <summary>Totals of the files of one extension in one folder</summary>
+    private struct ExtSum { public string Extension; public long Bytes, Count; }
+
     private static void Build(DirNode node, int depth, long smallLimit, AnalyzeProgress progress,
         ConcurrentDictionary<string, ExtensionStat> exts, ConcurrentBag<string> skipped, CancellationToken ct)
     {
@@ -81,60 +85,68 @@ public static class DiskAnalyzer
         Interlocked.Increment(ref progress.Directories);
         LiveLog.Scan(node.FullPath);
 
-        var entries = SafeWalker.ReadDirectory(node.FullPath);
         var subdirs = new List<DirNode>();
-        long smallBytes = 0, smallCount = 0;
-        DateTime smallNewest = DateTime.MinValue;
+        long smallBytes = 0, smallCount = 0, bytes = 0, count = 0;
+        DateTime smallNewest = DateTime.MinValue, newest = node.LastWriteUtc;
+        var extSums = new List<ExtSum>();
 
-        foreach (var e in entries)
+        // Only folders and big files become nodes, so names and paths of the other files (most of a disk) are never created
+        bool Visit(ref FileSystemEntry e)
         {
-            if (SafeWalker.IsReparsePoint(e.Attributes)) continue;
-
+            if (SafeWalker.IsReparsePoint(e.Attributes)) return false;
             if (e.IsDirectory)
             {
-                if (ScanTuning.IsSkipped(e.Path))
+                string path = e.ToFullPath(), name = e.FileName.ToString();
+                var written = e.LastWriteTimeUtc.UtcDateTime;
+                if (ScanTuning.IsSkipped(path))
                 {
                     // virtualized folder - do not enter (see ScanTuning)
-                    skipped.Add(e.Path);
+                    skipped.Add(path);
                     node.Children.Add(new DirNode
                     {
-                        Name = e.Name + " (skipped)", FullPath = e.Path, Kind = NodeKind.SmallFiles,
-                        Parent = node, LastWriteUtc = e.LastWriteUtc,
+                        Name = name + " (skipped)", FullPath = path, Kind = NodeKind.SmallFiles,
+                        Parent = node, LastWriteUtc = written,
                     });
-                    continue;
                 }
-                var child = new DirNode { Name = e.Name, FullPath = e.Path, Kind = NodeKind.Directory, Parent = node, LastWriteUtc = e.LastWriteUtc };
-                subdirs.Add(child);
-                continue;
+                else subdirs.Add(new DirNode { Name = name, FullPath = path, Kind = NodeKind.Directory, Parent = node, LastWriteUtc = written });
+                return false;
             }
 
-            Interlocked.Increment(ref progress.Files);
-            Interlocked.Add(ref progress.Bytes, e.Length);
+            long length = e.Length;
+            var lastWrite = e.LastWriteTimeUtc.UtcDateTime;
+            bytes += length;
+            count++;
+            if (lastWrite > newest) newest = lastWrite;
+            AddExtension(extSums, Path.GetExtension(e.FileName), length);
 
-            var ext = Path.GetExtension(e.Name);
-            if (string.IsNullOrEmpty(ext)) ext = "(no extension)";
-            var stat = exts.GetOrAdd(ext, x => new ExtensionStat { Extension = x });
-            Interlocked.Add(ref stat.Bytes, e.Length);
-            Interlocked.Increment(ref stat.Count);
-
-            node.Size += e.Length;
-            node.FileCount++;
-            if (e.LastWriteUtc > node.LastWriteUtc) node.LastWriteUtc = e.LastWriteUtc;
-
-            if (e.Length >= smallLimit)
+            if (length >= smallLimit)
             {
                 node.Children.Add(new DirNode
                 {
-                    Name = e.Name, FullPath = e.Path, Kind = NodeKind.File, Parent = node,
-                    Size = e.Length, FileCount = 1, LastWriteUtc = e.LastWriteUtc,
+                    Name = e.FileName.ToString(), FullPath = e.ToFullPath(), Kind = NodeKind.File, Parent = node,
+                    Size = length, FileCount = 1, LastWriteUtc = lastWrite,
                 });
             }
             else
             {
-                smallBytes += e.Length;
+                smallBytes += length;
                 smallCount++;
-                if (e.LastWriteUtc > smallNewest) smallNewest = e.LastWriteUtc;
+                if (lastWrite > smallNewest) smallNewest = lastWrite;
             }
+            return false; // nothing to return - everything was handled here
+        }
+        SafeWalker.VisitDirectory(node.FullPath, Visit);
+
+        node.Size += bytes;
+        node.FileCount += count;
+        node.LastWriteUtc = newest;
+        Interlocked.Add(ref progress.Files, count);
+        Interlocked.Add(ref progress.Bytes, bytes);
+        foreach (var x in extSums)
+        {
+            var stat = exts.GetOrAdd(x.Extension, n => new ExtensionStat { Extension = n });
+            Interlocked.Add(ref stat.Bytes, x.Bytes);
+            Interlocked.Add(ref stat.Count, x.Count);
         }
 
         if (smallCount > 0)
@@ -168,5 +180,19 @@ public static class DiskAnalyzer
         }
 
         node.Children.Sort((a, b) => b.Size.CompareTo(a.Size));
+    }
+
+    private static void AddExtension(List<ExtSum> sums, ReadOnlySpan<char> ext, long length)
+    {
+        if (ext.IsEmpty) ext = "(no extension)";
+        var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(sums);
+        for (int i = 0; i < span.Length; i++) // a folder has only a few kinds of files
+        {
+            if (!ext.Equals(span[i].Extension, StringComparison.OrdinalIgnoreCase)) continue;
+            span[i].Bytes += length;
+            span[i].Count++;
+            return;
+        }
+        sums.Add(new ExtSum { Extension = ext.ToString(), Bytes = length, Count = 1 });
     }
 }

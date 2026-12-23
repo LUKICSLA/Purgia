@@ -52,22 +52,27 @@ public sealed class HealthItemVm
     public string PenaltyText => Item.Penalty > 0 ? $"−{Item.Penalty}" : "";
 }
 
+public sealed class AdviceVm
+{
+    public required Advice Advice { get; init; }
+    public required ICommand ActionCommand { get; init; }
+    public required ICommand DismissCommand { get; init; }
+    public string Title => Advice.Title;
+    public string Reason => Advice.Reason;
+    public string ActionText => Advice.ActionText;
+    public bool CanDismiss => Advice.CanDismiss;
+    public string LevelKey => Advice.Severity switch { AdviceSeverity.Critical => "bad", AdviceSeverity.Warning => "warn", _ => "info" };
+}
+
 public sealed class DashboardViewModel : PageViewModel
 {
     private readonly MainViewModel _main;
     private string _summary = "";
-    private string _quickSummary = "Finds out in a few seconds where space can be freed fastest. Deletes nothing.";
-    private readonly FinderProgress _quickProgress = new();
 
     public DashboardViewModel(MainViewModel main)
     {
         _main = main;
         RefreshCommand = new RelayCommand(Refresh);
-        QuickCleanCommand = new RelayCommand(() =>
-        {
-            _main.Navigate(_main.Cleaner);
-            if (_main.Cleaner.AnalyzeCommand.CanExecute(null)) _main.Cleaner.AnalyzeCommand.Execute(null);
-        });
         GoAnalyzerCommand = new RelayCommand(p =>
         {
             if (p is DriveVm d) _main.Analyzer.RootPath = d.Name;
@@ -77,8 +82,9 @@ public sealed class DashboardViewModel : PageViewModel
         GoProjectsCommand = new RelayCommand(() => _main.Navigate(_main.Projects));
         GoDuplicatesCommand = new RelayCommand(() => _main.Navigate(_main.Duplicates));
         GoToolsCommand = new RelayCommand(() => _main.Navigate(_main.Tools));
-        QuickCheckCommand = new AsyncCommand(QuickCheckAsync, () => IsIdle);
-        HealthCheckCommand = new AsyncCommand(HealthCheckAsync, () => IsIdle);
+        CheckCommand = new AsyncCommand(CheckAsync, () => IsIdle && !IsAdvising);
+        ToggleResultsCommand = new RelayCommand(() => ShowResults = !ShowResults);
+        ShowHiddenAdviceCommand = new RelayCommand(() => ShowAdvice(AdvisorStore.Update(m => m.ShowHidden())));
         Refresh();
     }
 
@@ -87,90 +93,233 @@ public sealed class DashboardViewModel : PageViewModel
 
     public ObservableCollection<DriveVm> Drives { get; } = new();
     public ObservableCollection<QuickFindingVm> Findings { get; } = new();
-    public string QuickSummary { get => _quickSummary; private set => SetProperty(ref _quickSummary, value); }
 
     private string _statsText = "";
     public string StatsText { get => _statsText; private set => SetProperty(ref _statsText, value); }
-    public ICommand QuickCheckCommand { get; }
-    public ICommand HealthCheckCommand { get; }
 
-    // ------------------------------------------------------------------ PC health check
+    // ------------------------------------------------------------------ PC check: score, recommended steps, all results
+    private AdviceInputs? _adviceInputs;
+    private List<QuickFinding> _findings = new();
+    private int _adviceStatsRuns;
+    private bool _isAdvising;
+    private string _adviceSummary = "Purgia looks at the state of this PC and recommends what to do next. Nothing is changed.";
+    private string _adviceNote = "";
+    private string _hiddenAdviceText = "";
+    private readonly FinderProgress _adviceProgress = new();
+
+    /// <summary>The most important steps (at most <see cref="Advisor.MaxShown"/>)</summary>
+    public ObservableCollection<AdviceVm> Advices { get; } = new();
+    public ObservableCollection<HealthItemVm> HealthItems { get; } = new();
+    public ICommand CheckCommand { get; }
+    public ICommand ToggleResultsCommand { get; }
+    public ICommand ShowHiddenAdviceCommand { get; }
+    public string AdviceSummary { get => _adviceSummary; private set => SetProperty(ref _adviceSummary, value); }
+    public string AdviceNote { get => _adviceNote; private set => SetProperty(ref _adviceNote, value); }
+    public string HiddenAdviceText { get => _hiddenAdviceText; private set => SetProperty(ref _hiddenAdviceText, value); }
+
     private int? _healthScore;
     private string _healthGrade = "";
-    private string _healthSummary = "Checks free space, junk files, startup programs, disk health and outdated programs, and gives the PC a score.";
-    public int? HealthScoreValue { get => _healthScore; private set { if (SetProperty(ref _healthScore, value)) { OnPropertyChanged(nameof(HealthScoreText)); OnPropertyChanged(nameof(HealthLevelKey)); OnPropertyChanged(nameof(HasHealthScore)); } } }
+    private string _scoreNote = "";
+    public int? HealthScoreValue
+    {
+        get => _healthScore;
+        private set
+        {
+            if (!SetProperty(ref _healthScore, value)) return;
+            OnPropertyChanged(nameof(HealthScoreText));
+            OnPropertyChanged(nameof(HealthLevelKey));
+            OnPropertyChanged(nameof(HasResults));
+            OnPropertyChanged(nameof(CheckButtonText));
+        }
+    }
     public string HealthScoreText => HealthScoreValue?.ToString() ?? "–";
-    public bool HasHealthScore => HealthScoreValue is not null;
     public string HealthLevelKey => HealthScoreValue switch { null => "unknown", >= 75 => "ok", >= 50 => "warn", _ => "bad" };
     public string HealthGrade { get => _healthGrade; private set => SetProperty(ref _healthGrade, value); }
-    public string HealthSummary { get => _healthSummary; private set => SetProperty(ref _healthSummary, value); }
-    public ObservableCollection<HealthItemVm> HealthItems { get; } = new();
-    private string _healthPhase = "";
+    /// <summary>What the score does not include yet</summary>
+    public string ScoreNote { get => _scoreNote; private set => SetProperty(ref _scoreNote, value); }
 
-    private async Task HealthCheckAsync()
+    public string CheckButtonText => HasResults ? "Check again" : "Check this PC";
+    public bool HasResults => HealthScoreValue is not null;
+    private bool _showResults;
+    public bool ShowResults { get => _showResults; private set { if (SetProperty(ref _showResults, value)) OnPropertyChanged(nameof(ResultsButtonText)); } }
+    public string ResultsButtonText => ShowResults ? "Hide all results" : "Show all results";
+
+    /// <summary>The quiet check is running</summary>
+    public bool IsAdvising
     {
-        HealthItems.Clear();
-        HealthScoreValue = null;
-        HealthGrade = "";
-        var opt = new CleanOptions { TempMinAgeHours = App.Settings.TempMinAgeHours, Exclusions = App.Settings.Exclusions.ToList() };
-        var rules = App.Settings.CustomRules.ToList();
+        get => _isAdvising;
+        private set { if (SetProperty(ref _isAdvising, value)) CommandManager.InvalidateRequerySuggested(); }
+    }
 
-        await RunBusyAsync("PC health check…", async ct =>
+    /// <summary>Check started by the button: with progress, also asks winget for outdated programs</summary>
+    private Task CheckAsync()
+    {
+        var p = _adviceProgress;
+        return RunBusyAsync("Checking this PC…", async ct =>
         {
-            LiveLog.Section("PC health check");
-            _healthPhase = "junk files, startup, disks and programs";
-
-            var junkTask = Task.Run(() => CategoryCatalog.Build(rules)
-                .Where(c => c.Kind == CategoryKind.Files && c.DefaultEnabled)
-                .Sum(c => CleanEngine.Scan(c, opt, ct).TotalBytes), ct);
-            var startupTask = Task.Run(() =>
-            {
-                try { return (int?)StartupManager.List().Count(x => x.Enabled); }
-                catch (Exception ex) { LiveLog.Warn("Startup programs: " + ex.Message); return null; }
-            }, ct);
-            var diskTask = WithTimeout(async t =>
-            {
-                var disks = await DiskHealth.QueryAsync(t);
-                var levels = disks.Select(HealthScore.DiskLevel).ToList();
-                return levels.Count == 0 ? 3 : levels.Any(l => l < 3) ? levels.Where(l => l < 3).Max() : 3;
-            }, TimeSpan.FromSeconds(40), ct);
-            var updatesTask = WithTimeout(async t =>
-            {
-                var r = await SoftwareUpdates.CheckAsync(t);
-                return r.Error is null ? r.Items.Count : (int?)null;
-            }, TimeSpan.FromSeconds(90), ct);
-
-            await Task.WhenAll(junkTask, startupTask, diskTask, updatesTask);
-
-            var sysRoot = System.IO.Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows)) ?? @"C:\";
-            var sys = new DriveInfo(sysRoot);
-            var lowOthers = Drives.Where(d => d.IsLow && !d.Name.Equals(sys.Name, StringComparison.OrdinalIgnoreCase)).Select(d => d.Name.TrimEnd('\\')).ToList();
-            var report = HealthScore.Evaluate(new HealthInputs
-            {
-                SystemDrive = sys.Name.TrimEnd('\\'),
-                SystemTotalBytes = sys.TotalSize,
-                SystemFreeBytes = sys.AvailableFreeSpace,
-                JunkBytes = junkTask.Result,
-                StartupEnabled = startupTask.Result,
-                WorstDiskLevel = diskTask.Result,
-                OutdatedApps = updatesTask.Result,
-                LastCleanUtc = App.Settings.StatsLastRunUtc,
-                OtherLowDrives = lowOthers,
-            }, DateTime.UtcNow);
-
-            foreach (var item in report.Items)
-            {
-                HealthItems.Add(new HealthItemVm { Item = item, ActionCommand = new RelayCommand(() => DoHealthAction(item.Action)) });
-                LiveLog.Add(item.Level switch { HealthLevel.Good => LiveKind.Done, HealthLevel.Unknown => LiveKind.Info, _ => LiveKind.Warning }, $"{item.Title} · {item.Detail}");
-            }
-            HealthScoreValue = report.Score;
-            HealthGrade = report.Grade;
-            int issues = report.Items.Count(x => x.Level is HealthLevel.Warning or HealthLevel.Bad);
-            HealthSummary = issues == 0 ? "Everything looks good." : $"{issues} {(issues == 1 ? "thing" : "things")} to improve – the steps are below.";
-            LiveLog.Done($"Health score {report.Score}/100 – {report.Grade}");
-            StatusText = $"PC health: {report.Score}/100 ({report.Grade}).";
+            await UpdateAdviceAsync(withUpdates: true, ct);
+            StatusText = $"PC check finished: {HealthScoreValue}/100 ({HealthGrade}).";
         },
-        () => _healthPhase);
+        () => $"{p.Phase} · {p.CurrentPath}",
+        () => p.Total > 0 ? (double)p.Processed / p.Total : null);
+    }
+
+    /// <summary>When the window opens (Settings > Recommendations)</summary>
+    public async Task AdviseOnStartAsync()
+    {
+        if (!App.Settings.AdvisorOnStart) return;
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        await AdviseQuietlyAsync();
+    }
+
+    /// <summary>In the background, without the network; gives way to any operation the user starts</summary>
+    private async Task AdviseQuietlyAsync()
+    {
+        if (IsAdvising || _main.Pages.Any(p => p.IsBusy)) return;
+        IsAdvising = true;
+        var before = AdviceSummary;
+        AdviceSummary = "Checking the state of this PC…";
+        using var cts = new CancellationTokenSource();
+        void Stop(string _) => cts.Cancel();
+        OperationStarted += Stop;
+        try { await UpdateAdviceAsync(withUpdates: false, cts.Token); }
+        catch (OperationCanceledException) { AdviceSummary = before; }
+        catch (Exception ex)
+        {
+            Log.Write("ADVISOR " + ex);
+            AdviceSummary = "The check did not finish – try it again with the button.";
+        }
+        finally
+        {
+            OperationStarted -= Stop;
+            IsAdvising = false;
+        }
+    }
+
+    private async Task UpdateAdviceAsync(bool withUpdates, CancellationToken ct)
+    {
+        var p = _adviceProgress;
+        p.Processed = 0; p.Total = 0; p.Phase = ""; p.CurrentPath = "";
+        var settings = App.Settings;
+        int statsRuns = settings.StatsRuns;
+        var opt = new CleanOptions { TempMinAgeHours = settings.TempMinAgeHours, Exclusions = settings.Exclusions.ToList() };
+        var rules = settings.CustomRules.ToList();
+        var selection = new Dictionary<string, bool>(settings.CategorySelection);
+
+        // the same categories the Cleanup page will clean
+        var scanTask = Task.Run(() =>
+        {
+            var ticked = CategoryCatalog.Build(rules).Where(c => selection.TryGetValue(c.Id, out var s) ? s : c.DefaultEnabled).ToList();
+            var junk = new List<AdviceJunk>();
+            var found = QuickCheck.Run(opt, p, ct, ticked, r => junk.Add(new AdviceJunk(r.Category.Id, r.Category.Name, r.TotalBytes, r.Category.RequiresAdmin)));
+            return (Junk: junk, Found: found, BinTicked: ticked.Any(c => c.Kind == CategoryKind.RecycleBin));
+        }, ct);
+        var startupTask = Task.Run(() =>
+        {
+            try { return (int?)StartupManager.List().Count(x => x.Enabled); }
+            catch (Exception ex) { LiveLog.Warn("Startup programs: " + ex.Message); return null; }
+        }, ct);
+        var diskTask = WithTimeout(async t =>
+        {
+            var levels = (await DiskHealth.QueryAsync(t)).Select(HealthScore.DiskLevel).Where(l => l < 3).ToList();
+            return levels.Count == 0 ? null : levels.Max();
+        }, TimeSpan.FromSeconds(30), ct);
+        var updatesTask = !withUpdates ? Task.FromResult<int?>(null) : WithTimeout(async t =>
+        {
+            var r = await SoftwareUpdates.CheckAsync(t);
+            return r.Error is null ? r.Items.Count : null;
+        }, TimeSpan.FromSeconds(30), ct);
+        await Task.WhenAll(scanTask, startupTask, diskTask, updatesTask);
+        ct.ThrowIfCancellationRequested();
+
+        var (junkSizes, findings, binTicked) = scanTask.Result;
+        QuickFinding? Found(QuickKind kind) => findings.FirstOrDefault(f => f.Kind == kind);
+        var sys = new DriveInfo(System.IO.Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows)) ?? @"C:\");
+        var name = sys.Name.TrimEnd('\\');
+        var now = DateTime.UtcNow;
+        _adviceStatsRuns = statsRuns;
+        _adviceInputs = new AdviceInputs
+        {
+            SystemDrive = name,
+            SystemTotalBytes = sys.TotalSize,
+            SystemFreeBytes = sys.AvailableFreeSpace,
+            DaysUntilFull = DiskForecast.DaysUntilFull(App.Settings.FreeSpaceHistory, name, sys.AvailableFreeSpace, now),
+            BytesPerDay = DiskForecast.BytesPerDay(App.Settings.FreeSpaceHistory, name, now),
+            Junk = junkSizes,
+            RecycleBinBytes = binTicked ? Found(QuickKind.RecycleBin)?.Bytes ?? 0 : 0,
+            Elevated = _main.IsAdmin,
+            WindowsOldBytes = Found(QuickKind.WindowsOld)?.Bytes ?? 0,
+            HibernationBytes = Found(QuickKind.Hibernation)?.Bytes ?? 0,
+            DownloadsBytes = Found(QuickKind.Downloads)?.Bytes ?? 0,
+            OldDownloadsBytes = Found(QuickKind.Downloads)?.OldBytes ?? 0,
+            DownloadsFolder = Found(QuickKind.Downloads)?.Target,
+            StartupEnabled = startupTask.Result,
+            WorstDiskLevel = diskTask.Result,
+            // the quiet check does not ask winget - keep what the last full check found
+            OutdatedApps = withUpdates ? updatesTask.Result : _adviceInputs?.OutdatedApps,
+            OtherLowDrives = findings.Where(f => f.Kind == QuickKind.LowDrive && f.Target is not null)
+                .Select(f => f.Target!.TrimEnd('\\')).Where(d => !d.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList(),
+        };
+        var sizes = junkSizes.Select(j => (j.Id, j.Bytes)).ToList();
+        _findings = findings.Where(f => f.Kind != QuickKind.LowDrive).ToList(); // full drives are among the health items
+        ShowAdvice(await Task.Run(() => AdvisorStore.Observe(sizes)));
+    }
+
+    private void ShowAdvice(AdvisorMemory memory)
+    {
+        if (_adviceInputs is not { } inputs) return;
+        if (!App.Settings.AdvisorLearn) memory.Categories.Clear();
+        var report = Advisor.Evaluate(inputs, memory, DateTime.UtcNow);
+        Advices.Clear();
+        foreach (var a in report.Items.Take(Advisor.MaxShown))
+            Advices.Add(new AdviceVm
+            {
+                Advice = a,
+                ActionCommand = new RelayCommand(() => DoAdvice(a)),
+                DismissCommand = new RelayCommand(() => ShowAdvice(AdvisorStore.Update(m => m.Dismiss(a.Id, a.Severity, DateTime.UtcNow)))),
+            });
+        int more = report.Items.Count - Advices.Count;
+        AdviceSummary = report.Items.Count == 0
+            ? report.Hidden == 0 ? "Nothing needs to be done – this PC is in good shape." : "Nothing else needs to be done right now."
+            : (Advices.Count == 1 ? "One step is worth taking now." : $"{Advices.Count} steps are worth taking now, the most important first.")
+              + (more > 0 ? $" {more} less important {(more == 1 ? "one" : "ones")} will follow." : "");
+        AdviceNote = report.Note;
+
+        var health = HealthScore.Evaluate(inputs, memory, DateTime.UtcNow);
+        HealthItems.Clear();
+        foreach (var item in health.Items)
+            HealthItems.Add(new HealthItemVm { Item = item, ActionCommand = new RelayCommand(() => DoHealthAction(item.Action)) });
+        Findings.Clear();
+        foreach (var f in _findings)
+            Findings.Add(new QuickFindingVm { Finding = f, ActionCommand = new RelayCommand(() => DoAction(f)) });
+        HealthScoreValue = health.Score;
+        HealthGrade = health.Grade;
+        ScoreNote = inputs.OutdatedApps is null ? "Outdated programs are not included – Check again asks winget for them." : "";
+        HiddenAdviceText = report.Hidden == 0 ? "" : $"Show {report.Hidden} put off";
+    }
+
+    private void DoAdvice(Advice a)
+    {
+        AdvisorStore.Update(m => m.Accept(a.Id));
+        switch (a.Action)
+        {
+            case AdviceAction.Cleaner:
+                _main.Navigate(_main.Cleaner);
+                if (_main.Cleaner.AnalyzeCommand.CanExecute(null)) _main.Cleaner.AnalyzeCommand.Execute(null);
+                break;
+            case AdviceAction.Analyzer:
+                if (a.Target is not null) _main.Analyzer.RootPath = a.Target;
+                _main.Navigate(_main.Analyzer);
+                break;
+            case AdviceAction.DownloadsTidy:
+                if (a.Target is not null) _main.DownloadsTidy.RootPath = a.Target;
+                _main.Navigate(_main.DownloadsTidy);
+                break;
+            case AdviceAction.Tools: _main.Navigate(_main.Tools); break;
+            case AdviceAction.Startup: _main.Navigate(_main.Startup); break;
+            case AdviceAction.DiskHealth: _main.Navigate(_main.Health); break;
+            case AdviceAction.Updates: _main.Navigate(_main.Updates); break;
+        }
     }
 
     private static async Task<int?> WithTimeout(Func<CancellationToken, Task<int?>> work, TimeSpan timeout, CancellationToken ct)
@@ -199,36 +348,17 @@ public sealed class DashboardViewModel : PageViewModel
     public string Summary { get => _summary; private set => SetProperty(ref _summary, value); }
 
     public ICommand RefreshCommand { get; }
-    public ICommand QuickCleanCommand { get; }
     public ICommand GoAnalyzerCommand { get; }
     public ICommand GoLargeFilesCommand { get; }
     public ICommand GoProjectsCommand { get; }
     public ICommand GoDuplicatesCommand { get; }
     public ICommand GoToolsCommand { get; }
 
-    public override void OnActivated() => Refresh();
-
-    private async Task QuickCheckAsync()
+    public override void OnActivated()
     {
-        Findings.Clear();
-        var p = _quickProgress;
-        p.Processed = 0; p.Total = 0; p.Phase = ""; p.CurrentPath = "";
-        var opt = new CleanOptions { TempMinAgeHours = App.Settings.TempMinAgeHours, Exclusions = App.Settings.Exclusions.ToList() };
-
-        await RunBusyAsync("Quick check…", async ct =>
-        {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            var list = await Task.Run(() => QuickCheck.Run(opt, p, ct), ct);
-            foreach (var f in list) Findings.Add(new QuickFindingVm { Finding = f, ActionCommand = new RelayCommand(() => DoAction(f)) });
-            long reclaim = QuickCheck.Reclaimable(list);
-            QuickSummary = list.Count == 0
-                ? "Nothing significant found – the disk is in good shape."
-                : $"About {ByteSize.Format(reclaim)} can be freed right away.";
-            StatusText = $"Quick check finished in {sw.Elapsed.TotalSeconds:0.0} s.";
-            Refresh();
-        },
-        () => $"{p.Phase} · {p.CurrentPath}",
-        () => p.Total > 0 ? (double)p.Processed / p.Total : null);
+        Refresh();
+        // something was cleaned since the last check - the recommendations are out of date
+        if (_adviceInputs is not null && App.Settings.AdvisorOnStart && _adviceStatsRuns != App.Settings.StatsRuns) _ = AdviseQuietlyAsync();
     }
 
     private void DoAction(QuickFinding f)

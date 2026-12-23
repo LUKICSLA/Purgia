@@ -185,6 +185,21 @@
                     </StackPanel>
                 </Border>
 
+                <!-- recommendations -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Recommendations" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                        <CheckBox IsChecked="{Binding AdvisorOnStart}" Content="Check what to recommend when Purgia opens and after a cleanup" />
+                        <CheckBox IsChecked="{Binding AdvisorLearn}" Margin="0,6,0,0" Content="Learn from cleanups which caches come back too fast to be worth cleaning" />
+                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="22,4,0,8" TextWrapping="Wrap"
+                                   Text="Purgia remembers only category names, sizes and dates, and which recommendations you took or put off. Everything stays on this PC." />
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Forget what Purgia learned" Command="{Binding ForgetAdvisorCommand}" Padding="10,4" />
+                            <TextBlock Text="{Binding ForgetAdvisorText}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
                 <!-- background monitoring -->
                 <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                     <StackPanel>

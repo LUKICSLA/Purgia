@@ -39,12 +39,13 @@ public static class SimilarImageFinder
     {
         progress.Phase = "Scanning images";
         LiveLog.Section($"Similar photos: {root}");
+        var excluded = new PathFilter(exclusions);
         var images = new List<FsEntry>();
-        foreach (var f in SafeWalker.EnumerateFiles(root, "*", true, ct, d => { progress.CurrentPath = d; LiveLog.Scan(d); }))
+        foreach (var f in SafeWalker.EnumerateFiles(root, "*", true, ct, d => { progress.CurrentPath = d; LiveLog.Scan(d); }, excluded))
         {
             Interlocked.Increment(ref progress.Scanned);
             if (f.Length < Math.Max(1, minBytes) || !ImageExtensions.Contains(Path.GetExtension(f.Path))) continue;
-            if (LargeFileFinder.IsExcluded(f.Path, exclusions)) continue;
+            if (excluded.Contains(f.Path)) continue;
             images.Add(f);
         }
 

@@ -9,15 +9,10 @@ public sealed class CleanOptions
     public int TempMinAgeHours { get; init; } = 24;
     public IReadOnlyList<string> Exclusions { get; init; } = Array.Empty<string>();
 
-    public bool IsExcluded(string path)
-    {
-        foreach (var ex in Exclusions)
-        {
-            if (string.IsNullOrWhiteSpace(ex)) continue;
-            try { if (PathSafety.IsSameOrUnder(path, ex)) return true; } catch { }
-        }
-        return false;
-    }
+    private PathFilter? _filter;
+    internal PathFilter Excluded => _filter ??= new PathFilter(Exclusions);
+
+    public bool IsExcluded(string path) => Excluded.Contains(path);
 }
 
 public sealed class CategoryScanResult
@@ -86,7 +81,7 @@ public static class CleanEngine
             if (options.IsExcluded(target.Directory)) continue;
 
             foreach (var f in SafeWalker.EnumerateFiles(target.Directory, target.Pattern, target.Recursive, ct,
-                         d => { onDirectory?.Invoke(d); LiveLog.Scan(d); }))
+                         d => { onDirectory?.Invoke(d); LiveLog.Scan(d); }, options.Excluded))
             {
                 if (limit is { } l && f.LastWriteUtc > l) continue;
                 if (options.Exclusions.Count > 0 && options.IsExcluded(f.Path)) continue;
@@ -102,11 +97,21 @@ public static class CleanEngine
         return result;
     }
 
+    /// <summary>A category was cleaned, also when the cleanup was cancelled halfway</summary>
+    public static event Action<CategoryScanResult, DeleteResult>? Cleaned;
+
     /// <summary>Deletes the scanned files permanently</summary>
     public static DeleteResult Clean(CategoryScanResult scan, CleanOptions options, CancellationToken ct = default,
         Action<string>? onFile = null)
     {
         var result = new DeleteResult();
+        try { CleanInto(result, scan, options, ct, onFile); }
+        finally { Cleaned?.Invoke(scan, result); }
+        return result;
+    }
+
+    private static void CleanInto(DeleteResult result, CategoryScanResult scan, CleanOptions options, CancellationToken ct, Action<string>? onFile)
+    {
         var cat = scan.Category;
         Log.Write($"=== {cat.Name} ({cat.Id})");
 
@@ -118,9 +123,10 @@ public static class CleanEngine
                 result.BytesFreed = scan.TotalBytes;
             }
             else result.AddError($"Recycle Bin: {err}");
-            return result;
+            return;
         }
 
+        var targets = new PathFilter(cat.Targets.Select(t => t.Directory));
         int i = 0;
         foreach (var f in scan.Files)
         {
@@ -133,7 +139,7 @@ public static class CleanEngine
             {
                 if (!cat.WasDiscovered(f.Path) || !PathSafety.CanUserDelete(f.Path, false, out _)) continue;
             }
-            else if (!cat.Targets.Any(t => PathSafety.IsSameOrUnder(f.Path, t.Directory))) continue;
+            else if (!targets.Contains(f.Path)) continue;
             Deleter.TryDeleteFile(f.Path, f.Length, result);
         }
 
@@ -151,7 +157,6 @@ public static class CleanEngine
 
         Log.Write($"--- freed {ByteSize.Format(result.BytesFreed)}, deleted {result.FilesDeleted}, skipped {result.FilesFailed}");
         Log.Flush();
-        return result;
     }
 
     private static bool IsProcessRunning(string name)
