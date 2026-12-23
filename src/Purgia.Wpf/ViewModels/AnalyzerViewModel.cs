@@ -149,9 +149,7 @@ public sealed class AnalyzerViewModel : PageViewModel
 
     public string RootPath { get => _rootPath; set => SetProperty(ref _rootPath, value); }
 
-    public IEnumerable<string> Drives => DriveInfo.GetDrives()
-        .Where(d => { try { return d.IsReady && d.DriveType is DriveType.Fixed or DriveType.Removable; } catch { return false; } })
-        .Select(d => d.Name);
+    public IEnumerable<string> Drives => LocalDrives.Get().Where(d => d.Ready).Select(d => d.Name);
 
     public ObservableCollection<DirNodeVm> Roots { get; } = new();
     public ObservableCollection<ExtensionRowVm> Extensions { get; } = new();
@@ -228,8 +226,8 @@ public sealed class AnalyzerViewModel : PageViewModel
             // comparison with the previous analysis
             var (previous, growth) = await Task.Run(() =>
             {
-                var before = SnapshotStore.Load(result.Root.FullPath);
-                var current = SnapshotStore.Create(result.Root);
+                var before = SnapshotStore.Load(result.Root.FullPath, result.FromTable);
+                var current = SnapshotStore.Create(result.Root, result.FromTable);
                 SnapshotStore.Save(current);
                 return (before, before is null ? [] : SnapshotStore.TopGrowth(before, current, 40, 10L * 1024 * 1024));
             }, ct);
@@ -243,7 +241,7 @@ public sealed class AnalyzerViewModel : PageViewModel
                                  (Growth.Count == 0 ? "No folder grew by more than 10 MB." : "Folders with the largest growth (double-click shows it in the tree):");
                 LiveLog.Info(ComparisonText);
             }
-            else ComparisonText = "This is the first analysis of this folder – next time you will see what has grown.";
+            else ComparisonText = "This is the first " + (result.FromTable ? "fast scan" : "analysis") + " of this folder – next time you will see what has grown.";
 
             var rootVm = new DirNodeVm(result.Root, null, previous) { IsExpanded = true };
             Roots.Add(rootVm);
@@ -254,6 +252,7 @@ public sealed class AnalyzerViewModel : PageViewModel
                 Extensions.Add(new ExtensionRowVm { Extension = e.Extension, Bytes = e.Bytes, Count = e.Count, Share = (double)e.Bytes / total });
 
             StatusText = $"{ByteSize.Format(result.Root.Size)} in {result.Root.FileCount:N0} files and {result.Root.DirCount:N0} folders · {result.Duration.TotalSeconds:0.0} s" +
+                         (result.FromTable ? " · fast scan" : "") +
                          (result.Skipped.Count > 0 ? $" · skipped virtualized folders: {result.Skipped.Count}" : "");
         },
         () => $"{progress.Files:N0} files · {ByteSize.Format(progress.Bytes)} · {progress.CurrentPath}");
@@ -279,8 +278,7 @@ public sealed class AnalyzerViewModel : PageViewModel
             outcome = await Task.Run(() => FileOps.Delete(new[] { item }, recycle, ct), ct);
             if (outcome.Deleted.Count > 0)
             {
-                App.Settings.AddStats(outcome.BytesFreed, outcome.Deleted.Count);
-                App.SaveSettings();
+                App.AddStats(outcome.BytesFreed, outcome.Deleted.Count);
                 parent.RemoveChild(node);
                 TreemapNode = null; // forces the map to redraw
                 SelectNode(parent);

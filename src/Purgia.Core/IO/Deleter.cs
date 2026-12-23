@@ -110,13 +110,12 @@ public static class Deleter
 
     /// <summary>Removes empty subfolders bottom-up (root only if <paramref name="includeRoot"/>, optional age limit)</summary>
     public static void RemoveEmptyDirectories(string root, bool includeRoot, DeleteResult result,
-        DateTime? olderThanUtc = null, CancellationToken ct = default)
+        DateTime? olderThanUtc = null, CancellationToken ct = default, PathFilter? excluded = null)
     {
         if (!Directory.Exists(root) || SafeWalker.IsReparseDirectory(root)) return;
 
         // order: deepest first
-        var dirs = SafeWalker.EnumerateDirectories(root, ct)
-            .Select(d => d)
+        var dirs = SafeWalker.EnumerateDirectories(root, ct, excluded)
             .OrderByDescending(d => d.Path.Length)
             .ToList();
 
@@ -185,13 +184,15 @@ public static class Deleter
         {
             ct.ThrowIfCancellationRequested();
             var d = stack.Pop();
-            foreach (var e in SafeWalker.ReadDirectory(d))
+            foreach (var e in SafeWalker.ReadDirectory(d, LinkOrFolder))
             {
                 if (SafeWalker.IsReparsePoint(e.Attributes)) { yield return e.Path; continue; }
-                if (e.IsDirectory) stack.Push(e.Path);
+                stack.Push(e.Path);
             }
         }
     }
+
+    private static bool LinkOrFolder(ref System.IO.Enumeration.FileSystemEntry e) => e.IsDirectory || SafeWalker.IsReparsePoint(e.Attributes);
 
     // ---------------------------------------------------------------- Recycle Bin
 
@@ -270,19 +271,21 @@ public static class Deleter
         return true;
     }
 
-    public static (long Bytes, long Items) QueryRecycleBin()
+    /// <param name="drive">Drive root ("D:\\"), null = all drives</param>
+    public static (long Bytes, long Items) QueryRecycleBin(string? drive = null)
     {
         if (!OperatingSystem.IsWindows()) return (0, 0);
         var info = new NativeMethods.SHQUERYRBINFO { cbSize = (uint)Marshal.SizeOf<NativeMethods.SHQUERYRBINFO>() };
-        int hr = NativeMethods.SHQueryRecycleBin(null, ref info);
+        int hr = NativeMethods.SHQueryRecycleBin(drive, ref info);
         return hr == 0 ? (info.i64Size, info.i64NumItems) : (0, 0);
     }
 
-    public static bool EmptyRecycleBin(out string? error)
+    /// <param name="drive">Drive root ("D:\\"), null = all drives</param>
+    public static bool EmptyRecycleBin(out string? error, string? drive = null)
     {
         error = null;
         if (!OperatingSystem.IsWindows()) { error = "Windows only."; return false; }
-        int hr = NativeMethods.SHEmptyRecycleBin(IntPtr.Zero, null,
+        int hr = NativeMethods.SHEmptyRecycleBin(IntPtr.Zero, drive,
             NativeMethods.SHERB_NOCONFIRMATION | NativeMethods.SHERB_NOPROGRESSUI | NativeMethods.SHERB_NOSOUND);
         // E_UNEXPECTED = Recycle Bin already empty
         if (hr == 0 || unchecked((uint)hr) == 0x8000FFFF) { Log.Write("BIN  Recycle Bin emptied"); return true; }

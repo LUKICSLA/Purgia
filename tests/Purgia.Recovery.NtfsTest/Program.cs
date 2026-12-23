@@ -1,6 +1,9 @@
 // Recovery integration test (images from run-ntfs-test.sh)
 // Usage: <image> <sha> <out> [<carve.img> <carve.sha> [<image> <sha>]...]
 using System.Security.Cryptography;
+using Purgia.Core.Analysis;
+using Purgia.Core.Cleaning;
+using Purgia.Core.IO;
 using Purgia.Core.Recovery;
 using Purgia.Core.Util;
 
@@ -11,6 +14,78 @@ void Report(bool cond, string text) { Console.WriteLine($"{(cond ? "OK  " : "FAI
 static string Sha(byte[] data) => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
 static Dictionary<string, string> ReadSha(string file) => File.ReadAllLines(file)
     .Select(l => l.Split("  ", 2)).ToDictionary(p => Path.GetFileName(p[1]), p => p[0]);
+
+// ---------------------------------------------------------------- 0) the file table against a normal walk of the mounted volume
+if (args[0] == "--table")
+{
+    var (img, mount) = (args[1], Path.GetFullPath(args[2]));
+    var none = new PathFilter([]);
+    var index = MftIndex.Open(img, mount);
+    int top = index.FindFolder(mount)!.Value;
+    static List<string> Lines(IEnumerable<FsEntry> files) => files.Select(f => $"{f.Path}|{f.Length}|{f.LastWriteUtc:O}").Order(StringComparer.Ordinal).ToList();
+    var wof = Path.Combine(mount, "wof");
+    Report(index.Files(top, 0).SingleOrDefault(f => f.Name == "compressed.exe").Length == 3000, "file compressed by Windows is a normal file");
+    void Same(string what, List<string> table, List<string> walk)
+    {
+        Report(table.SequenceEqual(walk), $"{what}: {table.Count:N0} files from the table, {walk.Count:N0} from the walk");
+        foreach (var x in table.Except(walk).Take(5)) Console.WriteLine("     only table: " + x);
+        foreach (var x in walk.Except(table).Take(5)) Console.WriteLine("     only walk:  " + x);
+    }
+    Same("all files", Lines(index.Files(top, 0, (_, path) => path != wof)), Lines(SafeWalker.EnumerateFiles(mount)));
+    foreach (var dir in Directory.GetDirectories(mount).Where(d => d != wof && !SafeWalker.IsReparseDirectory(d)))
+        Same(Path.GetFileName(dir), Lines(index.Files(index.FindFolder(dir)!.Value, 1000)), Lines(SafeWalker.EnumerateFiles(dir).Where(f => f.Length >= 1000)));
+    var closed = new PathFilter([Path.Combine(mount, "tree", "d1")]);
+    Same("excluded folder", Lines(index.Files(top, 1, (_, path) => path != wof && !closed.Contains(path))), Lines(BigFiles.Walk(mount, 1, (_, path) => path != wof && !closed.Contains(path), _ => { }, _ => { }, default)));
+
+    static List<string> Tree(DirNode n) => n.Children.SelectMany(Tree).Prepend($"{n.FullPath}|{n.Name}|{n.Kind}|{n.Size}|{n.FileCount}|{n.DirCount}|{n.LastWriteUtc:O}").Order(StringComparer.Ordinal).ToList();
+    if (index.FindFolder(Path.Combine(mount, "tree")) is { } tree)
+    foreach (long small in new[] { 0L, 5000L })
+    {
+        var fast = DiskAnalyzer.Analyze(Path.Combine(mount, "tree"), small, new(), default, (index, tree));
+        var slow = DiskAnalyzer.Analyze(Path.Combine(mount, "tree"), small, new(), default);
+        Same($"analyzer tree (small files < {small})", Tree(fast.Root), Tree(slow.Root));
+        Report(fast.FromTable && !slow.FromTable && fast.Extensions.OrderBy(e => e.Extension, StringComparer.OrdinalIgnoreCase).Select(e => $"{e.Bytes}/{e.Count}")
+            .SequenceEqual(slow.Extensions.OrderBy(e => e.Extension, StringComparer.OrdinalIgnoreCase).Select(e => $"{e.Bytes}/{e.Count}")), "file types");
+    }
+    Report(index.FindFolder(Path.Combine(mount, "no such folder")) is null && index.FindFolder(Path.Combine(mount, "junction")) is null, "missing folder and junction are refused");
+    Report(index.BadRecords == 0, "no unreadable records");
+
+    // every search twice: over the table and the normal way
+    void Both(string what, Func<IEnumerable<string>> search)
+    {
+        List<string> table;
+        using (MftIndex.Share(index, mount)) table = search().Order(StringComparer.Ordinal).ToList();
+        var walk = search().Order(StringComparer.Ordinal).ToList();
+        Same(what, table, walk);
+        if (walk.Count == 0) Report(false, what + ": nothing to compare");
+    }
+    string[] keep = [Path.Combine(mount, "empty", "keep"), wof];
+    static IEnumerable<string> Text(IEnumerable<FsEntry> files) => files.Select(f => $"{f.Path}|{f.Length}|{f.LastWriteUtc:O}");
+    Both("large files", () => Text(LargeFileFinder.Find(mount, 60_000, 100_000, keep, new(), default)));
+    Both("duplicates", () => DuplicateFinder.Find(mount, 60_000, keep, new(), default).SelectMany(g => Text(g.Files).Select(t => g.Size + "|" + t)));
+    Both("similar photos", () => SimilarImageFinder.Find(mount, 1, keep, path => (ulong)new FileInfo(path).Length, 0, new(), default).SelectMany(g => Text(g.Files)));
+    Both("empty folders", () => EmptyFolderFinder.Find(mount, true, keep, new(), default));
+    Both("projects", () => ProjectArtifactFinder.Find(mount, keep, new(), default).Select(a => $"{a.Path}|{a.Kind}|{a.Bytes}|{a.Files}|{a.NewestUtc:O}"));
+    Both("photos with metadata", () => { var seen = new List<string>(); PhotoMetadata.Scan(Path.Combine(mount, "photos"), true, default, seen.Add); return seen.Where(s => s.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)).Distinct(); });
+    Both("deep scan", () => DeepScan.Run([], new DeepScanOptions { Drives = [mount], AppDataRoots = [Path.Combine(mount, "appdata")], Exclusions = keep })
+        .SelectMany(r => Text(r.Files).Select(t => r.Category.Id + "|" + t)));
+    foreach (var dir in new[] { mount, Path.Combine(mount, "tree") })
+        Report(index.Measure(index.FindFolder(dir)!.Value, dir, default) is var a && SafeWalker.MeasureTree(dir) is var b && (dir != mount ? a == b : a.Files == b.Files + 1), $"size of {dir}");
+
+    // place on the disk
+    var placed = MftIndex.Open(img, mount, withLayout: true);
+    int layoutTop = placed.FindFolder(mount)!.Value;
+    var files2 = placed.Names(layoutTop, _ => true, null, default).DistinctBy(placed.Record).Select(n => (Name: placed.Name(n).ToString(), Size: placed.Size(n), At: placed.Layout(n))).ToList();
+    var solid = files2.Where(f => f.At.Clusters > 0 && f.Name != "sparse.bin").ToList();
+    Report(solid.Count > 1000 && solid.All(f => f.At.Clusters == (f.Size + 4095) / 4096), $"clusters of {solid.Count:N0} files match their size");
+    var whole = solid.Where(f => f.At.Fragments == 1).OrderBy(f => f.At.Start).ToList();
+    Report(whole.All(f => f.At.End - f.At.Start == f.At.Clusters) && whole.Zip(whole.Skip(1)).All(p => p.First.At.End <= p.Second.At.Start), $"{whole.Count:N0} files in one piece do not overlap");
+    var pieces = files2.Single(f => f.Name == "pieces.bin").At;
+    Report(pieces.Fragments > 100, $"fragmented file: {pieces.Fragments} fragments");
+    if (args.Length > 3) Report(pieces.Fragments == int.Parse(args[3]), $"ntfs-3g counts {args[3]}");
+    Console.WriteLine($"{ok} OK, {fail} FAIL");
+    return fail == 0 ? 0 : 1;
+}
 
 Directory.CreateDirectory(args[2]);
 

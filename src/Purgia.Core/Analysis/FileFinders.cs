@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Purgia.Core.IO;
@@ -26,10 +27,8 @@ public static class LargeFileFinder
         LiveLog.Section($"Large files over {ByteSize.Format(minBytes)}: {root}");
         var excluded = new PathFilter(exclusions);
         var heap = new PriorityQueue<FsEntry, long>();
-        foreach (var f in SafeWalker.EnumerateFiles(root, "*", true, ct, d => { progress.CurrentPath = d; LiveLog.Scan(d); }, excluded))
+        foreach (var f in BigFiles.Find(root, minBytes, excluded, n => progress.Scanned = n, d => { progress.CurrentPath = d; LiveLog.Scan(d); }, ct))
         {
-            Interlocked.Increment(ref progress.Scanned);
-            if (f.Length < minBytes) continue;
             if (excluded.Contains(f.Path)) continue;
 
             if (heap.Count < topN || (heap.TryPeek(out _, out var min) && f.Length > min))
@@ -73,19 +72,14 @@ public static class DuplicateFinder
         LiveLog.Section($"Duplicates: {root}");
         var excluded = new PathFilter(exclusions);
         var bySize = new Dictionary<long, List<FsEntry>>();
-        foreach (var f in SafeWalker.EnumerateFiles(root, "*", true, ct, d => { progress.CurrentPath = d; LiveLog.Scan(d); }, excluded))
+        foreach (var f in BigFiles.Find(root, minBytes, excluded, n => progress.Scanned = n, d => { progress.CurrentPath = d; LiveLog.Scan(d); }, ct))
         {
-            Interlocked.Increment(ref progress.Scanned);
-            if (f.Length < Math.Max(1, minBytes)) continue;
             if (excluded.Contains(f.Path)) continue;
             if (!bySize.TryGetValue(f.Length, out var l)) bySize[f.Length] = l = new List<FsEntry>();
             l.Add(f);
         }
 
         var candidates = bySize.Values.Where(l => l.Count > 1).ToList();
-        // hard links to the same data are one file, not duplicates
-        if (OperatingSystem.IsWindows())
-            candidates = candidates.Select(l => CollapseHardLinks(l, ct)).Where(l => l.Count > 1).ToList();
         var parallel = ScanTuning.Parallel(ct);
 
         // 2) partial fingerprint
@@ -99,6 +93,7 @@ public static class DuplicateFinder
             var byPartial = new Dictionary<string, List<FsEntry>>();
             foreach (var f in group)
             {
+                ct.ThrowIfCancellationRequested(); // thousands of files can share one size
                 progress.CurrentPath = f.Path;
                 LiveLog.Scan("Fingerprint  " + f.Path);
                 var h = PartialHash(f.Path, f.Length);
@@ -107,7 +102,12 @@ public static class DuplicateFinder
                 if (!byPartial.TryGetValue(h, out var l)) byPartial[h] = l = new List<FsEntry>();
                 l.Add(f);
             }
-            foreach (var l in byPartial.Values.Where(l => l.Count > 1)) partialGroups.Add(l);
+            foreach (var l in byPartial.Values.Where(l => l.Count > 1))
+            {
+                // hard links to the same data are one file, not duplicates
+                var real = OperatingSystem.IsWindows() ? CollapseHardLinks(l, ct) : l;
+                if (real.Count > 1) partialGroups.Add(real);
+            }
         });
 
         // 3) full hash (small files are already covered by the fingerprint)
@@ -156,41 +156,43 @@ public static class DuplicateFinder
         return list;
     }
 
-    private static FileStream Open(string path) =>
-        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan);
+    // read straight into our own buffer (bufferSize 0), a second one inside the stream would only copy the data
+    private static FileStream Open(string path, FileOptions options) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 0, options);
 
     private static string? PartialHash(string path, long length)
     {
+        var buf = ArrayPool<byte>.Shared.Rent(PartialBlock);
         try
         {
-            using var fs = Open(path);
+            using var fs = Open(path, FileOptions.None);
             using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var buf = new byte[PartialBlock];
-            int n = ReadFull(fs, buf);
+            int n = ReadFull(fs, buf, PartialBlock);
             sha.AppendData(buf, 0, n);
             if (length > PartialBlock * 2)
             {
                 fs.Seek(-PartialBlock, SeekOrigin.End);
-                n = ReadFull(fs, buf);
+                n = ReadFull(fs, buf, PartialBlock);
                 sha.AppendData(buf, 0, n);
             }
             else if (length > PartialBlock)
             {
-                n = ReadFull(fs, buf);
+                n = ReadFull(fs, buf, PartialBlock);
                 sha.AppendData(buf, 0, n);
             }
             return Convert.ToHexString(sha.GetHashAndReset());
         }
         catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { return null; }
+        finally { ArrayPool<byte>.Shared.Return(buf); }
     }
 
     private static string? FullHash(string path, CancellationToken ct)
     {
+        var buf = ArrayPool<byte>.Shared.Rent(1 << 20);
         try
         {
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
+            using var fs = Open(path, FileOptions.SequentialScan);
             using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var buf = new byte[1 << 20];
             int n;
             while ((n = fs.Read(buf, 0, buf.Length)) > 0)
             {
@@ -200,12 +202,13 @@ public static class DuplicateFinder
             return Convert.ToHexString(sha.GetHashAndReset());
         }
         catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { return null; }
+        finally { ArrayPool<byte>.Shared.Return(buf); }
     }
 
-    private static int ReadFull(Stream s, byte[] buf)
+    private static int ReadFull(Stream s, byte[] buf, int count)
     {
         int total = 0, n;
-        while (total < buf.Length && (n = s.Read(buf, total, buf.Length - total)) > 0) total += n;
+        while (total < count && (n = s.Read(buf, total, count - total)) > 0) total += n;
         return total;
     }
 }
@@ -224,19 +227,21 @@ public static class EmptyFolderFinder
         LiveLog.Section($"Empty folders: {root}");
         var result = new List<string>();
         var excluded = new PathFilter(exclusions);
-        foreach (var child in SafeWalker.ReadDirectory(root))
+        var reader = FolderReader.Open(root, s => progress.CurrentPath = s, ct);
+        foreach (var child in reader.Read(root, (_, isDirectory, isLink) => isDirectory && !isLink))
         {
-            if (!child.IsDirectory || SafeWalker.IsReparsePoint(child.Attributes)) continue;
             if (ScanTuning.IsSkipped(child.Path)) continue;
-            Visit(child.Path, ignoreJunk, excluded, progress, result, ct);
+            Visit(child.Path, ignoreJunk, excluded, reader, progress, result, ct);
         }
+        // the table is a moment old and does not know what the user may open
+        if (reader.FromTable) result.RemoveAll(d => !IsStillEmpty(d, ignoreJunk));
         result.Sort(StringComparer.OrdinalIgnoreCase);
         LiveLog.Done($"Done: {result.Count:N0} empty folders");
         return result;
     }
 
     /// <summary>Returns true if the folder is (recursively) empty</summary>
-    private static bool Visit(string dir, bool ignoreJunk, PathFilter excluded, FinderProgress progress,
+    private static bool Visit(string dir, bool ignoreJunk, PathFilter excluded, FolderReader reader, FinderProgress progress,
         List<string> result, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -244,22 +249,18 @@ public static class EmptyFolderFinder
         Interlocked.Increment(ref progress.Scanned);
         LiveLog.Scan(dir);
 
-        var entries = SafeWalker.ReadDirectory(dir);
         bool empty = true;
+        var folders = reader.Read(dir, (name, isDirectory, isLink) =>
+        {
+            if (isDirectory && !isLink) return true;
+            if (isDirectory || isLink || !(ignoreJunk && IsJunk(name))) empty = false;
+            return false;
+        });
         int before = result.Count; // everything added from here on lies below this folder
 
-        foreach (var e in entries)
+        foreach (var e in folders)
         {
-            if (SafeWalker.IsReparsePoint(e.Attributes)) { empty = false; continue; }
-            if (e.IsDirectory && ScanTuning.IsSkipped(e.Path)) { empty = false; continue; }
-            if (e.IsDirectory)
-            {
-                if (!Visit(e.Path, ignoreJunk, excluded, progress, result, ct)) empty = false;
-            }
-            else if (!(ignoreJunk && IsJunk(e.Name)))
-            {
-                empty = false;
-            }
+            if (ScanTuning.IsSkipped(e.Path) || !Visit(e.Path, ignoreJunk, excluded, reader, progress, result, ct)) empty = false;
         }
 
         if (empty && !excluded.Contains(dir) && PathSafety.CanUserDelete(dir, true, out _) && IsAccessible(dir))
@@ -275,8 +276,12 @@ public static class EmptyFolderFinder
         return false;
     }
 
-    private static bool IsJunk(string name) =>
-        JunkFiles.Any(j => string.Equals(j, name, StringComparison.OrdinalIgnoreCase));
+    private static bool IsJunk(ReadOnlySpan<char> name)
+    {
+        foreach (var j in JunkFiles)
+            if (name.Equals(j, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
 
     private static bool IsAccessible(string dir)
     {

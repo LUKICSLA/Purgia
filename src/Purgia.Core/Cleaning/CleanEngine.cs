@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Purgia.Core.IO;
 using Purgia.Core.Util;
 
@@ -8,6 +7,9 @@ public sealed class CleanOptions
 {
     public int TempMinAgeHours { get; init; } = 24;
     public IReadOnlyList<string> Exclusions { get; init; } = Array.Empty<string>();
+
+    /// <summary>Only sizes and counts are wanted, <see cref="CategoryScanResult.Files"/> may stay empty (much faster)</summary>
+    public bool TotalsOnly { get; init; }
 
     private PathFilter? _filter;
     internal PathFilter Excluded => _filter ??= new PathFilter(Exclusions);
@@ -36,7 +38,7 @@ public static class CleanEngine
         LiveLog.Section($"Analyzing: {cat.Name}");
 
         foreach (var p in cat.ProcessNames.Distinct(StringComparer.OrdinalIgnoreCase))
-            if (IsProcessRunning(p)) result.RunningProcesses.Add(p);
+            if (RunningProcesses.Any(p)) result.RunningProcesses.Add(p);
 
         if (cat.Kind == CategoryKind.RecycleBin)
         {
@@ -74,16 +76,26 @@ public static class CleanEngine
             return result;
         }
 
+        void Entered(string d) { onDirectory?.Invoke(d); LiveLog.Scan(d); }
+        bool OldEnough(ref System.IO.Enumeration.FileSystemEntry e) => !(e.LastWriteTimeUtc.UtcDateTime > limit);
+        bool totals = options.TotalsOnly && CanCount(cat.Targets, options.Exclusions);
+
         foreach (var target in cat.Targets)
         {
             ct.ThrowIfCancellationRequested();
             if (!Directory.Exists(target.Directory)) continue;
             if (options.IsExcluded(target.Directory)) continue;
 
-            foreach (var f in SafeWalker.EnumerateFiles(target.Directory, target.Pattern, target.Recursive, ct,
-                         d => { onDirectory?.Invoke(d); LiveLog.Scan(d); }, options.Excluded))
+            if (totals)
             {
-                if (limit is { } l && f.LastWriteUtc > l) continue;
+                var (bytes, count, _) = SafeWalker.Measure(target.Directory, target.Pattern, target.Recursive, limit, ct, Entered, options.Excluded);
+                result.TotalBytes += bytes;
+                result.FileCount += count;
+                continue;
+            }
+
+            foreach (var f in SafeWalker.EnumerateFiles(target.Directory, target.Pattern, target.Recursive, ct, Entered, options.Excluded, OldEnough))
+            {
                 if (options.Exclusions.Count > 0 && options.IsExcluded(f.Path)) continue;
                 if (!seen.Add(f.Path)) continue;
 
@@ -97,14 +109,28 @@ public static class CleanEngine
         return result;
     }
 
+    /// <summary>Files can be counted without their paths: no file belongs to two targets and nothing but whole folders is excluded</summary>
+    private static bool CanCount(List<CleanTarget> targets, IReadOnlyList<string> exclusions)
+    {
+        if (exclusions.Any(File.Exists)) return false;
+        var dirs = new List<string>(targets.Count);
+        try { foreach (var t in targets) dirs.Add(PathSafety.Normalize(t.Directory)); }
+        catch (Exception ex) when (SafeWalker.IsIoNoise(ex) || ex is NotSupportedException) { return false; }
+        for (int a = 0; a < dirs.Count; a++)
+            for (int b = 0; b < dirs.Count; b++)
+                if (a != b && PathSafety.IsSameOrUnderNormalized(dirs[a], dirs[b])) return false;
+        return true;
+    }
+
     /// <summary>A category was cleaned, also when the cleanup was cancelled halfway</summary>
     public static event Action<CategoryScanResult, DeleteResult>? Cleaned;
 
     /// <summary>Deletes the scanned files permanently</summary>
+    /// <param name="into">Filled while deleting, so a cancelled cleanup still knows what it freed</param>
     public static DeleteResult Clean(CategoryScanResult scan, CleanOptions options, CancellationToken ct = default,
-        Action<string>? onFile = null)
+        Action<string>? onFile = null, DeleteResult? into = null)
     {
-        var result = new DeleteResult();
+        var result = into ?? new DeleteResult();
         try { CleanInto(result, scan, options, ct, onFile); }
         finally { Cleaned?.Invoke(scan, result); }
         return result;
@@ -152,22 +178,10 @@ public static class CleanEngine
         {
             ct.ThrowIfCancellationRequested();
             if (options.IsExcluded(t.Directory)) continue;
-            Deleter.RemoveEmptyDirectories(t.Directory, includeRoot: false, result, limit, ct);
+            Deleter.RemoveEmptyDirectories(t.Directory, includeRoot: false, result, limit, ct, options.Excluded);
         }
 
         Log.Write($"--- freed {ByteSize.Format(result.BytesFreed)}, deleted {result.FilesDeleted}, skipped {result.FilesFailed}");
         Log.Flush();
-    }
-
-    private static bool IsProcessRunning(string name)
-    {
-        try
-        {
-            var procs = Process.GetProcessesByName(name);
-            bool any = procs.Length > 0;
-            foreach (var p in procs) p.Dispose();
-            return any;
-        }
-        catch { return false; }
     }
 }

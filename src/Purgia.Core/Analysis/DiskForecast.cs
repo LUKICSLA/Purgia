@@ -29,14 +29,8 @@ public static class DiskForecast
     /// <summary>Samples every fixed drive</summary>
     public static void RecordAll(List<FreeSpaceSample> history, DateTime nowUtc)
     {
-        foreach (var d in DriveInfo.GetDrives())
-        {
-            try
-            {
-                if (d.IsReady && d.DriveType == DriveType.Fixed) Add(history, d.Name[..2], d.AvailableFreeSpace, d.TotalSize, nowUtc);
-            }
-            catch { /* drive disconnected */ }
-        }
+        foreach (var d in Util.LocalDrives.Get())
+            if (d.Ready && d.IsFixed) Add(history, d.Letter, d.Free, d.Total, nowUtc);
     }
 
     /// <summary>Change of free space in bytes per day (negative = filling up), null without enough data</summary>

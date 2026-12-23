@@ -47,9 +47,7 @@ public sealed class DeletionHistoryViewModel : PageViewModel
     public DeletionHistoryViewModel(Action<string, string> openInRecovery)
     {
         _openInRecovery = openInRecovery;
-        Drives = DriveInfo.GetDrives()
-            .Where(d => { try { return d.IsReady && d.DriveFormat == "NTFS" && d.DriveType is DriveType.Fixed or DriveType.Removable; } catch { return false; } })
-            .Select(d => d.Name[..2]).ToList();
+        Drives = Purgia.Core.Util.LocalDrives.Get().Where(d => d.Ready && d.Format == "NTFS").Select(d => d.Letter).ToList();
         _drive = Drives.FirstOrDefault(d => Environment.GetFolderPath(Environment.SpecialFolder.Windows).StartsWith(d, StringComparison.OrdinalIgnoreCase))
                  ?? Drives.FirstOrDefault() ?? "C:";
         View = CollectionViewSource.GetDefaultView(Rows);

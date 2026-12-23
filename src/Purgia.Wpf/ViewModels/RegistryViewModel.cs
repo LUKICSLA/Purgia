@@ -110,7 +110,7 @@ public sealed class RegistryViewModel : PageViewModel
     public override string Glyph => "";
 
     public ObservableCollection<RegCategoryVm> Categories { get; } = new();
-    public ObservableCollection<RegIssueRowVm> Issues { get; } = new();
+    public BulkCollection<RegIssueRowVm> Issues { get; } = new();
     public ICollectionView View { get; }
     public ObservableCollection<BackupVm> Backups { get; } = new();
 
@@ -163,8 +163,7 @@ public sealed class RegistryViewModel : PageViewModel
         await RunBusyAsync("Checking the registry…", async ct =>
         {
             var found = await Task.Run(() => RegistryCleaner.Scan(cats.Select(c => c.Category), n => _live = n, ct), ct);
-            using (new GroupingSuspender(View))
-                foreach (var issue in found) Issues.Add(new RegIssueRowVm(issue, UpdateSelection));
+            Issues.ReplaceAll(found.Select(issue => new RegIssueRowVm(issue, UpdateSelection)));
             foreach (var c in cats) c.Count = found.Count(f => f.CategoryId == c.Category.Id);
             UpdateSelection();
             StatusText = found.Count == 0 ? "The registry is fine – nothing to fix." : $"Found: {found.Count:N0} items.";
@@ -193,8 +192,7 @@ public sealed class RegistryViewModel : PageViewModel
             var cats = Categories.Where(c => c.IsChecked).ToList();
             var found = await Task.Run(() => RegistryCleaner.Scan(cats.Select(c => c.Category), n => _live = n, ct), ct);
             Issues.Clear();
-            using (new GroupingSuspender(View))
-                foreach (var issue in found) Issues.Add(new RegIssueRowVm(issue, UpdateSelection));
+            Issues.ReplaceAll(found.Select(issue => new RegIssueRowVm(issue, UpdateSelection)));
             foreach (var c in Categories) c.Count = c.IsChecked ? found.Count(f => f.CategoryId == c.Category.Id) : null;
             LoadBackups();
             UpdateSelection();

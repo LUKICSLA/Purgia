@@ -29,6 +29,9 @@ public sealed class AppSettings
     /// <summary>Traversal threads (1 = safest)</summary>
     public int ScanThreads { get; set; } = 1;
 
+    /// <summary>Read the file table of NTFS drives directly (administrator)</summary>
+    public bool FastDriveScan { get; set; } = true;
+
     /// <summary>Skip virtualized folders</summary>
     public bool SkipVirtualizedFolders { get; set; } = true;
 
@@ -107,6 +110,14 @@ public sealed class AppSettings
     /// <summary>Read the state of the disks once a day and warn when it gets worse</summary>
     public bool MonitorDisks { get; set; } = true;
 
+    /// <summary>Purgi, the guide character (tour, Overview, help for each page)</summary>
+    public bool ShowGuide { get; set; } = true;
+
+    /// <summary>Favorite pages in the menu</summary>
+    public List<string> MenuFavorites { get; set; } = new();
+    /// <summary>Open groups in the menu; null = never changed</summary>
+    public List<string>? MenuOpenGroups { get; set; }
+
     // ---- statistics (not settings, just stored state)
     public long StatsBytesFreed { get; set; }
     public long StatsFilesDeleted { get; set; }
@@ -124,6 +135,18 @@ public sealed class AppSettings
         StatsLastRunUtc = DateTime.UtcNow;
     }
 
+    /// <summary>Takes over what other Purgia processes count (monitor, automatic cleanup); the settings themselves stay</summary>
+    public void TakeCounters(AppSettings stored)
+    {
+        StatsBytesFreed = stored.StatsBytesFreed;
+        StatsFilesDeleted = stored.StatsFilesDeleted;
+        StatsRuns = stored.StatsRuns;
+        StatsLastRunUtc = stored.StatsLastRunUtc;
+        LastAutoCleanText = stored.LastAutoCleanText;
+        LastDefragText = stored.LastDefragText;
+        FreeSpaceHistory = stored.FreeSpaceHistory;
+    }
+
     /// <summary>Never-deleted paths</summary>
     public List<string> Exclusions { get; set; } = new();
 
@@ -139,31 +162,70 @@ public sealed class AppSettings
 public static class SettingsStore
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    private static readonly object Gate = new();
 
     public static string Folder { get; } = AppFolders.Settings;
 
     public static string FilePath => Path.Combine(Folder, "settings.json");
 
-    public static AppSettings Load()
+    public static AppSettings Load() => Load(FilePath);
+    public static void Save(AppSettings settings) => Save(settings, FilePath);
+
+    /// <summary>Settings hold the exclusions, so a damaged file must not quietly turn into defaults: the previous version is used
+    /// and the damaged file is kept next to it</summary>
+    public static AppSettings Load(string file)
     {
-        try
+        lock (Gate)
         {
-            if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Json) ?? new AppSettings();
+            for (int attempt = 0; ; attempt++)
+            {
+                try { return Read(file) ?? new AppSettings(); }
+                catch (FileNotFoundException) when (attempt >= 2 || !File.Exists(Backup(file))) { return new AppSettings(); }
+                catch (DirectoryNotFoundException) { return new AppSettings(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 5)
+                {
+                    Thread.Sleep(40); // another Purgia process (monitor, automatic cleanup) is writing it right now
+                }
+                catch (Exception ex)
+                {
+                    Log.Write("ERROR settings cannot be read: " + ex.Message);
+                    if (ex is JsonException or NotSupportedException)
+                        try { File.Copy(file, file + ".damaged", overwrite: true); } catch { }
+                    try { return Read(Backup(file)) ?? new AppSettings(); }
+                    catch { return new AppSettings(); }
+                }
+            }
         }
-        catch { /* corrupted file – use defaults */ }
-        return new AppSettings();
     }
 
-    public static void Save(AppSettings settings)
+    private static string Backup(string file) => file + ".bak";
+
+    private static AppSettings? Read(string file) => JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(file), Json);
+
+    public static void Save(AppSettings settings, string file)
     {
-        try
+        lock (Gate)
         {
-            Directory.CreateDirectory(Folder);
-            var tmp = FilePath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Json));
-            File.Move(tmp, FilePath, overwrite: true);
+            var tmp = $"{file}.{Environment.ProcessId}.tmp"; // the monitor may be saving at the same time
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    JsonSerializer.Serialize(fs, settings, Json);
+                    fs.Flush(flushToDisk: true); // without it a power cut can leave a file full of zeros
+                }
+                // the backup is only ever a version that can be read
+                bool keep = false;
+                try { keep = File.Exists(file) && Read(file) is not null; } catch { }
+                if (keep) File.Replace(tmp, file, Backup(file), ignoreMetadataErrors: true);
+                else File.Move(tmp, file, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                Log.Write("ERROR settings not saved: " + ex.Message);
+                try { File.Delete(tmp); } catch { }
+            }
         }
-        catch { }
     }
 }

@@ -104,7 +104,14 @@ public sealed class CategoryGroupVm : ObservableObject
 {
     private bool _updating;
 
-    public CategoryGroupVm(string name) => Name = name;
+    private readonly Action<IEnumerable<CategoryItemVm>, bool> _manyChecked;
+
+    /// <param name="manyChecked">Ticks many categories and saves the choice once</param>
+    public CategoryGroupVm(string name, Action<IEnumerable<CategoryItemVm>, bool> manyChecked)
+    {
+        Name = name;
+        _manyChecked = manyChecked;
+    }
 
     public string Name { get; }
     public ObservableCollection<CategoryItemVm> Items { get; } = new();
@@ -120,9 +127,10 @@ public sealed class CategoryGroupVm : ObservableObject
         set
         {
             _updating = true;
-            foreach (var i in Items) i.IsChecked = value == true;
+            _manyChecked(Items, value == true);
             _updating = false;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(SizeText));
         }
     }
 
@@ -211,7 +219,7 @@ public sealed class CleanerViewModel : PageViewModel
         var selection = App.Settings.CategorySelection;
         foreach (var grp in CategoryCatalog.Build(App.Settings.CustomRules).GroupBy(c => c.Group).OrderBy(g => g.Key))
         {
-            var gvm = new CategoryGroupVm(CleanCategory.GroupName(grp.Key));
+            var gvm = new CategoryGroupVm(CleanCategory.GroupName(grp.Key), (items, on) => CheckMany(items, _ => on));
             foreach (var c in grp)
             {
                 bool isChecked = selection.TryGetValue(c.Id, out var s) ? s : c.DefaultEnabled;
@@ -236,14 +244,25 @@ public sealed class CleanerViewModel : PageViewModel
     private void OnItemChecked(CategoryItemVm item)
     {
         App.Settings.CategorySelection[item.Category.Id] = item.IsChecked;
+        if (_checkingMany) return;
         App.SaveSettings();
         Groups.FirstOrDefault(g => g.Items.Contains(item))?.Refresh();
         UpdateSummaryFromScans();
     }
 
-    private void SetAll(Func<CategoryItemVm, bool> predicate)
+    private void SetAll(Func<CategoryItemVm, bool> predicate) => CheckMany(AllItems, predicate);
+
+    private bool _checkingMany;
+
+    /// <summary>Saves the settings and adds up the sizes once, not after every category</summary>
+    private void CheckMany(IEnumerable<CategoryItemVm> items, Func<CategoryItemVm, bool> predicate)
     {
-        foreach (var i in AllItems) i.IsChecked = predicate(i);
+        _checkingMany = true;
+        try { foreach (var i in items.ToList()) i.IsChecked = predicate(i); }
+        finally { _checkingMany = false; }
+        App.SaveSettings();
+        RefreshGroups();
+        UpdateSummaryFromScans();
     }
 
     private CleanOptions Options() => new()
@@ -331,6 +350,7 @@ public sealed class CleanerViewModel : PageViewModel
         }
 
         var total = new DeleteResult();
+        bool finished = false;
         await RunBusyAsync("Cleaning…", async ct =>
         {
             int done = 0;
@@ -339,17 +359,21 @@ public sealed class CleanerViewModel : PageViewModel
                 ct.ThrowIfCancellationRequested();
                 if (item.Scan is not { } scan) continue;
                 item.Status = "Cleaning…";
-                var r = await Task.Run(() => CleanEngine.Clean(scan, opt, ct, f => _livePath = f), ct);
-                total.Merge(r);
-                item.Status = r.FilesFailed > 0
-                    ? $"Freed {ByteSize.Format(r.BytesFreed)} · {r.FilesFailed:N0} skipped (in use)"
-                    : $"Freed {ByteSize.Format(r.BytesFreed)}";
-                item.Scan = null;
+                var r = new DeleteResult();
+                try { await Task.Run(() => CleanEngine.Clean(scan, opt, ct, f => _livePath = f, r), ct); }
+                finally
+                {
+                    // also when it was cancelled halfway: the files are gone and the old size is no longer true
+                    total.Merge(r);
+                    item.Status = r.FilesFailed > 0
+                        ? $"Freed {ByteSize.Format(r.BytesFreed)} · {r.FilesFailed:N0} skipped (in use)"
+                        : $"Freed {ByteSize.Format(r.BytesFreed)}";
+                    item.Scan = null;
+                }
                 _liveProgress = (double)++done / items.Count;
                 RefreshGroups();
             }
-            App.Settings.AddStats(total.BytesFreed, total.FilesDeleted);
-            App.SaveSettings();
+            finished = true;
             string lockers = "";
             if (total.LockedPaths.Count > 0)
             {
@@ -360,6 +384,12 @@ public sealed class CleanerViewModel : PageViewModel
                       (total.FilesFailed > 0 ? $" {total.FilesFailed:N0} files are in use and were skipped." + lockers : "");
             StatusText = "Cleanup finished.";
         }, () => _livePath, () => _liveProgress);
+        App.AddStats(total.BytesFreed, total.FilesDeleted);
+        if (!finished)
+        {
+            RefreshGroups();
+            Summary = $"Stopped – {ByteSize.Format(total.BytesFreed)} ({total.FilesDeleted:N0} files) were freed until then.";
+        }
         _liveProgress = double.NaN;
     }
 
@@ -389,7 +419,7 @@ public sealed class CleanerViewModel : PageViewModel
         }
 
         var selection = App.Settings.CategorySelection;
-        var group = new CategoryGroupVm(name);
+        var group = new CategoryGroupVm(name, (items, on) => CheckMany(items, _ => on));
         foreach (var r in found)
         {
             bool isChecked = selection.TryGetValue(r.Category.Id, out var s) ? s : r.Category.DefaultEnabled;

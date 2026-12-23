@@ -3,6 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:Purgia.Wpf.ViewModels"
         xmlns:views="clr-namespace:Purgia.Wpf.Views"
+        xmlns:controls="clr-namespace:Purgia.Wpf.Controls"
+        xmlns:local="clr-namespace:Purgia.Wpf"
         xmlns:tour="clr-namespace:Purgia.Wpf.Tour"
         Title="Purgia – disk cleanup and analysis"
         Height="820" Width="1320" MinWidth="1040" MinHeight="660"
@@ -23,6 +25,7 @@
     <Window.Resources>
         <DataTemplate DataType="{x:Type vm:DashboardViewModel}"><views:DashboardView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:CleanerViewModel}"><views:CleanerView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:FreeSpaceViewModel}"><views:FreeSpaceView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:AnalyzerViewModel}"><views:AnalyzerView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:LargeFilesViewModel}"><views:LargeFilesView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:DuplicatesViewModel}"><views:DuplicatesView /></DataTemplate>
@@ -75,6 +78,44 @@
                 </StackPanel>
 
                 <StackPanel DockPanel.Dock="Bottom" tour:TourTarget.Id="bottom" Margin="8,8,8,14">
+                    <!-- Purgi: what can be done on this page -->
+                    <Button x:Name="GuideButton" Style="{StaticResource HeaderButton}" Click="Guide_Click" Margin="8,0,8,4" Padding="6,2"
+                            ToolTip="What this page is for and how to start" Visibility="{Binding ShowGuide, Converter={StaticResource BoolToVis}}">
+                        <StackPanel Orientation="Horizontal">
+                            <controls:GuideAvatar Mood="Hello" Width="42" Height="42" Margin="0,0,8,0" />
+                            <TextBlock Text="What can I do here?" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Popup x:Name="GuidePopup" IsOpen="{Binding GuideOpen, Mode=TwoWay}" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade"
+                           PlacementTarget="{Binding ElementName=GuideButton}" Placement="Right" HorizontalOffset="6" Closed="Guide_Closed">
+                        <Border Margin="8,8,20,20" Padding="20,18" Width="470" CornerRadius="12" BorderThickness="1"
+                                Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource BorderBrush}" TextElement.Foreground="{DynamicResource TextBrush}">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.2" Color="#0F172A" />
+                            </Border.Effect>
+                            <DockPanel>
+                                <controls:GuideAvatar DockPanel.Dock="Left" Mood="Point" Width="84" Height="84" Margin="0,0,16,0" VerticalAlignment="Top" />
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Guide.Title, Mode=OneWay}" FontSize="17" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding Guide.Intro, Mode=OneWay}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                    <ItemsControl ItemsSource="{Binding Guide.Points, Mode=OneWay}" Margin="0,8,0,0" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel Margin="0,4,0,0">
+                                                    <TextBlock DockPanel.Dock="Left" Text="{Binding Mark}" Width="20" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                                        <Button Content="Tell me more" Style="{StaticResource AccentButton}" Command="{Binding HelpCommand}" Margin="0,0,8,0" />
+                                        <Button Content="Take the tour" Command="{Binding TourCommand}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </Popup>
                     <Border Margin="8,0,8,6" Padding="10,8" CornerRadius="8" Background="{DynamicResource SidebarCardBrush}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xEA18;" FontSize="14" Margin="0,0,8,0">
@@ -115,20 +156,109 @@
                     </Button>
                 </StackPanel>
 
-                <ListBox x:Name="PagesList" ItemsSource="{Binding Pages}" SelectedItem="{Binding CurrentPage, Mode=TwoWay}"
+                <!-- search -->
+                <Grid DockPanel.Dock="Top" tour:TourTarget.Id="search" Margin="16,0,16,10">
+                    <TextBox x:Name="MenuSearch" Text="{Binding Menu.Search, UpdateSourceTrigger=PropertyChanged}" Padding="28,5,26,5"
+                             Background="{DynamicResource SidebarCardBrush}" Foreground="{DynamicResource SidebarTextBrush}"
+                             CaretBrush="{DynamicResource SidebarTextBrush}" BorderBrush="{DynamicResource SidebarHoverBrush}"
+                             AutomationProperties.Name="Search pages" ToolTip="Search pages (Ctrl+F). Enter opens the first one, Esc clears it."
+                             PreviewKeyDown="MenuSearch_PreviewKeyDown" />
+                    <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" FontSize="12" Margin="10,0,0,0" HorizontalAlignment="Left"
+                               IsHitTestVisible="False" Foreground="{DynamicResource SidebarMutedBrush}" />
+                    <TextBlock Text="Search" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                               Foreground="{DynamicResource SidebarMutedBrush}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Menu.Search}" Value="">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <Button Style="{StaticResource NavButton}" Command="{Binding Menu.ClearSearchCommand}" HorizontalAlignment="Right" Padding="8,6"
+                            ToolTip="Clear" AutomationProperties.Name="Clear search"
+                            Visibility="{Binding Menu.IsSearching, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="10" />
+                    </Button>
+                </Grid>
+                <TextBlock DockPanel.Dock="Top" Text="No page matches. Help (F1) searches the whole user guide." Margin="20,4,20,0" TextWrapping="Wrap"
+                           Foreground="{DynamicResource SidebarMutedBrush}" FontSize="12"
+                           Visibility="{Binding Menu.NothingFound, Converter={StaticResource BoolToVis}}" />
+
+                <ListBox x:Name="PagesList" ItemsSource="{Binding Menu.Items}" SelectedItem="{Binding Menu.Selected, Mode=TwoWay}"
                          Background="Transparent" BorderThickness="0"
-                         ItemContainerStyle="{StaticResource NavItem}"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <DockPanel LastChildFill="True">
-                                <Ellipse DockPanel.Dock="Right" Width="7" Height="7" Fill="{DynamicResource SidebarAccentBrush}" VerticalAlignment="Center"
-                                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" ToolTip="Running…" />
-                                <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" Width="28" FontSize="15" />
-                                <TextBlock Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            </DockPanel>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         ScrollViewer.CanContentScroll="False"
+                         PreviewMouseRightButtonDown="PagesList_PreviewMouseRightButtonDown">
+                    <ListBox.ItemContainerStyleSelector>
+                        <local:MenuRowStyle Page="{StaticResource NavItem}" Group="{StaticResource NavGroup}" />
+                    </ListBox.ItemContainerStyleSelector>
+                    <ListBox.ItemTemplateSelector>
+                        <local:MenuRowTemplate>
+                            <local:MenuRowTemplate.Page>
+                                <DataTemplate>
+                                    <DockPanel x:Name="Row" LastChildFill="True" Background="Transparent" ToolTip="{Binding Purpose}" ToolTipService.InitialShowDelay="700">
+                                        <DockPanel.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="{Binding PinText}" CommandParameter="{Binding}"
+                                                          Command="{Binding PlacementTarget.Tag.Menu.TogglePinCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <Separator />
+                                                <MenuItem Header="Open all groups"
+                                                          Command="{Binding PlacementTarget.Tag.Menu.OpenAllCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <MenuItem Header="Close all groups"
+                                                          Command="{Binding PlacementTarget.Tag.Menu.CloseAllCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                            </ContextMenu>
+                                        </DockPanel.ContextMenu>
+                                        <DockPanel.Tag>
+                                            <Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=ListBox}" />
+                                        </DockPanel.Tag>
+                                        <Ellipse DockPanel.Dock="Right" Width="7" Height="7" Fill="{DynamicResource SidebarAccentBrush}" VerticalAlignment="Center"
+                                                 Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" ToolTip="Running…" />
+                                        <Button x:Name="Star" DockPanel.Dock="Right" Style="{StaticResource NavButton}" Padding="4,0" Visibility="Hidden"
+                                                Command="{Binding Tag.Menu.TogglePinCommand, ElementName=Row}" CommandParameter="{Binding}"
+                                                ToolTip="{Binding PinText}" AutomationProperties.Name="{Binding PinText}">
+                                            <TextBlock x:Name="StarIcon" Style="{StaticResource Icon}" Text="&#xE734;" FontSize="12" />
+                                        </Button>
+                                        <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" Width="28" FontSize="15" />
+                                        <TextBlock Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsPinned}" Value="True">
+                                            <Setter TargetName="StarIcon" Property="Text" Value="&#xE735;" />
+                                        </DataTrigger>
+                                        <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Star" Property="Visibility" Value="Visible" />
+                                        </Trigger>
+                                        <Trigger SourceName="Star" Property="IsEnabled" Value="False">
+                                            <Setter TargetName="Star" Property="Visibility" Value="Collapsed" />
+                                        </Trigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </local:MenuRowTemplate.Page>
+                            <local:MenuRowTemplate.Group>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource NavButton}" Command="{Binding ToggleCommand}" Padding="20,9,14,5"
+                                            AutomationProperties.Name="{Binding ActionText}">
+                                        <DockPanel>
+                                            <TextBlock x:Name="Arrow" DockPanel.Dock="Right" Style="{StaticResource Icon}" Text="&#xE76C;" FontSize="9" />
+                                            <Ellipse DockPanel.Dock="Right" Width="7" Height="7" Fill="{DynamicResource SidebarAccentBrush}" VerticalAlignment="Center"
+                                                     Margin="0,0,8,0" ToolTip="Something is running on a page in this group"
+                                                     Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+                                            <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                    </Button>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsOpen}" Value="True">
+                                            <Setter TargetName="Arrow" Property="Text" Value="&#xE70D;" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </local:MenuRowTemplate.Group>
+                        </local:MenuRowTemplate>
+                    </ListBox.ItemTemplateSelector>
                 </ListBox>
             </DockPanel>
         </Border>

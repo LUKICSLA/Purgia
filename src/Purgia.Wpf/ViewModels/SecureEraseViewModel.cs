@@ -124,7 +124,7 @@ public sealed class SecureEraseViewModel : PageViewModel
         await RunBusyAsync("Reading drives...", async ct =>
         {
             drives = await Task.Run(() => DriveInfo.GetDrives()
-                .Where(d => d.IsReady && d.DriveType is DriveType.Fixed or DriveType.Removable)
+                .Where(d => d.DriveType is DriveType.Fixed or DriveType.Removable && d.IsReady)
                 .Select(d =>
                 {
                     var letter = d.Name[0];

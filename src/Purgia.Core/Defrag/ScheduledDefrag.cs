@@ -97,7 +97,7 @@ public static class ScheduledDefrag
             ct.ThrowIfCancellationRequested();
             try
             {
-                if (!d.IsReady || d.DriveType != DriveType.Fixed || !Defragmenter.IsSupportedFormat(d.DriveFormat)) continue;
+                if (d.DriveType != DriveType.Fixed || !d.IsReady || !Defragmenter.IsSupportedFormat(d.DriveFormat)) continue;
             }
             catch { continue; }
             var drive = d.Name[..2];

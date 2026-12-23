@@ -234,7 +234,7 @@ public static class RegistryCleaner
         {
             var root = path[..3];
             var di = new DriveInfo(root);
-            return di.IsReady && di.DriveType == DriveType.Fixed;
+            return di.DriveType == DriveType.Fixed && di.IsReady;
         }
         catch { return false; }
     }

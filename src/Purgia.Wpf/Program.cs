@@ -16,6 +16,9 @@ public static class Program
             .OnRestarted(_ => Services.ReleaseNotes.MarkRestartedAfterUpdate()) // started right after an update was applied
             .Run();
 
+        // the disks answer while WPF starts; the window then uses the same answer (a sleeping hard disk needs seconds)
+        Task.Run(() => Purgia.Core.Util.LocalDrives.Get());
+
         // English UI -> English number/date formatting
         var culture = System.Globalization.CultureInfo.GetCultureInfo("en-GB");
         System.Globalization.CultureInfo.DefaultThreadCurrentCulture = culture;

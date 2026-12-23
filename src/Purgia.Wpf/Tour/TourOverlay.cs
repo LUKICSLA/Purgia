@@ -28,6 +28,7 @@ internal sealed class TourOverlay : Grid
         Width = 460, Padding = new Thickness(22, 18, 22, 18), CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1),
         HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
     };
+    private readonly Controls.GuideAvatar _guide = new() { Width = 72, Height = 72, Margin = new Thickness(-4, -4, 14, 0) };
     private readonly TextBlock _counter = new() { FontSize = 12 };
     private readonly TextBlock _title = new() { FontSize = 18, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8) };
     private readonly TextBlock _text = new() { TextWrapping = TextWrapping.Wrap, LineHeight = 19 };
@@ -49,6 +50,7 @@ internal sealed class TourOverlay : Grid
         _main = main;
         _closed = closed;
         _steps = TourContent.Build(main);
+        _main.Menu.ShowAll = true; // every page is going to be pointed at
 
         SetColumnSpan(this, Math.Max(1, root.ColumnDefinitions.Count));
         SetRowSpan(this, Math.Max(1, root.RowDefinitions.Count));
@@ -79,9 +81,16 @@ internal sealed class TourOverlay : Grid
         _scroll.Content = body;
 
         var panel = new DockPanel();
-        var head = new StackPanel();
-        head.Children.Add(_counter);
-        head.Children.Add(_title);
+        var titles = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        titles.Children.Add(_counter);
+        titles.Children.Add(_title);
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+        if (App.Settings.ShowGuide)
+        {
+            DockPanel.SetDock(_guide, Dock.Left);
+            head.Children.Add(_guide);
+        }
+        head.Children.Add(titles);
         DockPanel.SetDock(head, Dock.Top);
         DockPanel.SetDock(buttons, Dock.Bottom);
         panel.Children.Add(head);
@@ -121,6 +130,7 @@ internal sealed class TourOverlay : Grid
         if (!_root.Children.Contains(this)) return;
         LayoutUpdated -= OnLayoutUpdated;
         _root.Children.Remove(this);
+        _main.Menu.ShowAll = false;
         _main.Navigate(_main.Dashboard);
         _closed();
     }
@@ -150,6 +160,7 @@ internal sealed class TourOverlay : Grid
         foreach (var p in step.Pages) _pages.Children.Add(PageRow(p));
         _scroll.ScrollToTop();
         bool last = index == _steps.Count - 1;
+        _guide.Mood = index == 0 ? Controls.GuideMood.Hello : last ? Controls.GuideMood.Happy : Controls.GuideMood.Point;
         _back.Visibility = index > 0 ? Visibility.Visible : Visibility.Collapsed;
         _skip.Visibility = last ? Visibility.Collapsed : Visibility.Visible;
         _next.Content = last ? "Done" : index == 0 ? "Start" : "Next";

@@ -37,6 +37,10 @@ public static class QuickCheck
     public static long Reclaimable(IEnumerable<QuickFinding> findings) =>
         findings.Where(f => f.Action is QuickAction.OpenCleaner or QuickAction.OpenTools).Sum(f => f.Bytes);
 
+    /// <summary>hiberfil.sys of the system drive; Length 0 = none</summary>
+    public static FsEntry HibernationFile(string sysRoot) =>
+        SafeWalker.ReadDirectory(sysRoot).FirstOrDefault(e => e.Name.Equals("hiberfil.sys", StringComparison.OrdinalIgnoreCase));
+
     /// <param name="categories">Categories to measure; null = the recommended ones</param>
     /// <param name="onScanned">Result of each category</param>
     public static List<QuickFinding> Run(CleanOptions options, FinderProgress progress, CancellationToken ct,
@@ -93,8 +97,7 @@ public static class QuickCheck
         // 3) hibernation
         ct.ThrowIfCancellationRequested();
         progress.Phase = "Hibernation file";
-        var rootEntries = SafeWalker.ReadDirectory(sysRoot);
-        var hiber = rootEntries.FirstOrDefault(e => e.Name.Equals("hiberfil.sys", StringComparison.OrdinalIgnoreCase));
+        var hiber = HibernationFile(sysRoot);
         if (hiber.Length > 0)
         {
             LiveLog.Info($"hiberfil.sys: {ByteSize.Format(hiber.Length)}");
@@ -157,23 +160,19 @@ public static class QuickCheck
 
         // 6) drives low on space
         progress.Phase = "Drives";
-        foreach (var d in DriveInfo.GetDrives())
+        foreach (var d in LocalDrives.Get())
         {
-            try
+            if (!d.Ready || !d.IsFixed || d.Total == 0) continue;
+            double freeShare = (double)d.Free / d.Total;
+            if (freeShare >= 0.10) continue;
+            LiveLog.Warn($"Drive {d.Name} has only {freeShare:P0} free space");
+            findings.Add(new QuickFinding
             {
-                if (!d.IsReady || d.DriveType != DriveType.Fixed || d.TotalSize == 0) continue;
-                double freeShare = (double)d.AvailableFreeSpace / d.TotalSize;
-                if (freeShare >= 0.10) continue;
-                LiveLog.Warn($"Drive {d.Name} has only {freeShare:P0} free space");
-                findings.Add(new QuickFinding
-                {
-                    Kind = QuickKind.LowDrive,
-                    Title = $"Drive {d.Name.TrimEnd('\\')} is almost full",
-                    Detail = $"Only {ByteSize.Format(d.AvailableFreeSpace)} free ({freeShare:P0}). See what takes up the most space.",
-                    IsWarning = true, Action = QuickAction.OpenAnalyzer, Target = d.Name, ActionText = "Analyze",
-                });
-            }
-            catch { }
+                Kind = QuickKind.LowDrive,
+                Title = $"Drive {d.Letter} is almost full",
+                Detail = $"Only {ByteSize.Format(d.Free)} free ({freeShare:P0}). See what takes up the most space.",
+                IsWarning = true, Action = QuickAction.OpenAnalyzer, Target = d.Name, ActionText = "Analyze",
+            });
         }
         progress.Processed++;
 

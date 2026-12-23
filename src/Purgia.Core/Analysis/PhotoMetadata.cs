@@ -162,10 +162,14 @@ public static class PhotoMetadata
     {
         LiveLog.Section($"Photo privacy: {folder}");
         var list = new List<PhotoInfo>();
-        foreach (var f in SafeWalker.EnumerateFiles(folder, "*", true, ct))
+        static bool IsJpeg(ReadOnlySpan<char> name)
         {
-            var ext = Path.GetExtension(f.Name).ToLowerInvariant();
-            if (ext is not (".jpg" or ".jpeg" or ".jfif" or ".jpe")) continue;
+            var ext = Path.GetExtension(name);
+            return ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) || ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase)
+                || ext.Equals(".jfif", StringComparison.OrdinalIgnoreCase) || ext.Equals(".jpe", StringComparison.OrdinalIgnoreCase);
+        }
+        foreach (var f in BigFiles.Find(folder, 1, new PathFilter([]), _ => { }, p => onFile?.Invoke(p), ct, named: IsJpeg))
+        {
             onFile?.Invoke(f.Path);
             if (Inspect(f.Path) is { } p && (p.HasLocation || !onlyWithLocation && p.HasMetadata)) list.Add(p);
         }

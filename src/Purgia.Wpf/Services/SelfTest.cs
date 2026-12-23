@@ -99,6 +99,32 @@ internal static class SelfTest
             }
         }
 
+        Step("menu");
+        var groups = TourContent.Build(vm).Where(s => s.Pages.Length > 0).ToList();
+        vm.Navigate(vm.SecureErase);
+        await Idle();
+        Check(vm.Menu.Items.Contains(vm.SecureErase) && ReferenceEquals(window.PagesList.SelectedItem, vm.SecureErase), "a page in a closed group is visible and selected");
+        vm.Menu.OpenAllCommand.Execute(null);
+        await Idle();
+        Check(vm.Pages.All(p => vm.Menu.Items.Count(i => ReferenceEquals(i, p)) == 1) && vm.Menu.Items.OfType<MenuGroupVm>().Count() == groups.Count, "menu has every page once");
+        vm.Menu.TogglePinCommand.Execute(vm.Memory);
+        await Idle();
+        Check(vm.Menu.Items.IndexOf(vm.Memory) == 2 && vm.Pages.All(p => vm.Menu.Items.Contains(p)), "favorites are at the top");
+        vm.Menu.TogglePinCommand.Execute(vm.Memory);
+        vm.Menu.Search = "ram";
+        await Idle();
+        Check(vm.Menu.Items.FirstOrDefault() == vm.Memory, "search finds a page");
+        vm.Menu.OpenFirst();
+        await Idle();
+        Check(vm.CurrentPage == vm.Memory && !vm.Menu.IsSearching && ReferenceEquals(window.PagesList.SelectedItem, vm.Memory), "Enter opens the page found");
+        vm.Menu.CloseAllCommand.Execute(null);
+
+        Step("guide");
+        Check(vm.Pages.All(p => PageGuide.For(p) is { Intro.Length: > 10, Points.Count: > 0 }), "Purgi knows every page");
+        vm.GuideOpen = true;
+        await Idle();
+        vm.GuideOpen = false;
+
         Step("tour");
         vm.Navigate(vm.Dashboard);
         window.StartTour();

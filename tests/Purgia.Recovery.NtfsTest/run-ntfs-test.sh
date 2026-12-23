@@ -15,6 +15,9 @@ cd "$(dirname "$0")"
 W=$(mktemp -d)
 trap 'umount "$W/mnt" 2>/dev/null || true; rm -rf "$W"' EXIT
 
+# ---------------------------------------------------------------- fast scan: file table against a normal walk
+mkdir "$W/fast" && bash ./table-test.sh "$W/fast" && rm -r "$W/fast"
+
 # ---------------------------------------------------------------- image 1: MFT recovery
 truncate -s 128M "$W/disk.img"
 mkntfs -F -f -q -L TEST "$W/disk.img" >/dev/null 2>&1

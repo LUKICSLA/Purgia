@@ -51,9 +51,8 @@ public static class DocumentMetadata
     public static List<DocMeta> Scan(string folder, bool onlyPersonal, CancellationToken ct, Action<string>? onFile = null)
     {
         var list = new List<DocMeta>();
-        foreach (var f in SafeWalker.EnumerateFiles(folder, "*", true, ct))
+        foreach (var f in BigFiles.Find(folder, 1, new PathFilter([]), _ => { }, p => onFile?.Invoke(p), ct, named: n => IsSupported(Path.GetExtension(n).ToString())))
         {
-            if (!IsSupported(f.Path)) continue;
             onFile?.Invoke(f.Path);
             var m = Inspect(f.Path);
             if (m is null) continue;

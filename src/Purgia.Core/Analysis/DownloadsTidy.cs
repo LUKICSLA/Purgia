@@ -53,11 +53,12 @@ public static partial class DownloadsTidy
         return null;
     }
 
-    public static List<TidyItem> Find(string folder, IEnumerable<string> installedApps, CancellationToken ct, Action<string>? onFile = null)
+    public static List<TidyItem> Find(string folder, IEnumerable<string> installedApps, CancellationToken ct, Action<string>? onFile = null,
+        IReadOnlyList<string>? exclusions = null)
     {
         var installed = installedApps.Distinct(StringComparer.OrdinalIgnoreCase).Select(n => (n, Words(n))).Where(a => a.Item2.Count > 0).ToList();
         var result = new List<TidyItem>();
-        var files = SafeWalker.EnumerateFiles(folder, "*", true, ct).ToList();
+        var files = SafeWalker.EnumerateFiles(folder, "*", true, ct, excluded: new PathFilter(exclusions ?? [])).ToList();
         var now = DateTime.UtcNow;
         LiveLog.Section($"Downloads tidy: {folder}");
 
@@ -96,14 +97,16 @@ public static partial class DownloadsTidy
         }
 
         // "report (1).pdf" identical to "report.pdf" next to it
-        var byPath = files.ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
+        var byPath = new Dictionary<string, FsEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in files) byPath.TryAdd(f.Path, f); // a case-sensitive folder (WSL) may hold "a.txt" and "A.txt"
+        var listed = result.Select(r => r.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var f in files)
         {
             ct.ThrowIfCancellationRequested();
             var m = CopySuffix().Match(f.Name);
             if (!m.Success) continue;
             var original = Path.Combine(Path.GetDirectoryName(f.Path)!, m.Groups["name"].Value.TrimEnd() + m.Groups["ext"].Value);
-            if (!byPath.TryGetValue(original, out var o) || o.Length != f.Length || result.Any(r => r.Path == f.Path)) continue;
+            if (!byPath.TryGetValue(original, out var o) || o.Length != f.Length || listed.Contains(f.Path)) continue;
             if (SameContent(o.Path, f.Path))
                 result.Add(new TidyItem(f.Path, f.Length, f.LastWriteUtc, TidyReason.DownloadedTwice, $"Same as “{o.Name}”"));
         }

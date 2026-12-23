@@ -32,7 +32,9 @@ public sealed class SettingsViewModel : ObservableObject
         AnalyzerGroupSmallFilesKb = s.AnalyzerGroupSmallFilesKb;
         EmptyFoldersIgnoreJunkFiles = s.EmptyFoldersIgnoreJunkFiles;
         ScanThreads = s.ScanThreads;
+        FastDriveScan = s.FastDriveScan;
         SkipVirtualizedFolders = s.SkipVirtualizedFolders;
+        ShowGuide = s.ShowGuide;
         ShowLiveLog = s.ShowLiveLog;
         LiveLogLines = s.LiveLogLines;
         ExplorerContextMenu = s.ExplorerContextMenu;
@@ -98,6 +100,7 @@ public sealed class SettingsViewModel : ObservableObject
     public int AnalyzerGroupSmallFilesKb { get; set; }
     public bool EmptyFoldersIgnoreJunkFiles { get; set; }
     public int ScanThreads { get; set; }
+    public bool ShowGuide { get; set; }
     public bool ShowLiveLog { get; set; }
     public bool ExplorerContextMenu { get; set; }
     public bool ExplorerUninstallMenu { get; set; }
@@ -303,8 +306,7 @@ public sealed class SettingsViewModel : ObservableObject
             AutoCleanResult = now + (run.Items.Count == 0 ? "Nothing to clean." : $"Automatic cleanup {run.Summary}:");
             foreach (var i in run.Items) AutoCleanResultLines.Add(i.Text);
             if (preview) return;
-            App.Settings.AddStats(run.Freed, run.Files);
-            App.SaveSettings();
+            App.AddStats(run.Freed, run.Files);
             LoadAutoCleanHistory();
         }
         catch (Exception ex) { AutoCleanResult = "Error: " + ex.Message; }
@@ -314,6 +316,7 @@ public sealed class SettingsViewModel : ObservableObject
     public string[] AutoCleanOptions { get; } = { "Off", "Daily", "Weekly", "Monthly (1st day)" };
     public string LastAutoCleanText { get => _lastAutoClean; private set => SetProperty(ref _lastAutoClean, value); }
     public int LiveLogLines { get; set; }
+    public bool FastDriveScan { get; set; }
     public bool SkipVirtualizedFolders { get; set; }
     public string VirtualizedFoldersText => string.Join("\n", Purgia.Core.IO.ScanTuning.DefaultVirtualizedDirectories());
     public ObservableCollection<string> Exclusions { get; }
@@ -384,10 +387,12 @@ public sealed class SettingsViewModel : ObservableObject
         AnalyzerGroupSmallFilesKb = d.AnalyzerGroupSmallFilesKb;
         EmptyFoldersIgnoreJunkFiles = d.EmptyFoldersIgnoreJunkFiles;
         ScanThreads = d.ScanThreads;
+        FastDriveScan = d.FastDriveScan;
         SkipVirtualizedFolders = d.SkipVirtualizedFolders;
+        ShowGuide = d.ShowGuide;
         ShowLiveLog = d.ShowLiveLog;
         LiveLogLines = d.LiveLogLines;
-        foreach (var n in new[] { nameof(ShowLiveLog), nameof(LiveLogLines), nameof(ScanThreads), nameof(SkipVirtualizedFolders), nameof(UseRecycleBinForTools), nameof(TempMinAgeHours), nameof(ConfirmBeforeDelete), nameof(WriteLog),
+        foreach (var n in new[] { nameof(ShowGuide), nameof(ShowLiveLog), nameof(LiveLogLines), nameof(ScanThreads), nameof(SkipVirtualizedFolders), nameof(FastDriveScan), nameof(UseRecycleBinForTools), nameof(TempMinAgeHours), nameof(ConfirmBeforeDelete), nameof(WriteLog),
                      nameof(KeepLogsDays), nameof(AnalyzerGroupSmallFilesKb), nameof(EmptyFoldersIgnoreJunkFiles) })
             OnPropertyChanged(n);
     }
@@ -411,6 +416,7 @@ public sealed class SettingsViewModel : ObservableObject
         AnalyzerGroupSmallFilesKb = Math.Clamp(AnalyzerGroupSmallFilesKb, 0, 1024 * 1024),
         EmptyFoldersIgnoreJunkFiles = EmptyFoldersIgnoreJunkFiles,
         ScanThreads = Math.Clamp(ScanThreads, 1, 16),
+        ShowGuide = ShowGuide,
         ShowLiveLog = ShowLiveLog,
         ExplorerContextMenu = ExplorerContextMenu,
         ExplorerUninstallMenu = ExplorerUninstallMenu,
@@ -443,6 +449,8 @@ public sealed class SettingsViewModel : ObservableObject
         AutoCleanNotify = AutoCleanNotify,
         AutoCleanOwnCategories = AutoCleanOwnCategories,
         AutoCleanCategories = OwnCategories(),
+        MenuFavorites = App.Settings.MenuFavorites.ToList(),
+        MenuOpenGroups = App.Settings.MenuOpenGroups?.ToList(),
         StatsBytesFreed = App.Settings.StatsBytesFreed,
         StatsFilesDeleted = App.Settings.StatsFilesDeleted,
         StatsRuns = App.Settings.StatsRuns,
@@ -453,6 +461,7 @@ public sealed class SettingsViewModel : ObservableObject
         SleepingApps = App.Settings.SleepingApps.ToList(),
         FreeSpaceHistory = App.Settings.FreeSpaceHistory.ToList(),
         LiveLogLines = Math.Clamp(LiveLogLines, 3, 15),
+        FastDriveScan = FastDriveScan,
         SkipVirtualizedFolders = SkipVirtualizedFolders,
         Exclusions = Exclusions.ToList(),
         CustomRules = CustomRules.Select(Clone).ToList(),

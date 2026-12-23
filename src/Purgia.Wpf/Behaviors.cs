@@ -53,7 +53,10 @@ public static class Behaviors
         var rows = ((IList)grid.SelectedItems).OfType<CheckRowVm>().ToList();
         if (rows.Count == 0) return;
         bool target = !rows.All(r => r.IsChecked);
-        foreach (var r in rows) r.IsChecked = target;
+        // only the last change reports back: every report adds up the whole list again
+        var changed = rows.Where(r => r.IsChecked != target).ToList();
+        foreach (var r in changed.SkipLast(1)) r.SetCheckedSilently(target);
+        changed[^1].IsChecked = target;
         e.Handled = true;
     }
 

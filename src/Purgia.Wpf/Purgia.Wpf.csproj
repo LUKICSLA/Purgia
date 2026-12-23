@@ -20,6 +20,10 @@
     <Copyright>© Lukáš "LUKI" Maár</Copyright>
     <!-- allows building on other OSes (e.g. CI); the app itself runs on Windows only -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- the UI is English only: leaves out the WPF and WinForms translations -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- published builds are compiled ahead of time, so the window opens faster (needs a RID, plain builds have none) -->
+    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
     <!-- custom Main method (Program.cs) – Velopack must run before WPF -->
     <StartupObject>Purgia.Wpf.Program</StartupObject>
   </PropertyGroup>

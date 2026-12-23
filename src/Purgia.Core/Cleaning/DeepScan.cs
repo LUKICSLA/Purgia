@@ -77,6 +77,7 @@ public static class DeepScan
         foreach (var t in c.Targets)
             TryAdd(covered, t.Directory);
 
+        using var _ = MftIndex.Share(); // AppData and the sweep are on the same drive
         LiveLog.Section("Deep scan: app caches");
         var caches = FindAppCaches(options, covered, ct, onDirectory);
         foreach (var c in caches)
@@ -109,6 +110,7 @@ public static class DeepScan
         foreach (var root in roots)
         {
             if (!Directory.Exists(root) || options.IsExcluded(root)) continue;
+            var reader = FolderReader.Open(root, onDirectory, ct, always: true); // the whole drive is swept right after
             var stack = new Stack<(string Dir, int Depth)>();
             stack.Push((root, 0));
             while (stack.Count > 0)
@@ -117,9 +119,8 @@ public static class DeepScan
                 var (dir, depth) = stack.Pop();
                 onDirectory?.Invoke(dir);
 
-                foreach (var e in SafeWalker.ReadDirectory(dir))
+                foreach (var e in reader.Read(dir, Folder))
                 {
-                    if (!e.IsDirectory || SafeWalker.IsReparsePoint(e.Attributes)) continue;
                     if (IsCovered(covered, e.Path) || ScanTuning.IsSkipped(e.Path) || options.IsExcluded(e.Path)) continue;
                     if (depth == 0 && e.Name.Equals("Temp", StringComparison.OrdinalIgnoreCase)) continue; // %TEMP% has its own category
 
@@ -218,7 +219,7 @@ public static class DeepScan
             lock (gate) buckets[b].Add(f);
         }
 
-        void Walk(string start, string driveRoot)
+        void Walk(FolderReader reader, string start, string driveRoot)
         {
             var stack = new Stack<string>();
             stack.Push(start);
@@ -227,9 +228,8 @@ public static class DeepScan
                 ct.ThrowIfCancellationRequested();
                 var dir = stack.Pop();
                 onDirectory?.Invoke(dir);
-                foreach (var e in SafeWalker.ReadDirectory(dir))
+                foreach (var e in reader.Read(dir, FolderOrSuspect))
                 {
-                    if (SafeWalker.IsReparsePoint(e.Attributes)) continue;
                     if (e.IsDirectory)
                     {
                         if (CanEnter(e, options, covered)) stack.Push(e.Path);
@@ -244,6 +244,7 @@ public static class DeepScan
             ct.ThrowIfCancellationRequested();
             if (!Directory.Exists(drive) || options.IsExcluded(drive)) continue;
             LiveLog.Scan(drive);
+            var reader = FolderReader.Open(drive, onDirectory, ct);
             var top = new List<string>();
             foreach (var e in SafeWalker.ReadDirectory(drive))
             {
@@ -252,7 +253,7 @@ public static class DeepScan
                 if (PathSafety.IsInSystemArea(e.Path)) continue; // Windows, Program Files, ProgramData (all top-level)
                 if (CanEnter(e, options, covered)) top.Add(e.Path);
             }
-            Parallel.ForEach(top, ScanTuning.Parallel(ct), d => Walk(d, drive));
+            Parallel.ForEach(top, ScanTuning.Parallel(ct), d => Walk(reader, d, drive));
         }
 
         var cats = new List<CleanCategory>();
@@ -292,6 +293,18 @@ public static class DeepScan
 
     private static bool CanEnter(FsEntry dir, DeepScanOptions options, HashSet<string> covered) =>
         !SkipNames.Contains(dir.Name) && !ScanTuning.IsSkipped(dir.Path) && !IsCovered(covered, dir.Path) && !options.IsExcluded(dir.Path);
+
+    private static bool Folder(ReadOnlySpan<char> name, bool isDirectory, bool isLink) => isDirectory && !isLink;
+
+    /// <summary>Folders and files whose name <see cref="Classify"/> can recognize; must never leave out one it would</summary>
+    private static bool FolderOrSuspect(ReadOnlySpan<char> name, bool isDirectory, bool isLink) => !isLink && (isDirectory || LooksLikeLeftover(name));
+
+    internal static bool LooksLikeLeftover(ReadOnlySpan<char> name) =>
+        name.StartsWith("~$") || SuspectExt.GetAlternateLookup<ReadOnlySpan<char>>().Contains(Path.GetExtension(name));
+
+    private static readonly HashSet<string> SuspectExt = new(
+        PartialDownloadExt.Concat(DumpExt).Concat(ThumbDbNames.Select(n => Path.GetExtension(n))).Concat([".tmp", ".temp", ".chk"]),
+        StringComparer.OrdinalIgnoreCase);
 
     private static Bucket? Classify(FsEntry f, string dir, string driveRoot, DateTime stale, DateTime dayOld)
     {

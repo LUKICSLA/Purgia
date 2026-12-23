@@ -627,6 +627,123 @@ try
               "analyzer: totals, extensions in any case, small files merged");
     }
 
+    Console.WriteLine("Counting, exclusions, settings:");
+    {
+        Mk(P("ct", "a.txt"), 100, old); Mk(P("ct", "sub", "b.log"), 200, old); Mk(P("ct", "sub", "new.log"), 400);
+        Mk(P("ct", "keep", "c.txt"), 800, old);
+        Directory.CreateDirectory(P("ct", "keep", "empty")); Directory.CreateDirectory(P("ct", "gone"));
+        CleanCategory CtCat(params CleanTarget[] t) => new() { Id = "ct", Group = CleanGroup.Custom, Name = "ct", Targets = t.ToList(), UseAgeFilter = true };
+        CategoryScanResult Totals(CleanCategory c, params string[] excl) => CleanEngine.Scan(c, new CleanOptions { TotalsOnly = true, Exclusions = excl });
+        CategoryScanResult Full(CleanCategory c, params string[] excl) => CleanEngine.Scan(c, new CleanOptions { Exclusions = excl });
+        bool Same(CategoryScanResult a, CategoryScanResult b) => a.TotalBytes == b.TotalBytes && a.FileCount == b.FileCount;
+        var one = CtCat(new CleanTarget { Directory = P("ct") });
+        var nested = CtCat(new CleanTarget { Directory = P("ct") }, new CleanTarget { Directory = P("ct", "sub"), Pattern = "*.log" });
+        Check(Totals(one) is { TotalBytes: 1100, FileCount: 3, Files.Count: 0 } && Same(Totals(one), Full(one)), "totals without the file list, too new files left out");
+        Check(Same(Totals(nested), Full(nested)) && Full(nested).FileCount == 3, "overlapping targets are not counted twice");
+        Check(Same(Totals(one, P("ct", "keep")), Full(one, P("ct", "keep"))) && Totals(one, P("ct", "keep")).TotalBytes == 300
+              && Totals(one, P("ct", "a.txt")).TotalBytes == 1000, "totals respect excluded folders and files");
+        Check(SafeWalker.MeasureTree(P("ct")) is { Bytes: 1500, Files: 4 } mt && mt.NewestUtc == File.GetLastWriteTimeUtc(P("ct", "sub", "new.log")), "measuring a tree");
+
+        var keepOpt = new CleanOptions { TempMinAgeHours = 0, Exclusions = new[] { P("ct", "keep") } };
+        CleanEngine.Clean(CleanEngine.Scan(one, keepOpt), keepOpt);
+        Check(Directory.Exists(P("ct", "keep", "empty")) && File.Exists(P("ct", "keep", "c.txt")) && !Directory.Exists(P("ct", "gone")) && !File.Exists(P("ct", "a.txt")),
+              "empty folders inside an excluded folder stay");
+
+        var kept = new PathFilter(new[] { P("wk", "photos", "best") });
+        Check(kept.WhyKept(P("wk", "photos", "best", "x.jpg"), false) is not null && kept.WhyKept(P("wk", "photos"), true) is not null
+              && kept.WhyKept(P("wk", "photos", "best"), true) is not null && kept.WhyKept(P("wk", "photos", "bestof"), true) is null
+              && kept.WhyKept(P("wk", "other"), true) is null, "tools keep excluded folders and the folders above them");
+
+        for (int n = 0; n < 300; n++) Mk(P("cc", $"f{n}.bin"), 10, old);
+        using (var stop = new CancellationTokenSource())
+        {
+            var partial = new DeleteResult();
+            var toClean = Full(CtCat(new CleanTarget { Directory = P("cc") }));
+            bool cancelled = false;
+            try { CleanEngine.Clean(toClean, new CleanOptions(), stop.Token, _ => stop.Cancel(), partial); } catch (OperationCanceledException) { cancelled = true; }
+            Check(cancelled && partial.FilesDeleted is > 0 and < 300 && partial.BytesFreed == partial.FilesDeleted * 10
+                  && Directory.GetFiles(P("cc")).Length == 300 - partial.FilesDeleted, $"a cancelled cleanup knows what it deleted ({partial.FilesDeleted})");
+        }
+
+        var file = P("cfg", "settings.json");
+        Check(SettingsStore.Load(file).Exclusions.Count == 0, "settings: first start");
+        SettingsStore.Save(new AppSettings { Exclusions = { "one" } }, file);
+        SettingsStore.Save(new AppSettings { Exclusions = { "one", "two" } }, file);
+        Check(SettingsStore.Load(file).Exclusions.Count == 2 && Directory.GetFiles(P("cfg")).Length == 2, "settings: saved, one backup, no temporary files");
+        File.WriteAllBytes(file, new byte[500]); // what a power cut leaves behind
+        Check(SettingsStore.Load(file).Exclusions.SequenceEqual(new[] { "one" }) && File.Exists(file + ".damaged"), "settings: a damaged file does not lose the exclusions");
+        SettingsStore.Save(new AppSettings { Exclusions = { "three" } }, file);
+        File.WriteAllText(file, "{ broken");
+        Check(SettingsStore.Load(file).Exclusions.SequenceEqual(new[] { "one" }), "settings: a damaged file never becomes the backup");
+        File.Delete(file);
+        Check(SettingsStore.Load(file).Exclusions.Count == 0, "settings: deleting the file resets them");
+
+        var mine = new AppSettings { StatsRuns = 1, Theme = "dark" };
+        mine.TakeCounters(new AppSettings { StatsRuns = 5, StatsBytesFreed = 7, Theme = "light" });
+        Check(mine is { StatsRuns: 5, StatsBytesFreed: 7, Theme: "dark" }, "settings: only counters are taken over");
+
+        Check(RunningProcesses.Any(System.Diagnostics.Process.GetCurrentProcess().ProcessName) && !RunningProcesses.Any("purgia-no-such-process"), "running processes");
+        Check(LocalDrives.Get().All(d => d.Type is DriveType.Fixed or DriveType.Removable) && ReferenceEquals(LocalDrives.Get(), LocalDrives.Get()), "local drives are read once");
+    }
+
+    Console.WriteLine("Free up space:");
+    {
+        const long G = 1L << 30;
+        PlanStep S(string id, PlanRisk risk, long gb, bool back = false) => new(id, risk, PlanAction.Clean, id, "", gb * G) { ComesBack = back };
+        var all = new[] { S("old", PlanRisk.Decide, 50), S("bin", PlanRisk.Review, 8), S("back", PlanRisk.Safe, 9, true), S("dl", PlanRisk.Review, 3), S("cache", PlanRisk.Safe, 4) };
+        string Needed(long gb) => string.Join(",", SpacePlan.Build(all, gb * G) is var r ? r.Steps.Where(s => r.Needed.Contains(s.Id)).Select(s => s.Id) : []);
+        Check(string.Join(",", SpacePlan.Build(all, G).Steps.Select(s => s.Id)) == "cache,back,bin,dl,old", "plan: safest first, returning caches after the lasting ones");
+        Check(Needed(3) == "cache" && Needed(10) == "cache,back" && Needed(20) == "cache,back,bin" && Needed(24) == "cache,back,bin,dl" && Needed(30).EndsWith("old"),
+              "plan: no riskier step while a safer one is enough");
+        var same = new[] { S("a", PlanRisk.Review, 5), S("b", PlanRisk.Review, 4), S("c", PlanRisk.Review, 2) };
+        Check(SpacePlan.Build(same, 6 * G).Needed.SetEquals(new[] { "a", "b" }) && SpacePlan.Build(same, 100 * G) is { Missing: var miss } && miss == 89 * G, "plan: what is missing to the goal");
+        Check(SpacePlan.SuggestGb(500 * G, 20 * G) == 55 && SpacePlan.SuggestGb(500 * G, 400 * G) == 5 && SpacePlan.SuggestGb(8000 * G, 0) == 200, "plan: suggested goal");
+
+        var years = DateTime.UtcNow.AddDays(-400);
+        Mk(P("fs", "movie.MKV"), 5000, years); Mk(P("fs", "new.mkv"), 5000); Mk(P("fs", "small.mkv"), 10, years); Mk(P("fs", "data.db"), 5000, years);
+        Mk(P("fs", "steamapps", "common", "game", "intro.mp4"), 5000, years); Mk(P("fs", "keep", "a.iso"), 5000, years); Mk(P("fs", "dl", "setup.exe"), 5000, years);
+        var forgotten = SpacePlan.ForgottenFiles(P("fs"), DateTime.UtcNow, new[] { P("fs", "keep") }, new HashSet<string> { P("fs", "dl", "setup.exe") }, new(), default, 1000);
+        Check(forgotten.Select(x => x.Name).SequenceEqual(new[] { "movie.MKV" }), "plan: old videos and archives, no games, exclusions or files counted before");
+
+        Mk(P("plan", "cache", "x"), 60 << 20, old);
+        var planCat = new CleanCategory { Id = "p1", Group = CleanGroup.Custom, Name = "Cache", Targets = { new CleanTarget { Directory = P("plan", "cache") } } };
+        var warned = new CleanCategory { Id = "p2", Group = CleanGroup.Privacy, Name = "History", Warning = "!", Targets = { new CleanTarget { Directory = P("plan", "cache") } } };
+        List<PlanStep> Plan(Dictionary<string, bool> sel, AdvisorMemory mem) =>
+            SpacePlan.Find(root, 1, new CleanOptions(), sel, new[] { planCat, warned }, mem, () => [], false, new(), default);
+        var comesBack = new AdvisorMemory();
+        comesBack.Categories["p1"] = new CategoryMemory { CameBack = true, CameBackDays = 2, OutcomeUtc = DateTime.UtcNow };
+        Check(Plan(new(), new()).Single() is { Id: "cache", Bytes: 60 << 20, Categories.Count: 1 } && Plan(new() { ["p1"] = false }, new()).Count == 0
+              && Plan(new(), comesBack).Single() is { ComesBack: true }, "plan: only safe ticked categories, returning ones apart");
+    }
+
+    Console.WriteLine("Fast scan of NTFS drives:");
+    if (!OperatingSystem.IsWindows() || !Admin.IsElevated) Console.WriteLine("  SKIP needs Windows and administrator rights (images are tested in Purgia.Recovery.NtfsTest)");
+    else if (LocalDrives.Get(fresh: true).FirstOrDefault(d => root.StartsWith(d.Letter, StringComparison.OrdinalIgnoreCase)) is not { Format: "NTFS" } testDrive)
+        Console.WriteLine("  SKIP the temporary folder is not on an NTFS drive");
+    else
+    {
+        Mk(P("mft", "sub", "big.bin"), 300_000, old); Mk(P("mft", "small.txt"), 5); Mk(P("mft", "gone.bin"), 200_000);
+        List<string> Seen()
+        {
+            if (MftIndex.TryOpen(testDrive.Name, out _, null, default) is not { } index || index.FindFolder(P("mft")) is not { } f) return ["index not available"];
+            return index.Files(f, 0).Select(x => $"{x.Path}|{x.Length}|{x.LastWriteUtc:O}").Order(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        List<string> Walked() => SafeWalker.EnumerateFiles(P("mft")).Select(x => $"{x.Path}|{x.Length}|{x.LastWriteUtc:O}").Order(StringComparer.OrdinalIgnoreCase).ToList();
+        var first = Seen();
+        Check(first.SequenceEqual(Walked(), StringComparer.OrdinalIgnoreCase), $"files written a moment ago are there ({string.Join(", ", first.Take(3))})");
+        if (MftIndex.TryOpen(testDrive.Name, out _, null, default, withLayout: true) is { } laidOut && laidOut.FindFolder(P("mft")) is { } mftFolder)
+        {
+            var bigName = laidOut.Names(mftFolder, n => laidOut.Name(n).SequenceEqual("big.bin"), null, default).Single();
+            var bigExtents = Defragmenter.GetExtents(P("mft", "sub", "big.bin"));
+            Check(laidOut.Layout(bigName).Fragments == Defragmenter.CountFragments(bigExtents) && laidOut.Layout(bigName).Start == bigExtents.Where(e => e.Lcn >= 0).Min(e => e.Lcn)
+                  && laidOut.Layout(bigName).Clusters == bigExtents.Where(e => e.Lcn >= 0).Sum(e => e.Length), "place on the disk is the one Windows reports");
+        }
+        else Check(false, "index with the place of files");
+        File.Delete(P("mft", "gone.bin"));
+        Check(Seen().SequenceEqual(Walked(), StringComparer.OrdinalIgnoreCase), "a deleted file is gone right away");
+    }
+    Check(!MftIndex.IsWorthIt(P("a", "b", "c", "d")) && MftIndex.IsWorthIt(Path.GetPathRoot(root)!), "small folders are read the normal way");
+
     Console.WriteLine("Automatic cleanup:");
     {
         CleanCategory AutoCat(string id, int kb, params string[] processes)

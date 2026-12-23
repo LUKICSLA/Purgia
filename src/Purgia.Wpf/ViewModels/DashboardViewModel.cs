@@ -72,7 +72,8 @@ public sealed class DashboardViewModel : PageViewModel
     public DashboardViewModel(MainViewModel main)
     {
         _main = main;
-        RefreshCommand = new RelayCommand(Refresh);
+        RefreshCommand = new RelayCommand(() => _ = RefreshAsync(fresh: true));
+        FreeUpCommand = new RelayCommand(p => _main.OpenFreeSpace((p as DriveVm)?.Name));
         GoAnalyzerCommand = new RelayCommand(p =>
         {
             if (p is DriveVm d) _main.Analyzer.RootPath = d.Name;
@@ -85,8 +86,23 @@ public sealed class DashboardViewModel : PageViewModel
         CheckCommand = new AsyncCommand(CheckAsync, () => IsIdle && !IsAdvising);
         ToggleResultsCommand = new RelayCommand(() => ShowResults = !ShowResults);
         ShowHiddenAdviceCommand = new RelayCommand(() => ShowAdvice(AdvisorStore.Update(m => m.ShowHidden())));
-        Refresh();
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(IsBusy) or nameof(IsAdvising) or nameof(HealthScoreValue)) OnPropertyChanged(nameof(Mood));
+        };
+        _ = RefreshAsync(fresh: false);
     }
+
+    public bool ShowGuide => App.Settings.ShowGuide;
+    /// <summary>Purgi looks the way the PC feels</summary>
+    public Controls.GuideMood Mood => IsBusy || IsAdvising ? Controls.GuideMood.Think : HealthLevelKey switch
+    {
+        "ok" => Controls.GuideMood.Happy,
+        "warn" => Controls.GuideMood.Idle,
+        "bad" => Controls.GuideMood.Worry,
+        _ => Controls.GuideMood.Hello,
+    };
+    public void GuideChanged() => OnPropertyChanged(nameof(ShowGuide));
 
     public override string Title => "Overview";
     public override string Glyph => "";
@@ -202,7 +218,7 @@ public sealed class DashboardViewModel : PageViewModel
         p.Processed = 0; p.Total = 0; p.Phase = ""; p.CurrentPath = "";
         var settings = App.Settings;
         int statsRuns = settings.StatsRuns;
-        var opt = new CleanOptions { TempMinAgeHours = settings.TempMinAgeHours, Exclusions = settings.Exclusions.ToList() };
+        var opt = new CleanOptions { TempMinAgeHours = settings.TempMinAgeHours, Exclusions = settings.Exclusions.ToList(), TotalsOnly = true };
         var rules = settings.CustomRules.ToList();
         var selection = new Dictionary<string, bool>(settings.CategorySelection);
 
@@ -352,6 +368,7 @@ public sealed class DashboardViewModel : PageViewModel
     public string Summary { get => _summary; private set => SetProperty(ref _summary, value); }
 
     public ICommand RefreshCommand { get; }
+    public ICommand FreeUpCommand { get; }
     public ICommand GoAnalyzerCommand { get; }
     public ICommand GoLargeFilesCommand { get; }
     public ICommand GoProjectsCommand { get; }
@@ -360,7 +377,7 @@ public sealed class DashboardViewModel : PageViewModel
 
     public override void OnActivated()
     {
-        Refresh();
+        _ = RefreshAsync(fresh: true);
         // something was cleaned since the last check - the recommendations are out of date
         if (_adviceInputs is not null && App.Settings.AdvisorOnStart && _adviceStatsRuns != App.Settings.StatsRuns) _ = AdviseQuietlyAsync();
     }
@@ -401,42 +418,45 @@ public sealed class DashboardViewModel : PageViewModel
         return $"At the current pace (−{ByteSize.Format((long)perDay)} a day) it will be full in {when}.";
     }
 
-    private void Refresh()
+    /// <summary>The disks are read in the background - one that has to spin up first must not freeze the window</summary>
+    private async Task RefreshAsync(bool fresh)
     {
+        ShowStats();
+        IReadOnlyList<LocalDrive> drives;
+        try { drives = await Task.Run(() => LocalDrives.Get(fresh)); }
+        catch (Exception ex) { Log.Write("DRIVES " + ex.Message); return; }
+
         Drives.Clear();
         long total = 0, free = 0;
-        foreach (var d in DriveInfo.GetDrives())
+        foreach (var d in drives.Where(d => d.Ready))
         {
-            try
+            Drives.Add(new DriveVm
             {
-                if (!d.IsReady || d.DriveType is not (DriveType.Fixed or DriveType.Removable)) continue;
-                var vm = new DriveVm
-                {
-                    Name = d.Name,
-                    Label = d.VolumeLabel,
-                    Format = d.DriveFormat,
-                    TypeText = d.DriveType == DriveType.Removable ? "Removable" : "Local disk",
-                    Total = d.TotalSize,
-                    Free = d.AvailableFreeSpace,
-                    ForecastText = Forecast(d.Name[..2], d.AvailableFreeSpace),
-                };
-                Drives.Add(vm);
-                total += vm.Total;
-                free += vm.Free;
-            }
-            catch { /* the drive was just disconnected */ }
+                Name = d.Name,
+                Label = d.Label,
+                Format = d.Format,
+                TypeText = d.IsFixed ? "Local disk" : "Removable",
+                Total = d.Total,
+                Free = d.Free,
+                ForecastText = Forecast(d.Letter, d.Free),
+            });
+            total += d.Total;
+            free += d.Free;
         }
 
+        var low = Drives.Where(d => d.IsLow).Select(d => d.Name.TrimEnd('\\')).ToList();
+        Summary = low.Count > 0
+            ? $"Drive {string.Join(", ", low)} is running out of space (less than 10 % free)."
+            : $"Total free {ByteSize.Format(free)} of {ByteSize.Format(total)}.";
+    }
+
+    private void ShowStats()
+    {
         var st = App.Settings;
         StatsText = st.StatsRuns == 0
             ? "Purgia has not deleted anything yet."
             : $"Purgia has freed {ByteSize.Format(st.StatsBytesFreed)} so far · {st.StatsFilesDeleted:N0} files · {st.StatsRuns} {Plural(st.StatsRuns, "cleanup", "cleanups", "cleanups")}" +
               (st.StatsLastRunUtc is { } last ? $" · last {last.ToLocalTime():d MMM yyyy HH:mm}" : "") +
               (App.LastAutoClean() is { Length: > 0 } auto ? $"\nAutomatic cleanup: {auto}" : "");
-
-        var low = Drives.Where(d => d.IsLow).Select(d => d.Name.TrimEnd('\\')).ToList();
-        Summary = low.Count > 0
-            ? $"Drive {string.Join(", ", low)} is running out of space (less than 10 % free)."
-            : $"Total free {ByteSize.Format(free)} of {ByteSize.Format(total)}.";
     }
 }

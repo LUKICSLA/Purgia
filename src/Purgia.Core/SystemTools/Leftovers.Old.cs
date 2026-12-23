@@ -115,7 +115,7 @@ public static partial class Leftovers
         try
         {
             var drive = new DriveInfo(m.Groups[1].Value);
-            return drive.IsReady && drive.DriveType == DriveType.Fixed ? path : null;
+            return drive.DriveType == DriveType.Fixed && drive.IsReady ? path : null;
         }
         catch (ArgumentException) { return null; }
     }

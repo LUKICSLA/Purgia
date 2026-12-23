@@ -62,7 +62,7 @@ public sealed class FolderMoverViewModel : PageViewModel
         {
             try
             {
-                if (!d.IsReady || d.DriveType != DriveType.Fixed || d.DriveFormat != "NTFS") continue;
+                if (d.DriveType != DriveType.Fixed || !d.IsReady || d.DriveFormat != "NTFS") continue;
                 var name = d.Name[..2];
                 if (name.Equals(source, StringComparison.OrdinalIgnoreCase)) continue;
                 var label = string.IsNullOrWhiteSpace(d.VolumeLabel) ? "" : d.VolumeLabel + " ";

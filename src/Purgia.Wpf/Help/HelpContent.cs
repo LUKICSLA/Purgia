@@ -36,9 +36,12 @@ Click **Take the tour** at the top left of this window. It shows in the main win
 
 ## Where to find things
 
-- **The left sidebar** – all pages, grouped from cleaning to system tools.
+- **The left sidebar** – all pages in groups. A click on a group opens or closes it; Purgia remembers it. Point at a page to see what it is for.
+- **Search** above the pages, or Ctrl+F – type what you want to do, such as *uninstall*, *ram* or *deleted*. Enter opens the first page found.
+- **Favorites** – the star next to a page moves it to the top of the sidebar. The right mouse button offers it too, and opens or closes all groups.
 - **Settings** (bottom left) – deletion behavior, exclusions, custom cleanup rules, background monitoring, automatic cleanup, updates. See [Settings](topic:settings).
 - **Help** (bottom left, or F1) – this guide. F1 opens the topic for the page you are on.
+- **Purgi** (bottom left) – the guide. Click her and she tells you what the page is for and where to start. On Overview she shows how the PC is doing. Turn her off in Settings › Guide.
 - **Live log** – the panel at the bottom shows what is happening during and after an operation: scanned folders, deleted files, skipped (in-use) files and results.
 - **Version number** at the bottom left – click it to see what's new.
 
@@ -60,7 +63,7 @@ Purgia deletes files, so it is built to delete only what it should. These rules 
 - **Temporary files have an age limit.** Files in Temp are deleted only after they are older than 24 hours (Settings › Deletion), so files of running installers and programs are left alone.
 - **Double check before deleting.** Right before a file is deleted, Purgia verifies it still lies inside the folder the category cleans. The deep scan deletes only exactly the files it found and showed you.
 - **Recycle Bin for tools.** Disk analyzer, Large files, Duplicates, Empty folders and Projects move files to the Recycle Bin by default. Cache in Cleanup is deleted permanently – keeping it in the Recycle Bin would only take up space again.
-- **Exclusions.** Folders you add in Settings › Exclusions are never deleted, neither by cleanup nor by tools.
+- **Exclusions.** Folders you add in Settings › Exclusions are never deleted, neither by cleanup nor by tools. A folder that contains an excluded one is not deleted either.
 - **Backups of the registry.** Every registry change is saved to a `.reg` file first and can be restored with one click. See [Registry](topic:registry).
 - **A log of everything deleted** in `%LocalAppData%\Purgia\logs` (Settings › Log).
 
@@ -71,7 +74,7 @@ Purgia deletes files, so it is built to delete only what it should. These rules 
 
 | What | Where |
 |---|---|
-| Settings | `%AppData%\Purgia` |
+| Settings (`.bak` is the previous version, used when the file gets damaged) | `%AppData%\Purgia` |
 | Logs of deleted files | `%LocalAppData%\Purgia\logs` |
 | Registry backups | `%LocalAppData%\Purgia\registry-backups` |
 | Disk analyzer snapshots | `%LocalAppData%\Purgia` |
@@ -119,7 +122,7 @@ Every drive with its used and free space. **Analyze usage** opens the [Disk anal
 
 ## Where to find more space
 
-Shortcuts to [Large files](topic:largefiles), [Duplicates](topic:duplicates), [Projects](topic:projects) and [System tools](topic:tools).
+**Free up space** on a drive makes a plan for the space you need, see [Free up space](topic:freespace). Below are shortcuts to [Large files](topic:largefiles), [Duplicates](topic:duplicates), [Projects](topic:projects) and [System tools](topic:tools).
 """),
 
         new("cleaner", "Cleanup", "\uE74D", """
@@ -170,6 +173,36 @@ The findings appear at the top of the list in the group **Deep scan – found on
 > The deep scan goes through all your drives, so it takes longer than Analyze – minutes rather than seconds on a big drive.
 """),
 
+        new("freespace", "Free up space", "\uE74C", """
+# Free up space
+
+You need a certain amount of space and don't want to go through every page. Say how much, and Purgia puts together the **least risky steps that are enough**.
+
+1. Enter how many GB you need and choose the drive. The suggested number brings the drive to about 15 % of free space.
+2. Click **Make a plan**. Purgia only measures, nothing is deleted.
+3. Steps with a check box are done right here by **Do the ticked steps**. The others open the page where you choose what goes.
+
+## The order of steps
+
+| Mark | What it means |
+|---|---|
+| Safe | Cache and temporary files, programs create them again. Only categories without a warning that you have not turned off in [Cleanup](topic:cleaner). |
+| Safe, but comes back | Caches that filled up within days after the last cleanup. They help only for a while, so they come after the other caches. |
+| Take a look first | The Recycle Bin, finished [downloads](topic:downloadstidy), build output of old [projects](topic:projects), older [cloud files](topic:cloudfiles) that can stay only in the cloud. |
+| Your decision | Windows.old, hibernation, and videos, archives and installers over 100 MB you have not changed for half a year. |
+
+Steps marked **needed for the goal** are enough together. Purgia never takes a riskier step while a safer one is left. The slow search for large files runs only when the safer steps are not enough.
+
+## Is it really free now?
+
+The bar shows how much free space the drive **really gained** since the plan was made. It is measured on the drive, not added up from estimates.
+
+> [!NOTE]
+> Downloads and large files go to the Recycle Bin, so the space is free only after it is emptied. When you come back to this page, the Recycle Bin appears among the steps with its new size.
+
+Your exclusions are respected everywhere. Folders of games and programs are not searched for large files – uninstall those in [Applications](topic:apps).
+"""),
+
         new("registry", "Registry", "\uE8F1", """
 # Registry
 
@@ -195,6 +228,10 @@ Every fix first creates a `.reg` file with the state before the change. On the *
 # Startup
 
 What starts with Windows – and what slows the start down.
+
+1. Look through **Startup programs** and switch off those you don't need right after sign-in. They still run when you open them.
+2. Do the same on the **Scheduled tasks** tab.
+3. Click **Refresh** on the **Boot time** tab to see what Windows itself measured as slow.
 
 ## Startup programs
 
@@ -438,6 +475,21 @@ Shows exactly what takes up space.
 - **Changes** – what grew or shrank since the last analysis of the same folder (Purgia keeps a snapshot).
 - **File types** – space by extension.
 
+## Fast scan
+
+When Purgia runs [as administrator](topic:admin) and the drive uses NTFS, it reads the **file table of the drive** at once instead of going through every folder. That is much faster on drives with many files, and it also shows folders you normally can't open and Store apps. The result line then says **fast scan**.
+
+It is used for whole drives and folders near the top, such as `C:\Users\you`; a small folder is quicker to read directly. If anything about the table is unusual, Purgia reads folder by folder as before. It is used wherever Purgia searches a whole drive:
+
+- Disk analyzer, Large files, Duplicates and similar photos, [Free up space](topic:freespace)
+- [Empty folders](topic:emptyfolders), [Projects](topic:projects), [Metadata privacy](topic:photoprivacy) and the deep scan in [Cleanup](topic:cleaner)
+- [Defragmentation](topic:defrag) – it no longer opens every file to count its fragments
+
+Everything found is checked again before it is offered or changed. Turn it off in Settings › Disk scanning.
+
+> [!NOTE]
+> A fast scan sees more than a normal one, so changes are compared only with the previous scan of the same kind.
+
 > [!TIP]
 > Tiny files are merged into one item to keep the tree fast even with millions of files – set the limit in Settings › Tools. You can also start the analyzer from Explorer with **Analyze with Purgia** (Settings › Explorer).
 """),
@@ -489,7 +541,11 @@ Finds downloads you no longer need:
 - Files **downloaded twice** – "report (1).pdf" identical to "report.pdf".
 - **Unfinished downloads**.
 
-Choose the folder (Downloads by default) and click **Search**. **Why** tells you the reason for each file and **Details** shows more. Check the files and delete them (to the Recycle Bin). **Export CSV** saves the list.
+1. Choose the folder (Downloads by default) and click **Search**.
+2. **Why** tells you the reason for each file and **Details** shows more. Uncheck what you want to keep.
+3. Delete the checked files (to the Recycle Bin).
+
+**Export CSV** saves the list.
 """),
 
         new("compression", "Compression", "\uE7B8", """
@@ -516,6 +572,10 @@ Frees space **without deleting anything**, using the compression built into Wind
 # Installer leftovers
 
 Windows keeps a copy of every installed **.msi** package and every update (**.msp**) in the hidden folder `C:\Windows\Installer`, so a program can be repaired or uninstalled later. When a program is uninstalled or an update is replaced by a newer one, its copy sometimes stays behind. Over the years these orphaned files often take several GB.
+
+1. Click **Scan**.
+2. Look through the list – the product and publisher tell you what each file was for.
+3. Click **Move to backup** and choose another drive. If nothing asks for the files for a few weeks, delete the backup.
 
 ## How Purgia decides what is orphaned
 
@@ -604,7 +664,11 @@ Select a file to see its metadata – red means it names a person, a company or 
 
 Finds folders without files, including whole trees of nested empty folders.
 
-Choose a folder and click **Search**. Each folder is verified again right before deletion, and system areas are skipped. **Export CSV** saves the list.
+1. Choose a folder (**…**) and click **Search**. System areas are skipped.
+2. Uncheck the folders you want to keep.
+3. Delete the checked ones. Each folder is verified again right before that.
+
+**Export CSV** saves the list.
 
 A folder that contains only `desktop.ini` or `Thumbs.db` can be treated as empty (Settings › Tools).
 """),
@@ -619,7 +683,11 @@ Build outputs and caches of software projects – they are created again by the 
 
 A folder is reported **only when a project file sits next to it**, so a random folder called "bin" is left alone.
 
-Choose a folder and click **Search**. **Check unused** selects projects **unchanged ≥ N days**, so projects you work on now stay intact. **Export CSV** saves the list.
+1. Choose the folder with your projects and click **Search**.
+2. **Check unused** selects projects **unchanged ≥ N days**, so projects you work on now stay intact.
+3. Delete the checked folders. The next build creates them again.
+
+**Export CSV** saves the list.
 """),
 
         new("recovery", "File recovery", "\uE777", """
@@ -675,9 +743,11 @@ Restores deleted and overwritten files from **Windows restore points (shadow cop
 
 What was deleted, from which folder and when – read from the **NTFS change journal** that Windows keeps.
 
-Click **Load history**. You see files deleted directly, moved to the Recycle Bin and emptied from it (with the original name and folder), even after their records on the disk were reused. **Hide system, temporary and app data files** keeps the list readable.
+1. Choose the drive and click **Load history**.
+2. Find your file with the filter. **Hide system, temporary and app data files** keeps the list readable.
+3. **Find in File recovery** opens [File recovery](topic:recovery) filtered to the file's name.
 
-**Find in File recovery** opens [File recovery](topic:recovery) filtered to the file's name.
+You see files deleted directly, moved to the Recycle Bin and emptied from it (with the original name and folder), even after their records on the disk were reused.
 """),
 
         new("unsavedwork", "Unsaved work", "\uE74E", """
@@ -689,7 +759,11 @@ Documents lost in a crash or closed without saving – recovered from the automa
 - **Windows 11 Notepad tabs** (the text is extracted)
 - Notepad++, VS Code and Cursor, LibreOffice, Photoshop and Visual Studio
 
-Click **Search again** to refresh the list. **Save copies to…** or **Open a copy** – the backups themselves are never touched, so the application can still restore them itself.
+1. Look through the list; **Search again** refreshes it.
+2. Use **Open a copy** to see what is inside.
+3. **Save copies to…** keeps the checked ones.
+
+The backups themselves are never touched, so the application can still restore them itself.
 
 > [!TIP]
 > Word opens `.asd` files via *File › Open*; Excel AutoRecover files open directly.
@@ -709,6 +783,8 @@ The whole drive can be defragmented **quickly** (files with 5 or more fragments 
 
 > [!IMPORTANT]
 > **SSDs don't need defragmentation** – it only wears them. For SSDs use **Optimize drive** (TRIM). Purgia detects SSDs.
+
+On NTFS the analysis reads the file table of the drive instead of opening every file, see [fast scan](topic:analyzer#fast-scan).
 
 Defragmentation needs [administrator rights](topic:admin).
 """),
@@ -883,6 +959,7 @@ Your own folders to clean – a download folder of an app, render outputs, old l
 ## Disk scanning
 
 - **Skip virtualized folders** (Store apps, Windows Sandbox, containers).
+- **Fast scan of NTFS drives** – as administrator, Purgia reads the file table of the drive at once, see [Disk analyzer](topic:analyzer#fast-scan). It only reads.
 - **Number of threads when scanning** – 1 is the safest. On some Windows 11 PCs intensive parallel scanning triggers a bug in the bindflt.sys driver and a blue screen; increase it only if scanning works reliably for you.
 
 ## Tools

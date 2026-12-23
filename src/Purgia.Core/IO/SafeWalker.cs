@@ -23,8 +23,9 @@ public static class SafeWalker
         MatchType = MatchType.Simple,
     };
 
-    /// <summary>Direct children; empty on error</summary>
-    public static List<FsEntry> ReadDirectory(string directory)
+    /// <summary>Direct children; what was read before an error is kept</summary>
+    /// <param name="include">Test on the raw entry, before its name and path are created</param>
+    public static List<FsEntry> ReadDirectory(string directory, FileSystemEnumerable<FsEntry>.FindPredicate? include = null)
     {
         var list = new List<FsEntry>();
         try
@@ -38,7 +39,7 @@ public static class SafeWalker
                     e.IsDirectory ? 0 : e.Length,
                     e.LastWriteTimeUtc.UtcDateTime,
                     e.Attributes),
-                Options);
+                Options) { ShouldIncludePredicate = include };
 
             foreach (var item in enumerable)
                 list.Add(item);
@@ -68,19 +69,29 @@ public static class SafeWalker
 
     /// <summary>Files matching the mask (optionally recursive)</summary>
     /// <param name="excluded">Folders that are not entered at all</param>
+    /// <param name="wanted">Cheap test before the name and path of a file are created; most files of a disk end here</param>
     public static IEnumerable<FsEntry> EnumerateFiles(
         string root,
         string pattern = "*",
         bool recursive = true,
         CancellationToken ct = default,
         Action<string>? onDirectory = null,
-        PathFilter? excluded = null)
+        PathFilter? excluded = null,
+        FileSystemEnumerable<FsEntry>.FindPredicate? wanted = null)
     {
         if (!Directory.Exists(root)) yield break;
         if (excluded?.Contains(root) == true) yield break;
         if (IsReparseDirectory(root)) yield break;
 
         bool matchAll = pattern is "*" or "*.*";
+        bool Include(ref FileSystemEntry e)
+        {
+            if (IsReparsePoint(e.Attributes)) return false;
+            if (e.IsDirectory) return recursive;
+            return (matchAll || FileSystemName.MatchesSimpleExpression(pattern, e.FileName, ignoreCase: true))
+                   && (wanted is null || wanted(ref e));
+        }
+
         var stack = new Stack<string>();
         stack.Push(root);
 
@@ -90,54 +101,56 @@ public static class SafeWalker
             var dir = stack.Pop();
             onDirectory?.Invoke(dir);
 
-            foreach (var entry in ReadDirectory(dir))
+            foreach (var entry in ReadDirectory(dir, Include))
             {
-                if (IsReparsePoint(entry.Attributes))
-                    continue;
-
-                if (entry.IsDirectory)
-                {
-                    if (recursive && !ScanTuning.IsSkipped(entry.Path) && excluded?.Contains(entry.Path) != true) stack.Push(entry.Path);
-                    continue;
-                }
-
-                if (matchAll || FileSystemName.MatchesSimpleExpression(pattern, entry.Name, ignoreCase: true))
-                    yield return entry;
+                if (!entry.IsDirectory) yield return entry;
+                else if (!ScanTuning.IsSkipped(entry.Path) && excluded?.Contains(entry.Path) != true) stack.Push(entry.Path);
             }
         }
     }
 
     /// <summary>All subfolders, recursively (no reparse points)</summary>
-    public static IEnumerable<FsEntry> EnumerateDirectories(string root, CancellationToken ct = default)
+    /// <param name="excluded">Folders that are left out with everything inside</param>
+    public static IEnumerable<FsEntry> EnumerateDirectories(string root, CancellationToken ct = default, PathFilter? excluded = null)
     {
         if (!Directory.Exists(root)) yield break;
+        static bool Include(ref FileSystemEntry e) => e.IsDirectory && !IsReparsePoint(e.Attributes);
         var stack = new Stack<string>();
         stack.Push(root);
         while (stack.Count > 0)
         {
             ct.ThrowIfCancellationRequested();
             var dir = stack.Pop();
-            foreach (var entry in ReadDirectory(dir))
+            foreach (var entry in ReadDirectory(dir, Include))
             {
-                if (!entry.IsDirectory || IsReparsePoint(entry.Attributes)) continue;
-                if (ScanTuning.IsSkipped(entry.Path)) continue;
+                if (ScanTuning.IsSkipped(entry.Path) || excluded?.Contains(entry.Path) == true) continue;
                 yield return entry;
                 stack.Push(entry.Path);
             }
         }
     }
 
-    /// <summary>Total file size of the tree</summary>
-    public static (long Bytes, long Files, DateTime NewestUtc) MeasureTree(string root, CancellationToken ct = default)
+    /// <summary>Total file size of the tree; only folder paths are created</summary>
+    public static (long Bytes, long Files, DateTime NewestUtc) MeasureTree(string root, CancellationToken ct = default) =>
+        Measure(root, "*", true, null, ct);
+
+    /// <summary>Same files as <see cref="EnumerateFiles"/>, but only their totals</summary>
+    /// <param name="notNewerThanUtc">Newer files are not counted</param>
+    public static (long Bytes, long Files, DateTime NewestUtc) Measure(string root, string pattern, bool recursive, DateTime? notNewerThanUtc,
+        CancellationToken ct = default, Action<string>? onDirectory = null, PathFilter? excluded = null)
     {
         long bytes = 0, files = 0;
         DateTime newest = DateTime.MinValue;
-        foreach (var f in EnumerateFiles(root, "*", true, ct))
+        bool Count(ref FileSystemEntry e)
         {
-            bytes += f.Length;
+            var written = e.LastWriteTimeUtc.UtcDateTime;
+            if (written > notNewerThanUtc) return false;
+            bytes += e.Length;
             files++;
-            if (f.LastWriteUtc > newest) newest = f.LastWriteUtc;
+            if (written > newest) newest = written;
+            return false; // counted - nothing to return
         }
+        foreach (var _ in EnumerateFiles(root, pattern, recursive, ct, onDirectory, excluded, Count)) { }
         return (bytes, files, newest);
     }
 

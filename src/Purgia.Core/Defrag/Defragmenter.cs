@@ -177,23 +177,84 @@ public static class Defragmenter
         LiveLog.Section($"Fragmentation analysis: {root}");
         var all = new List<FragmentedFile>();
         long checkedFiles = 0, fragmented = 0, totalFrags = 0;
-        foreach (var f in SafeWalker.EnumerateFiles(root, "*", true, ct, d => { progress?.Report(d); LiveLog.Scan(d); }))
+
+        // the file table knows the fragments of every file, so only the fragmented ones are opened
+        if (OpenTable(root, progress, ct) is { } table)
         {
-            if (f.Length < minSize) continue;
-            List<Extent> ext;
-            try { ext = GetExtents(f.Path); }
-            catch { continue; }
-            checkedFiles++;
-            int frags = CountFragments(ext);
-            totalFrags += Math.Max(1, frags);
-            if (frags < 2) continue;
-            fragmented++;
-            all.Add(new FragmentedFile { Path = f.Path, Size = f.Length, Fragments = frags, Extents = ext });
-            if (frags >= 50) LiveLog.Warn($"{frags} fragments · {f.Path}");
+            foreach (var n in FilesOnce(table, minSize, ct))
+            {
+                int known = table.Index.Layout(n).Fragments;
+                checkedFiles++;
+                totalFrags += Math.Max(1, known);
+                if (known < 2) continue;
+                var path = table.Index.PathOf(n);
+                progress?.Report(path);
+                List<Extent> extents;
+                try { extents = GetExtents(path); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception) { continue; }
+                int now = CountFragments(extents);
+                if (now < 2) continue;
+                fragmented++;
+                all.Add(new FragmentedFile { Path = path, Size = table.Index.Size(n), Fragments = now, Extents = extents });
+                if (now >= 50) LiveLog.Warn($"{now} fragments · {path}");
+            }
+        }
+        else
+        {
+            foreach (var f in SafeWalker.EnumerateFiles(root, "*", true, ct, d => { progress?.Report(d); LiveLog.Scan(d); }))
+            {
+                if (f.Length < minSize) continue;
+                List<Extent> ext;
+                try { ext = GetExtents(f.Path); }
+                catch { continue; }
+                checkedFiles++;
+                int frags = CountFragments(ext);
+                totalFrags += Math.Max(1, frags);
+                if (frags < 2) continue;
+                fragmented++;
+                all.Add(new FragmentedFile { Path = f.Path, Size = f.Length, Fragments = frags, Extents = ext });
+                if (frags >= 50) LiveLog.Warn($"{frags} fragments · {f.Path}");
+            }
         }
         var result = all.OrderByDescending(x => x.Fragments).ThenByDescending(x => x.Size).Take(top).ToList();
         LiveLog.Done($"Checked {checkedFiles:N0} files, {fragmented:N0} fragmented");
         return new FragmentationReport { Files = result, FilesChecked = checkedFiles, FragmentedFiles = fragmented, TotalFragments = totalFrags };
+    }
+
+    private static (MftIndex Index, int Folder)? OpenTable(string root, IProgress<string>? progress, CancellationToken ct) =>
+        MftIndex.TryOpen(root, out int folder, (done, all) => progress?.Report(MftIndex.Status(done, all)), ct, withLayout: true) is { } index ? (index, folder) : null;
+
+    /// <summary>Files of the table, a hard-linked one only once (all its names are the same clusters)</summary>
+    private static IEnumerable<int> FilesOnce((MftIndex Index, int Folder) table, long minSize, CancellationToken ct)
+    {
+        var seen = new HashSet<int>();
+        foreach (var n in table.Index.Names(table.Folder, n => table.Index.Size(n) >= minSize, (_, path) => !ScanTuning.IsSkipped(path), ct))
+            if (seen.Add(table.Index.Record(n))) yield return n;
+    }
+
+    /// <summary>Movable files of the drive with their place, for the planners; the place is checked again before a file is moved</summary>
+    private static IEnumerable<(string Path, long Start, long Clusters, long End)> PlacedFiles(string drive, long minBytes, long maxBytes,
+        IProgress<string>? progress, CancellationToken ct)
+    {
+        const FileAttributes skip = FileAttributes.Compressed | FileAttributes.SparseFile | FileAttributes.Encrypted;
+        if (OpenTable(drive + "\\", progress, ct) is { } table)
+        {
+            foreach (var n in FilesOnce(table, minBytes, ct))
+            {
+                var at = table.Index.Layout(n);
+                if ((table.Index.Attributes(n) & skip) != 0 || table.Index.Size(n) > maxBytes || at.Clusters == 0) continue;
+                yield return (table.Index.PathOf(n), at.Start, at.Clusters, at.End);
+            }
+            yield break;
+        }
+        foreach (var f in SafeWalker.EnumerateFiles(drive + "\\", "*", true, ct, d => progress?.Report(d)))
+        {
+            if ((f.Attributes & skip) != 0 || f.Length < minBytes || f.Length > maxBytes) continue;
+            List<Extent> ext;
+            try { ext = GetExtents(f.Path).Where(e => e.Lcn >= 0).ToList(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception) { continue; }
+            if (ext.Count > 0) yield return (f.Path, ext.Min(e => e.Lcn), ext.Sum(e => e.Length), ext.Max(e => e.Lcn + e.Length));
+        }
     }
 
     // ------------------------------------------------------------------ disk map
@@ -641,17 +702,10 @@ public static class Defragmenter
         // files placed after the first gap are candidates
         var paths = new List<string>();
         var files = new List<PlacedFile>();
-        const FileAttributes skip = FileAttributes.Compressed | FileAttributes.SparseFile | FileAttributes.Encrypted;
-        foreach (var f in SafeWalker.EnumerateFiles(drive + "\\", "*", true, ct, d => progress?.Report(d)))
+        foreach (var f in PlacedFiles(drive, clusterSize, maxFileBytes, progress, ct))
         {
-            if ((f.Attributes & skip) != 0 || f.Length < clusterSize || f.Length > maxFileBytes) continue;
-            List<Extent> ext;
-            try { ext = GetExtents(f.Path); } catch { continue; }
-            var real = ext.Where(e => e.Lcn >= 0).ToList();
-            if (real.Count == 0) continue;
-            long start = real.Min(e => e.Lcn);
-            if (firstFree < 0 || start < firstFree) continue;
-            files.Add(new PlacedFile(paths.Count, start, real.Sum(e => e.Length)));
+            if (firstFree < 0 || f.Start < firstFree) continue;
+            files.Add(new PlacedFile(paths.Count, f.Start, f.Clusters));
             paths.Add(f.Path);
         }
         LiveLog.Info($"Files after the first gap: {files.Count:N0}");
@@ -703,14 +757,9 @@ public static class Defragmenter
 
         var paths = new List<string>();
         var files = new List<PlacedFile>();
-        const FileAttributes skip = FileAttributes.Compressed | FileAttributes.SparseFile | FileAttributes.Encrypted;
-        foreach (var f in SafeWalker.EnumerateFiles(drive + "\\", "*", true, ct, d => progress?.Report(d)))
+        foreach (var f in PlacedFiles(drive, minFileBytes, long.MaxValue, progress, ct))
         {
-            if ((f.Attributes & skip) != 0 || f.Length < minFileBytes) continue;
-            List<Extent> ext;
-            try { ext = GetExtents(f.Path).Where(e => e.Lcn >= 0).ToList(); } catch { continue; }
-            if (ext.Count == 0) continue;
-            files.Add(new PlacedFile(paths.Count, ext.Min(e => e.Lcn), ext.Sum(e => e.Length), ext.Max(e => e.Lcn + e.Length)));
+            files.Add(new PlacedFile(paths.Count, f.Start, f.Clusters, f.End));
             paths.Add(f.Path);
         }
         LiveLog.Info($"Large files: {files.Count:N0}");

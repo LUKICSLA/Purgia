@@ -61,6 +61,14 @@ public static class ProjectArtifactFinder
         new("DerivedDataCache", "Unreal DDC", c => c.HasExt(".uproject")),
     };
 
+    /// <summary>Usual folders with projects that exist on this PC</summary>
+    public static List<string> DefaultRoots()
+    {
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return new[] { Path.Combine(profile, "source", "repos"), Path.Combine(profile, "Projects"), Path.Combine(profile, "Documents", "GitHub"), Path.Combine(profile, "repos") }
+            .Where(Directory.Exists).ToList();
+    }
+
     private static bool IsUnity(ProjectContext c) => c.HasDir("Assets") && c.HasDir("ProjectSettings");
 
     public static List<ArtifactItem> Find(string root, IReadOnlyList<string> exclusions, FinderProgress progress, CancellationToken ct)
@@ -69,6 +77,7 @@ public static class ProjectArtifactFinder
         LiveLog.Section($"Project artifacts: {root}");
         var excluded = new PathFilter(exclusions);
         var found = new List<ArtifactItem>();
+        var reader = FolderReader.Open(root, s => progress.CurrentPath = s, ct);
         var stack = new Stack<string>();
         stack.Push(root);
 
@@ -80,7 +89,7 @@ public static class ProjectArtifactFinder
             Interlocked.Increment(ref progress.Scanned);
             LiveLog.Scan(dir);
 
-            var entries = SafeWalker.ReadDirectory(dir);
+            var entries = reader.Read(dir, (_, _, _) => true);
             ProjectContext? ctx = null; // most folders hold nothing a rule asks about
             ProjectContext Context() => ctx ??= new ProjectContext
             {
@@ -116,7 +125,7 @@ public static class ProjectArtifactFinder
         Parallel.ForEach(found, ScanTuning.Parallel(ct), item =>
         {
             progress.CurrentPath = item.Path;
-            var (bytes, files, newest) = SafeWalker.MeasureTree(item.Path, ct);
+            var (bytes, files, newest) = reader.Measure(item.Path, ct);
             item.Bytes = bytes;
             item.Files = files;
             item.NewestUtc = newest;

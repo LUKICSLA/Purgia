@@ -20,8 +20,14 @@ public static class FileOps
     {
         var outcome = new Outcome();
         var allowed = new List<Item>();
+        var exclusions = new PathFilter(App.Settings.Exclusions);
         foreach (var it in items)
         {
+            if (exclusions.WhyKept(it.Path, it.IsDirectory) is { } kept)
+            {
+                outcome.Errors.Add($"{it.Path}: {kept}, skipped");
+                continue;
+            }
             if (!PathSafety.CanUserDelete(it.Path, it.IsDirectory, out var reason))
             {
                 outcome.Errors.Add($"{it.Path}: {reason}, skipped");

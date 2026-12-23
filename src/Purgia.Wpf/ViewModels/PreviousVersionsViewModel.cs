@@ -18,8 +18,8 @@ public sealed class SnapshotRowVm : CheckRowVm
 
     public SnapshotRowVm(SnapshotFile f) : base(f.OriginalPath, false, f.Size, f.LastWriteUtc, null) => File = f;
     public SnapshotFile File { get; }
-    public string Name => System.IO.Path.GetFileName(File.RelativePath);
-    public string Folder => System.IO.Path.GetDirectoryName(File.OriginalPath) ?? "";
+    public new string Name => System.IO.Path.GetFileName(File.RelativePath);
+    public new string Folder => System.IO.Path.GetDirectoryName(File.OriginalPath) ?? "";
     public DateTime SnapshotUtc => File.SnapshotCreated;
     public string StateText => File.State == SnapshotFileState.Deleted ? "Deleted" : "Older version";
     public string Status { get => _status; set => SetProperty(ref _status, value); }

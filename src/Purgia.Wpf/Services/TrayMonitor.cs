@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Windows.Threading;
 using Purgia.Core.Analysis;
 using Purgia.Core.Cleaning;
@@ -145,7 +144,7 @@ public sealed class TrayMonitor : IDisposable
         {
             try
             {
-                if (!d.IsReady || d.DriveType != DriveType.Fixed || d.AvailableFreeSpace >= limit) continue;
+                if (d.DriveType != DriveType.Fixed || !d.IsReady || d.AvailableFreeSpace >= limit) continue;
                 // caches and temporary files live on the system drive - cleaning helps only there
                 if (App.Settings.MonitorAutoCleanLowSpace && d.Name.Equals(systemDrive, StringComparison.OrdinalIgnoreCase)
                     && !_lowSpaceCleaning && DateTime.UtcNow - _lastLowSpaceClean > TimeSpan.FromHours(6))
@@ -220,7 +219,7 @@ public sealed class TrayMonitor : IDisposable
         _lastJunkCheck = DateTime.UtcNow;
         try
         {
-            var opt = new CleanOptions { TempMinAgeHours = App.Settings.TempMinAgeHours, Exclusions = App.Settings.Exclusions.ToList() };
+            var opt = new CleanOptions { TempMinAgeHours = App.Settings.TempMinAgeHours, Exclusions = App.Settings.Exclusions.ToList(), TotalsOnly = true };
             long bytes = await Task.Run(() =>
                 CategoryCatalog.Build(App.Settings.CustomRules)
                     .Where(c => c.Kind == CategoryKind.Files && c.DefaultEnabled)
@@ -279,7 +278,7 @@ public sealed class TrayMonitor : IDisposable
         if (!App.Settings.MonitorCleanBrowsersOnClose) return;
         foreach (var cat in BrowserCategories())
         {
-            bool running = cat.ProcessNames.Any(IsRunning);
+            bool running = cat.ProcessNames.Any(RunningProcesses.Any);
             bool wasRunning = _browserRunning.TryGetValue(cat.Id, out var w) && w;
             _browserRunning[cat.Id] = running;
             if (wasRunning && !running) _ = CleanBrowserAsync(cat);
@@ -290,28 +289,16 @@ public sealed class TrayMonitor : IDisposable
     private List<CleanCategory> BrowserCategories() =>
         _browserCats ??= CategoryCatalog.Build().Where(c => c.Group == CleanGroup.Browsers).ToList();
 
-    private static bool IsRunning(string name)
-    {
-        try
-        {
-            var p = Process.GetProcessesByName(name);
-            bool any = p.Length > 0;
-            foreach (var x in p) x.Dispose();
-            return any;
-        }
-        catch { return false; }
-    }
-
     private async Task CleanBrowserAsync(CleanCategory cat)
     {
         await Task.Delay(TimeSpan.FromSeconds(5)); // the browser is still writing files while closing
-        if (cat.ProcessNames.Any(IsRunning)) return;
+        if (cat.ProcessNames.Any(RunningProcesses.Any)) return;
+        App.ReloadSettings(); // exclusions may have been added since the last look
         try
         {
             var opt = new CleanOptions { Exclusions = App.Settings.Exclusions.ToList() };
             var r = await Task.Run(() => CleanEngine.Clean(CleanEngine.Scan(cat, opt), opt));
-            App.Settings.AddStats(r.BytesFreed, r.FilesDeleted);
-            App.SaveSettings();
+            App.AddStats(r.BytesFreed, r.FilesDeleted);
             if (r.BytesFreed > 50L * 1024 * 1024)
                 Notify("Browser cache cleaned", $"{cat.Name.Replace(" – cache", "")}: freed {ByteSize.Format(r.BytesFreed)}", PendingAction.None);
         }

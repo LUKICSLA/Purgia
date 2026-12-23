@@ -51,6 +51,9 @@ public sealed class NtfsVolume : RecoveryVolume
         _mftSize = BinaryPrimitives.ReadInt64LittleEndian(rec0.AsSpan(data.Offset + 0x30));
     }
 
+    /// <summary>Where the MFT lies (LCN, clusters)</summary>
+    internal IReadOnlyList<(long Lcn, long Length)> MftRuns => _mftRuns;
+
     public long RecordCount => _mftSize / RecordSize;
 
     // ------------------------------------------------------------------ record structure

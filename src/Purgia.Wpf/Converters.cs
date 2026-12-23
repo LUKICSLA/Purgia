@@ -43,6 +43,22 @@ public sealed class NullOrEmptyToCollapsedConverter : IValueConverter
         Binding.DoNothing;
 }
 
+/// <summary>Rows of the menu: pages and group titles</summary>
+public sealed class MenuRowTemplate : System.Windows.Controls.DataTemplateSelector
+{
+    public DataTemplate? Page { get; set; }
+    public DataTemplate? Group { get; set; }
+    public override DataTemplate? SelectTemplate(object item, DependencyObject container) => item is ViewModels.MenuGroupVm ? Group : Page;
+}
+
+/// <summary>A group title can't be selected</summary>
+public sealed class MenuRowStyle : System.Windows.Controls.StyleSelector
+{
+    public Style? Page { get; set; }
+    public Style? Group { get; set; }
+    public override Style? SelectStyle(object item, DependencyObject container) => item is ViewModels.MenuGroupVm ? Group : Page;
+}
+
 /// <summary>DateTime (UTC) -> local date and time</summary>
 public sealed class DateConverter : IValueConverter
 {

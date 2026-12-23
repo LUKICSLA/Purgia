@@ -9,6 +9,8 @@ public sealed class Snapshot
 {
     public DateTime CreatedUtc { get; set; }
     public string Root { get; set; } = "";
+    /// <summary>Read from the file table: sees more folders than a normal walk</summary>
+    public bool FromTable { get; set; }
     public Dictionary<string, long> Sizes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
@@ -27,16 +29,17 @@ public static class SnapshotStore
 
     public static string Folder { get; set; } = Path.Combine(Util.AppFolders.Data, "snapshots");
 
-    private static string FileFor(string root)
+    /// <summary>A fast scan sees more folders than a normal walk, so each kind is compared only with itself</summary>
+    private static string FileFor(string root, bool fromTable)
     {
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(root.ToLowerInvariant())))[..16];
-        return Path.Combine(Folder, $"{hash}.json");
+        return Path.Combine(Folder, $"{hash}{(fromTable ? "-mft" : "")}.json");
     }
 
     /// <summary>Snapshot of an analysis (up to <see cref="MaxDepth"/>)</summary>
-    public static Snapshot Create(DirNode root)
+    public static Snapshot Create(DirNode root, bool fromTable = false)
     {
-        var snap = new Snapshot { CreatedUtc = DateTime.UtcNow, Root = root.FullPath };
+        var snap = new Snapshot { CreatedUtc = DateTime.UtcNow, Root = root.FullPath, FromTable = fromTable };
         var queue = new Queue<(DirNode Node, int Depth)>();
         queue.Enqueue((root, 0));
         while (queue.Count > 0 && snap.Sizes.Count < MaxEntries)
@@ -50,11 +53,11 @@ public static class SnapshotStore
         return snap;
     }
 
-    public static Snapshot? Load(string root)
+    public static Snapshot? Load(string root, bool fromTable = false)
     {
         try
         {
-            var f = FileFor(root);
+            var f = FileFor(root, fromTable);
             if (!File.Exists(f)) return null;
             var s = JsonSerializer.Deserialize<Snapshot>(File.ReadAllText(f));
             if (s is null) return null;
@@ -69,7 +72,7 @@ public static class SnapshotStore
         try
         {
             Directory.CreateDirectory(Folder);
-            File.WriteAllText(FileFor(snap.Root), JsonSerializer.Serialize(snap));
+            File.WriteAllText(FileFor(snap.Root, snap.FromTable), JsonSerializer.Serialize(snap));
         }
         catch { }
     }

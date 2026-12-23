@@ -335,9 +335,7 @@ public sealed class HealthViewModel : PageViewModel
     public HealthViewModel()
     {
         RefreshCommand = new AsyncCommand(LoadAsync, () => IsIdle);
-        BenchmarkDrives = DriveInfo.GetDrives()
-            .Where(d => { try { return d.IsReady && d.DriveType is DriveType.Fixed or DriveType.Removable; } catch { return false; } })
-            .Select(d => d.Name[..2]).ToList();
+        BenchmarkDrives = LocalDrives.Get().Where(d => d.Ready).Select(d => d.Letter).ToList();
         _benchDrive = BenchmarkDrives.FirstOrDefault() ?? "C:";
         BenchmarkCommand = new AsyncCommand(BenchmarkAsync, () => IsIdle && BenchmarkDrives.Count > 0);
     }

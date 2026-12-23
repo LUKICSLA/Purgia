@@ -22,12 +22,16 @@ internal static class TourContent
     public static IReadOnlyList<TourStep> Build(MainViewModel m) =>
     [
         new("Welcome to Purgia",
-            "This short tour shows how Purgia is used and what each page is for. Nothing is changed or deleted during it.\n\n" +
+            (App.Settings.ShowGuide ? "Hi, I'm Purgi, your guide! " : "") + "This short tour shows how Purgia is used and what each page is for. Nothing is changed or deleted during it.\n\n" +
             "You can leave at any time and start it again from Help.") { Show = m.Dashboard },
 
         new("Start here: Overview",
             "Purgia checks this PC and recommends up to three steps, the most important first. The button of a step takes you to the right page.\n\n" +
             "If you don't know what to do, this is all you need.") { Targets = ["advice"], Show = m.Dashboard },
+
+        new("Find your way in the menu",
+            "Pages are in groups, a click on a group opens or closes it. If you know what you want, type it here – \"ram\", \"uninstall\" or \"deleted\" is enough.\n\n" +
+            "The star next to a page adds it to your favorites at the top.") { Targets = ["search"], Show = m.Dashboard },
 
         new("Every page works the same way",
             "1. Find – Analyze, Search or Scan only looks around.\n" +
@@ -40,6 +44,7 @@ internal static class TourContent
             Pages =
             [
                 new(m.Cleaner, "Cache, temporary files and the Recycle Bin"),
+                new(m.FreeSpace, "Say how much you need, Purgia finds the safest way"),
                 new(m.Registry, "Entries that point to programs that are gone"),
             ],
         },
@@ -111,6 +116,7 @@ internal static class TourContent
         new("Rights, settings and help",
             "Some pages need administrator rights – Run as administrator restarts Purgia with them.\n\n" +
             "Settings has exclusions (folders Purgia never deletes), automatic cleanup and the background monitor.\n\n" +
+            (App.Settings.ShowGuide ? "If you get lost, click me at the bottom left – I'll tell you what the page is for and where to start. " : "") +
             "Help, or F1, explains the page you are on. This tour is there too.") { Targets = ["bottom"], Show = m.Dashboard },
     ];
 }

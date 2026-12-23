@@ -24,6 +24,14 @@ public abstract class PageViewModel : ObservableObject
     public abstract string Title { get; }
     public abstract string Glyph { get; }
 
+    /// <summary>What the page is for, in one line (menu tooltip, search)</summary>
+    public string? Purpose { get; internal set; }
+
+    private bool _isPinned;
+    /// <summary>Favorite in the menu</summary>
+    public bool IsPinned { get => _isPinned; internal set { if (SetProperty(ref _isPinned, value)) OnPropertyChanged(nameof(PinText)); } }
+    public string PinText => IsPinned ? "Remove from favorites" : "Add to favorites";
+
     /// <summary>Help topic opened by F1 / the Help button on this page ("CleanerViewModel" → "cleaner")</summary>
     public virtual string HelpId => GetType().Name.Replace("ViewModel", "").ToLowerInvariant();
 

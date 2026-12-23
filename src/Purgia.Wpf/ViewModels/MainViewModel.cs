@@ -16,6 +16,7 @@ public sealed class MainViewModel : ObservableObject
         LiveLog = new LiveLogViewModel();
         Dashboard = new DashboardViewModel(this);
         Cleaner = new CleanerViewModel();
+        FreeSpace = new FreeSpaceViewModel(this);
         Analyzer = new AnalyzerViewModel();
         LargeFiles = new LargeFilesViewModel();
         Duplicates = new DuplicatesViewModel();
@@ -46,21 +47,37 @@ public sealed class MainViewModel : ObservableObject
 
         Pages = new ObservableCollection<PageViewModel>
         {
-            Dashboard, Cleaner, Registry, Startup, Performance, Memory, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, Compression, InstallerCache, CloudFiles, FolderMover, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, SecureErase, Health, SurfaceScan, Tools,
+            Dashboard, Cleaner, FreeSpace, Registry, Startup, Performance, Memory, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, Compression, InstallerCache, CloudFiles, FolderMover, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, SecureErase, Health, SurfaceScan, Tools,
         };
         _currentPage = Dashboard;
+
+        // the tour and the menu use the same groups and descriptions
+        Dashboard.Purpose = "State of this PC and what is worth doing now";
+        var groups = Tour.TourContent.Build(this).Where(s => s.Pages.Length > 0).ToList();
+        foreach (var p in groups.SelectMany(g => g.Pages)) p.Page.Purpose = p.Purpose;
+        Menu = new MenuViewModel(Dashboard, groups.Select(g => (g.Title, (IReadOnlyList<PageViewModel>)g.Pages.Select(p => p.Page).ToList())),
+            App.Settings.MenuFavorites, App.Settings.MenuOpenGroups, p => CurrentPage = p,
+            (pinned, open) =>
+            {
+                App.Settings.MenuFavorites = pinned.ToList();
+                App.Settings.MenuOpenGroups = open.ToList();
+                App.SaveSettings();
+            },
+            action => Application.Current.Dispatcher.BeginInvoke(action));
 
         RestartAsAdminCommand = new RelayCommand(RestartAsAdmin, () => !IsAdmin);
         InstallAppUpdateCommand = new AsyncCommand(InstallAppUpdateAsync, () => !_updating);
         DismissAppUpdateCommand = new RelayCommand(() => AppUpdateVersion = null);
         OpenSettingsCommand = new RelayCommand(OpenSettings);
         WhatsNewCommand = new RelayCommand(App.ShowReleaseNotes);
-        HelpCommand = new RelayCommand(() => Help.HelpWindow.Open(Application.Current.MainWindow, CurrentPage.HelpId));
+        TourCommand = new RelayCommand(() => { GuideOpen = false; (Application.Current.MainWindow as MainWindow)?.StartTour(); });
+        HelpCommand = new RelayCommand(() => { GuideOpen = false; Help.HelpWindow.Open(Application.Current.MainWindow, CurrentPage.HelpId); });
     }
 
     public LiveLogViewModel LiveLog { get; }
     public DashboardViewModel Dashboard { get; }
     public CleanerViewModel Cleaner { get; }
+    public FreeSpaceViewModel FreeSpace { get; }
     public AnalyzerViewModel Analyzer { get; }
     public LargeFilesViewModel LargeFiles { get; }
     public DuplicatesViewModel Duplicates { get; }
@@ -90,6 +107,7 @@ public sealed class MainViewModel : ObservableObject
     public ToolsViewModel Tools { get; }
 
     public ObservableCollection<PageViewModel> Pages { get; }
+    public MenuViewModel Menu { get; }
 
     public PageViewModel CurrentPage
     {
@@ -101,6 +119,8 @@ public sealed class MainViewModel : ObservableObject
             if (!SetProperty(ref _currentPage, value)) return;
             previous.OnDeactivated();
             value.OnActivated();
+            Menu.SetCurrent(value);
+            GuideOpen = false;
         }
     }
 
@@ -165,12 +185,36 @@ public sealed class MainViewModel : ObservableObject
         }
         finally { _updating = false; }
     }
+    public ICommand TourCommand { get; }
+
+    // ------------------------------------------------------------ Purgi, the guide
+    private bool _guideOpen;
+    /// <summary>Settings › Guide</summary>
+    public bool ShowGuide => App.Settings.ShowGuide;
+    /// <summary>Purgi explains the current page</summary>
+    public bool GuideOpen
+    {
+        get => _guideOpen;
+        set
+        {
+            if (value) OnPropertyChanged(nameof(Guide));
+            SetProperty(ref _guideOpen, value);
+        }
+    }
+    public Help.PageGuide Guide => Help.PageGuide.For(CurrentPage);
+
     public ICommand OpenSettingsCommand { get; }
     public ICommand WhatsNewCommand { get; }
 
     public void Navigate(PageViewModel page) => CurrentPage = page;
 
-    /// <summary>--analyze from the context menu</summary>
+    /// <summary>"Free up space" page for one drive (null = keep the chosen one)</summary>
+    public void OpenFreeSpace(string? drive)
+    {
+        FreeSpace.SelectDrive(drive);
+        Navigate(FreeSpace);
+    }
+
     /// <summary>Opens File recovery filtered to a name from the deletion history</summary>
     private void OpenInRecovery(string drive, string name)
     {
@@ -195,6 +239,7 @@ public sealed class MainViewModel : ObservableObject
         _ = Apps.UninstallForPathAsync(path);
     }
 
+    /// <summary>--analyze from the context menu</summary>
     public void AnalyzeFromCommandLine(string path)
     {
         Analyzer.RootPath = path;
@@ -215,6 +260,9 @@ public sealed class MainViewModel : ObservableObject
     private void OpenSettings()
     {
         var w = new SettingsWindow { Owner = Application.Current.MainWindow };
-        if (w.ShowDialog() == true) LiveLog.ApplySettings();
+        if (w.ShowDialog() != true) return;
+        LiveLog.ApplySettings();
+        OnPropertyChanged(nameof(ShowGuide));
+        Dashboard.GuideChanged();
     }
 }

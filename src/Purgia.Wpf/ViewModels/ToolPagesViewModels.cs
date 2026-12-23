@@ -98,7 +98,7 @@ public abstract class FinderPageViewModel<TRow> : PageViewModel where TRow : Che
     }
 
     public string RootPath { get => _rootPath; set => SetProperty(ref _rootPath, value); }
-    public ObservableCollection<TRow> Rows { get; } = new();
+    public BulkCollection<TRow> Rows { get; } = new();
     public string SelectionText { get => _selectionText; private set => SetProperty(ref _selectionText, value); }
 
     public ICommand FindCommand { get; }
@@ -130,7 +130,6 @@ public abstract class FinderPageViewModel<TRow> : PageViewModel where TRow : Che
     }
 
     protected abstract Task<List<TRow>> SearchAsync(string root, CancellationToken ct);
-    protected virtual IDisposable? BeginBulkUpdate() => null;
     protected virtual bool ValidateDeletion(List<TRow> rows) => true;
     protected virtual bool VerifyBeforeDelete(FileOps.Item item) => true;
     protected virtual void AfterDelete(HashSet<string> deletedPaths) { }
@@ -150,8 +149,7 @@ public abstract class FinderPageViewModel<TRow> : PageViewModel where TRow : Che
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var rows = await SearchAsync(root, ct);
-            using (BeginBulkUpdate())
-                foreach (var r in rows) Rows.Add(r);
+            Rows.ReplaceAll(rows);
             UpdateSelection();
             StatusText = $"Done: {rows.Count:N0} results, {Progress.Scanned:N0} items scanned in {sw.Elapsed.TotalSeconds:0.0} s.";
         },
@@ -174,10 +172,9 @@ public abstract class FinderPageViewModel<TRow> : PageViewModel where TRow : Che
         {
             var items = rows.Select(r => new FileOps.Item(r.Path, r.IsDirectory, r.Size)).ToList();
             outcome = await Task.Run(() => FileOps.Delete(items, recycle, ct, VerifyBeforeDelete), ct);
-            App.Settings.AddStats(outcome.BytesFreed, outcome.Deleted.Count);
-            App.SaveSettings();
+            App.AddStats(outcome.BytesFreed, outcome.Deleted.Count);
             var deleted = outcome.Deleted.Select(d => d.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var r in rows.Where(r => deleted.Contains(r.Path))) Rows.Remove(r);
+            Rows.RemoveAll(rows.Where(r => deleted.Contains(r.Path)).ToHashSet());
             AfterDelete(deleted);
             UpdateSelection();
             StatusText = FileOps.Summarize(outcome, recycle).Split('\n')[0];
@@ -227,8 +224,7 @@ public sealed class LargeFilesViewModel : FinderPageViewModel<CheckRowVm>
                 if (done) { ok++; freed += r.Size; Rows.Remove(r); LiveLog.Add(LiveKind.Delete, "Overwritten and deleted · " + r.Path); }
                 else errors.Add(r.Path);
             }
-            App.Settings.AddStats(freed, ok);
-            App.SaveSettings();
+            App.AddStats(freed, ok);
             UpdateSelection();
             StatusText = $"Securely deleted: {ok}" + (errors.Count > 0 ? $", failed: {errors.Count}" : "");
         });
@@ -345,19 +341,18 @@ public sealed class ProjectsViewModel : FinderPageViewModel<ArtifactRowVm>
 
     private static string GuessProjectsRoot()
     {
-        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        foreach (var c in new[] { Path.Combine(profile, "source", "repos"), Path.Combine(profile, "Projects"), Path.Combine(profile, "Documents", "GitHub"), Path.Combine(profile, "repos") })
-            if (Directory.Exists(c)) return c;
-        return profile;
+        return ProjectArtifactFinder.DefaultRoots().FirstOrDefault() ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     }
 }
 
 // ======================================================================== Duplicates
 
-public sealed class DupGroupVm
+public sealed class DupGroupVm : ObservableObject
 {
+    private int _count;
     public required long Size { get; init; }
-    public required int Count { get; init; }
+    /// <summary>Copies that are left</summary>
+    public required int Count { get => _count; set { if (SetProperty(ref _count, value)) OnPropertyChanged(nameof(Header)); } }
     /// <summary>Custom header (similar photos)</summary>
     public string? Label { get; init; }
     public string Header => Label ?? $"{Count} copies · {ByteSize.Format(Size)} each · {ByteSize.Format(Size * (Count - 1))} wasted";
@@ -425,8 +420,7 @@ public sealed class DuplicatesViewModel : FinderPageViewModel<DupRowVm>
                 }
             }
             AfterDelete(new HashSet<string>());
-            App.Settings.AddStats(freed, 0);
-            App.SaveSettings();
+            App.AddStats(freed, 0);
             UpdateSelection();
             StatusText = $"Linked {ok:N0} copies, freed {ByteSize.Format(freed)}" + (errors.Count > 0 ? $", failed {errors.Count}" : "");
         });
@@ -483,7 +477,6 @@ public sealed class DuplicatesViewModel : FinderPageViewModel<DupRowVm>
     public override string Glyph => "\uE8C8";
 
     public ICollectionView View { get; }
-    protected override IDisposable? BeginBulkUpdate() => new GroupingSuspender(View);
     public int MinSizeKb { get => _minSizeKb; set => SetProperty(ref _minSizeKb, Math.Max(1, value)); }
     public ICommand KeepOldestCommand { get; }
     public ICommand KeepNewestCommand { get; }
@@ -550,8 +543,9 @@ public sealed class DuplicatesViewModel : FinderPageViewModel<DupRowVm>
     protected override void AfterDelete(HashSet<string> deletedPaths)
     {
         // groups with a single remaining file are no longer duplicates
-        foreach (var g in Rows.GroupBy(r => r.Group).Where(g => g.Count() < 2).ToList())
-            foreach (var r in g.ToList()) Rows.Remove(r);
+        var groups = Rows.GroupBy(r => r.Group).Select(g => (Group: g.Key, Rows: g.ToList())).ToList();
+        Rows.RemoveAll(groups.Where(g => g.Rows.Count < 2).SelectMany(g => g.Rows).ToHashSet());
+        foreach (var g in groups.Where(g => g.Rows.Count >= 2)) g.Group.Count = g.Rows.Count;
     }
 }
 
@@ -590,11 +584,15 @@ public sealed class DownloadsTidyViewModel : FinderPageViewModel<TidyRowVm>
         r.ReasonText, r.Detail, r.Path, r.Size.ToString(), ByteSize.Format(r.Size), r.LastWriteUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
     };
 
-    protected override Task<List<TidyRowVm>> SearchAsync(string root, CancellationToken ct) => Task.Run(() =>
+    protected override Task<List<TidyRowVm>> SearchAsync(string root, CancellationToken ct)
     {
-        var apps = Purgia.Core.SystemTools.InstalledApps.List().Select(a => a.Name).ToList();
-        return DownloadsTidy.Find(root, apps, ct, p => Progress.CurrentPath = p)
-            .OrderBy(i => i.Reason).ThenByDescending(i => i.Size)
-            .Select(i => new TidyRowVm(i, UpdateSelection)).ToList();
-    }, ct);
+        var excl = Exclusions;
+        return Task.Run(() =>
+        {
+            var apps = Purgia.Core.SystemTools.InstalledApps.List().Select(a => a.Name).ToList();
+            return DownloadsTidy.Find(root, apps, ct, p => Progress.CurrentPath = p, excl)
+                .OrderBy(i => i.Reason).ThenByDescending(i => i.Size)
+                .Select(i => new TidyRowVm(i, UpdateSelection)).ToList();
+        }, ct);
+    }
 }

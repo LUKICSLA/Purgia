@@ -37,8 +37,27 @@ public partial class App : Application
         return asm.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.0.0";
     }
 
+    /// <summary>Adds to the freed-space statistics. The window, the monitor and automatic cleanup are separate processes with their own copy
+    /// of the settings, so the current counters are read first and nobody overwrites what another one counted or changed.</summary>
+    public static void AddStats(long bytes, long files)
+    {
+        SyncWithStored();
+        Settings.AddStats(bytes, files);
+        SettingsStore.Save(Settings);
+    }
+
+    /// <summary>Without a window everything on disk is newer than our copy; the window owns the settings and takes over only the counters</summary>
+    private static void SyncWithStored()
+    {
+        var stored = SettingsStore.Load();
+        if (Current?.MainWindow is MainWindow) { Settings.TakeCounters(stored); return; }
+        Settings = stored;
+        ApplyRuntimeSettings();
+    }
+
     public static void SaveSettings()
     {
+        if (Current?.MainWindow is MainWindow) Settings.TakeCounters(SettingsStore.Load());
         ApplyRuntimeSettings();
         SettingsStore.Save(Settings);
     }
@@ -49,6 +68,7 @@ public partial class App : Application
         Log.Enabled = Settings.WriteLog;
         Purgia.Core.Analysis.AdvisorStore.Learn = Settings.AdvisorLearn;
         Deleter.SecureMethod = Settings.SecureDeleteAll ? WipeMethods.Get(Settings.SecureDeleteWipe) : null;
+        MftIndex.Enabled = Settings.FastDriveScan;
         ScanTuning.MaxThreads = Settings.ScanThreads;
         ScanTuning.SetSkippedDirectories(Settings.SkipVirtualizedFolders
             ? ScanTuning.DefaultVirtualizedDirectories()
@@ -274,6 +294,7 @@ public partial class App : Application
         try
         {
             var r = Task.Run(() => AutoClean.RunNow(Settings, AutoCleanTrigger.Schedule, CancellationToken.None)).GetAwaiter().GetResult();
+            SyncWithStored(); // the cleanup took a while
             Settings.AddStats(r.Freed, r.Files);
             Settings.LastAutoCleanText = null; // the history has it
             if (Settings.AutoCleanNotify && r.NotNeeded.Length == 0) TrayMonitor.ShowOnce("Automatic cleanup", $"Purgia {r.Summary}.");
@@ -295,6 +316,7 @@ public partial class App : Application
     {
         try
         {
+            SyncWithStored();
             Purgia.Core.Analysis.DiskForecast.RecordAll(Settings.FreeSpaceHistory, DateTime.UtcNow);
             SettingsStore.Save(Settings);
         }
@@ -306,6 +328,7 @@ public partial class App : Application
         try
         {
             var text = Task.Run(() => Purgia.Core.Defrag.ScheduledDefrag.RunNow(CancellationToken.None)).GetAwaiter().GetResult();
+            SyncWithStored(); // it may have run for hours
             Settings.LastDefragText = $"{DateTime.Now:d MMM yyyy HH:mm} - {text}";
         }
         catch (Exception ex)
@@ -322,7 +345,7 @@ public partial class App : Application
         _tray?.Dispose();
         try { _trayMutex?.ReleaseMutex(); } catch { }
         _trayMutex?.Dispose();
-        SettingsStore.Save(Settings);
+        // no saving here: every change is saved right away, and this copy may be older than what the monitor has written
         Log.Flush();
         base.OnExit(e);
     }

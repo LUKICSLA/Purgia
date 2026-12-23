@@ -1,0 +1,103 @@
+<UserControl x:Class="Purgia.Wpf.Views.FreeSpaceView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel>
+            <TextBlock Text="Free up space" Style="{StaticResource PageTitle}" />
+            <TextBlock Style="{StaticResource PageSubtitle}"
+                       Text="Say how much space you need. Purgia measures what can go and puts together the safest steps that are enough." />
+
+            <!-- goal -->
+            <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                <DockPanel IsEnabled="{Binding IsIdle}">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding PlanCommand}" Padding="18,8">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" FontSize="13" Margin="0,0,6,0" />
+                            <TextBlock Text="Make a plan" />
+                        </StackPanel>
+                    </Button>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="I need" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBox Text="{Binding GoalGb, UpdateSourceTrigger=LostFocus}" Width="70" VerticalAlignment="Center" />
+                        <TextBlock Text="GB more on" VerticalAlignment="Center" Margin="8,0" />
+                        <ComboBox ItemsSource="{Binding Drives}" SelectedItem="{Binding Drive}" MinWidth="230" VerticalAlignment="Center" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,12,0,0" Padding="14,10" Background="{DynamicResource AccentSoftBrush}" BorderThickness="0">
+                <StackPanel>
+                    <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" Foreground="{DynamicResource AccentTextBrush}" TextWrapping="Wrap" />
+                    <DockPanel Margin="0,8,0,2" Visibility="{Binding GoalText, Converter={StaticResource NullToCollapsed}}"
+                               ToolTip="Measured on the drive since the plan was made, not added up from estimates">
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding GoalText}" FontSize="12" Foreground="{DynamicResource AccentTextBrush}" Margin="12,0,0,0" />
+                        <ProgressBar Value="{Binding GoalShare, Mode=OneWay}" Style="{StaticResource SlimBar}" VerticalAlignment="Center" />
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- steps -->
+            <ItemsControl ItemsSource="{Binding Steps}" Margin="0,12,0,0" IsEnabled="{Binding IsIdle}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,8" Padding="14,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="32" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <CheckBox IsChecked="{Binding IsChecked}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Title}"
+                                          Visibility="{Binding RunsHere, Converter={StaticResource BoolToVis}}" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Muted}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                                        <Ellipse x:Name="Dot" Width="8" Height="8" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock Text="{Binding RiskText}" FontSize="12" />
+                                        <TextBlock Text=" · needed for the goal" FontSize="12" FontWeight="SemiBold"
+                                                   Visibility="{Binding IsNeeded, Converter={StaticResource BoolToVis}}" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <TextBlock Grid.Column="2" Text="{Binding SizeText}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="16,0" />
+                                <Button Grid.Column="3" Content="{Binding OpenText}" Command="{Binding OpenCommand}" MinWidth="140" VerticalAlignment="Center"
+                                        Visibility="{Binding OpensPage, Converter={StaticResource BoolToVis}}" />
+                            </Grid>
+                        </Border>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding RiskKey}" Value="ok">
+                                <Setter TargetName="Dot" Property="Ellipse.Fill" Value="{DynamicResource DotOkBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding RiskKey}" Value="warn">
+                                <Setter TargetName="Dot" Property="Ellipse.Fill" Value="{DynamicResource DotWarnBrush}" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <StackPanel Visibility="{Binding HasPlan, Converter={StaticResource BoolToVis}}">
+                <DockPanel Margin="0,4,0,0">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding RunCommand}" Padding="18,8"
+                            ToolTip="Does the ticked steps. The other steps open a page where you choose what goes.">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" Margin="0,0,6,0" />
+                            <TextBlock Text="Do the ticked steps" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock Text="{Binding SelectionText}" VerticalAlignment="Center" FontWeight="SemiBold" />
+                </DockPanel>
+
+                <TextBlock Text="Still not enough?" Style="{StaticResource SectionTitle}" Margin="0,22,0,10" />
+                <WrapPanel>
+                    <Button Content="Uninstall programs" Command="{Binding AppsCommand}" Margin="0,0,8,8" />
+                    <Button Content="Find duplicates" Command="{Binding DuplicatesCommand}" Margin="0,0,8,8" />
+                    <Button Content="Compress games and programs" Command="{Binding CompressionCommand}" Margin="0,0,8,8" />
+                    <Button Content="Move a folder to another drive" Command="{Binding MoverCommand}" Margin="0,0,8,8" />
+                    <Button Content="See what takes space" Command="{Binding AnalyzerCommand}" Margin="0,0,8,8" />
+                </WrapPanel>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

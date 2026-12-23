@@ -140,10 +140,8 @@ public sealed class RecoveryViewModel : PageViewModel
     public RecoveryViewModel()
     {
         // NTFS, FAT, exFAT and RAW removable drives
-        Drives = new ObservableCollection<string>(DriveInfo.GetDrives()
-            .Where(d => d.DriveType is DriveType.Fixed or DriveType.Removable)
-            .Where(d => { try { return !d.IsReady || d.DriveFormat is "NTFS" or "FAT" or "FAT32" or "exFAT"; } catch { return false; } })
-            .Select(d => d.Name[..2]));
+        Drives = new ObservableCollection<string>(LocalDrives.Get()
+            .Where(d => !d.Ready || d.Format is "NTFS" or "FAT" or "FAT32" or "exFAT").Select(d => d.Letter));
         _drive = Drives.FirstOrDefault() ?? "C:";
         UpdateSourceInfo();
 
@@ -176,7 +174,7 @@ public sealed class RecoveryViewModel : PageViewModel
     public IEnumerable<string> TypeOptions => TypeFilters.Keys;
     public IEnumerable<string> DateOptions => DateFilters.Keys;
     public string DateFilter { get => _dateFilter; set { if (SetProperty(ref _dateFilter, value)) Refilter(); } }
-    public ObservableCollection<RecoveryRowVm> Rows { get; } = new();
+    public BulkCollection<RecoveryRowVm> Rows { get; } = new();
     public ICollectionView View { get; }
     public string Summary { get => _summary; private set => SetProperty(ref _summary, value); }
     public string SelectionText { get => _selectionText; private set => SetProperty(ref _selectionText, value); }
@@ -252,8 +250,7 @@ public sealed class RecoveryViewModel : PageViewModel
             _scannedSource = source;
             _sourceIsImage = !IsDrive(source);
             _mftFiles = files.Where(f => !f.IsCarved).ToList();
-            using (new GroupingSuspender(View))
-                foreach (var f in files.OrderByDescending(f => f.ModifiedUtc)) Rows.Add(new RecoveryRowVm(f, UpdateSelection));
+            Rows.ReplaceAll(files.OrderByDescending(f => f.ModifiedUtc).Select(f => new RecoveryRowVm(f, UpdateSelection)));
             Summary = $"Saved scan from {session.CreatedUtc.ToLocalTime():g}: {files.Count:N0} files on {source}. " +
                       "Files written to the drive since then may have overwritten some of them – “Check integrity” shows the current state.";
             Refilter();
@@ -617,7 +614,7 @@ public sealed class RecoveryViewModel : PageViewModel
         }
         else
         {
-            foreach (var r in Rows.Where(r => r.File.IsCarved).ToList()) Rows.Remove(r);
+            Rows.RemoveAll(Rows.Where(r => r.File.IsCarved).ToHashSet());
         }
         _progress.RecordsDone = 0; _progress.RecordsTotal = 0; _progress.Found = 0;
         _deepProgress.ClustersDone = 0; _deepProgress.ClustersTotal = 0; _deepProgress.Found = 0;
@@ -649,8 +646,7 @@ public sealed class RecoveryViewModel : PageViewModel
                 _scannedSource = source;
                 _sourceIsImage = isImage;
                 _mftFiles = files;
-                using (new GroupingSuspender(View))
-                    foreach (var f in files.OrderByDescending(f => f.ModifiedUtc)) Rows.Add(new RecoveryRowVm(f, UpdateSelection));
+                Rows.ReplaceAll(files.OrderByDescending(f => f.ModifiedUtc).Select(f => new RecoveryRowVm(f, UpdateSelection)));
             }
 
             int carvedCount = 0;
@@ -660,8 +656,7 @@ public sealed class RecoveryViewModel : PageViewModel
                 var known = _mftFiles;
                 var carved = await Task.Run(() => v.DeepScan(_deepProgress, ct, known), ct);
                 carvedCount = carved.Count;
-                using (new GroupingSuspender(View))
-                    foreach (var f in carved) Rows.Add(new RecoveryRowVm(f, UpdateSelection));
+                Rows.AddRange(carved.Select(f => new RecoveryRowVm(f, UpdateSelection)));
             }
 
             int good = _mftFiles.Count(f => f.Chance == RecoveryChance.Excellent);
@@ -986,11 +981,10 @@ public sealed class DefragViewModel : PageViewModel
         OptimizeDriveCommand = new AsyncCommand(() => RunDefragExeAsync("/O /U /V", "Drive optimization"), () => IsIdle && _format != "exFAT");
         AnalyzeDriveCommand = new AsyncCommand(() => RunDefragExeAsync("/A /U /V", "Drive analysis (Windows)"), () => IsIdle && _format != "exFAT");
         DefragDriveCommand = new AsyncCommand(DefragDriveAsync, () => IsIdle);
-        UpdateMedia();
         LastScheduledText = App.Settings.LastDefragText is { } t ? "Last run: " + t : "";
-        _ = LoadScheduleAsync();
     }
 
+    private bool _opened;
     private bool _scheduleEnabled;
     private bool _scheduleLoading = true;
     private int _modeIndex;
@@ -1110,13 +1104,18 @@ public sealed class DefragViewModel : PageViewModel
 
     public ObservableCollection<string> Drives { get; }
 
-    private static List<string> ListDrives() => DriveInfo.GetDrives()
-        .Where(d => { try { return d.IsReady && d.DriveType is DriveType.Fixed or DriveType.Removable && Defragmenter.IsSupportedFormat(d.DriveFormat); } catch { return false; } })
-        .Select(d => d.Name[..2]).ToList();
+    private static List<string> ListDrives() => LocalDrives.Get()
+        .Where(d => d.Ready && Defragmenter.IsSupportedFormat(d.Format)).Select(d => d.Letter).ToList();
 
     /// <summary>USB drives plugged in later appear without restarting Purgia</summary>
     public override void OnActivated()
     {
+        if (!_opened)
+        {
+            _opened = true; // asks the disk and Task Scheduler - not while the window opens
+            UpdateMedia();
+            _ = LoadScheduleAsync();
+        }
         if (IsBusy) return;
         var now = ListDrives();
         foreach (var d in Drives.Except(now).ToList()) if (d != _drive) Drives.Remove(d);
