@@ -19,22 +19,38 @@ if (-not $env:VT_API_KEY) { throw "Set `$env:VT_API_KEY (free at virustotal.com,
 $headers = @{ "x-apikey" = $env:VT_API_KEY; Accept = "application/json" }
 $script:first = $true
 
-function Invoke-Vt([string]$Url, [string]$Method = "Get", $Form) {
+function Invoke-Vt([string]$Url) {
     for ($try = 1; ; $try++) {
         if (-not $script:first) { Start-Sleep -Seconds $PauseSeconds }
         $script:first = $false
-        $request = @{ Uri = $Url; Method = $Method; Headers = $headers; TimeoutSec = 900 }
-        if ($Form) { $request.Form = $Form }
-        try { return Invoke-RestMethod @request }
+        try { return Invoke-RestMethod $Url -Headers $headers -TimeoutSec 120 }
         catch {
             $status = [int]($_.Exception.Response.StatusCode ?? 0)
             if ($status -eq 404) { return $null }
             if ($status -in 401, 403) { throw "VirusTotal refused the API key (HTTP $status)." }
             if ($try -ge 5) { throw }
-            Write-Host "  HTTP $status, trying again..."
+            Write-Host "  HTTP $status, trying again... $($_.ErrorDetails.Message)"
             Start-Sleep -Seconds ($PauseSeconds * $try)
         }
     }
+}
+
+# Returns the id of the analysis. curl, because VirusTotal answers HTTP 400 to the multipart form Invoke-RestMethod sends.
+function Send-Vt([IO.FileInfo]$File) {
+    $curl = (Get-Command curl -CommandType Application | Select-Object -First 1).Source
+    for ($try = 1; $try -le 3; $try++) {
+        $url = (Invoke-Vt "$Api/files/upload_url").data # needed above 32 MB; valid for one upload only, so every try gets a new one
+        if (-not $url) { throw "VirusTotal gave no upload address." }
+        # the key goes in through standard input, so it is not visible in the list of processes
+        $answer = "header = `"x-apikey: $env:VT_API_KEY`"" |
+            & $curl --silent --show-error --max-time 1200 --config - --form "file=@`"$($File.FullName.Replace('\', '/'))`"" --write-out "`n%{http_code}" $url
+        $code = @($answer)[-1]
+        $body = (@($answer) | Select-Object -SkipLast 1) -join "`n"
+        if ($code -eq "200") { return ($body | ConvertFrom-Json).data.id }
+        Write-Host "  upload refused (HTTP $code): $($body.Substring(0, [math]::Min(300, $body.Length)))"
+        Start-Sleep -Seconds ($PauseSeconds * $try)
+    }
+    throw "VirusTotal did not accept $($File.Name)."
 }
 
 $bad = $false
@@ -47,9 +63,8 @@ foreach ($item in $Path | ForEach-Object { Get-Item $_ }) {
     $report = Invoke-Vt "$Api/files/$sha"
     if (-not $report.data.attributes.last_analysis_date) {
         Write-Host "  uploading $([math]::Round($item.Length / 1MB)) MB..."
-        $url = (Invoke-Vt "$Api/files/upload_url").data # needed above 32 MB, works for every size
-        $id = (Invoke-Vt $url "Post" @{ file = $item }).data.id
-        if (-not $id) { throw "VirusTotal did not accept $($item.Name)." }
+        $id = Send-Vt $item
+        if (-not $id) { throw "VirusTotal accepted $($item.Name) but gave no analysis." }
         while ((Invoke-Vt "$Api/analyses/$id").data.attributes.status -ne "completed") {
             if ((Get-Date) -gt $deadline) { throw "The analysis of $($item.Name) did not finish in $TimeoutMinutes minutes." }
         }
