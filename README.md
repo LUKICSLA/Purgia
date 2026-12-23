@@ -144,6 +144,12 @@ git push origin v1.0.10
 Users pick the channel in Settings › Purgia updates › Update channel. Stable copies never see nightly builds;
 switching from Nightly back to Stable offers the newest stable version even though it is lower.
 
+#### VirusTotal check
+
+After every nightly, release and promotion [VirusTotal](.github/workflows/virustotal.yml) checks the published installer and portable zip and
+lists the engines that report them in the run's summary; Actions › VirusTotal checks any release by hand. It needs the repository secret
+`VT_API_KEY` (free key from virustotal.com). It fails only when Microsoft Defender or at least 4 engines report a file and never blocks a release.
+
 #### Promote a nightly to stable
 
 Actions › [Promote nightly to stable](.github/workflows/promote.yml) › **Run workflow** releases what is in the newest nightly (or in the

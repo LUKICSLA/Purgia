@@ -1,0 +1,73 @@
+name: VirusTotal
+
+# Checks the published installer and portable zip on VirusTotal after every nightly, release and promotion, or by hand for any tag
+#   Needs the repository secret VT_API_KEY (free key: virustotal.com, your profile > API key). Without it nothing is checked
+#   Fails - and GitHub sends an e-mail - only when Microsoft Defender or several engines report a file (tools/virustotal.ps1)
+#   Runs after publishing on purpose: a false alarm of one engine must not block a release
+
+on:
+  workflow_run: # a release made by another workflow does not start the "release" event
+    workflows: ["Nightly", "Release (Velopack)", "Promote nightly to stable"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (empty = the newest stable release)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: virustotal # the free key allows 4 requests a minute
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      VT_API_KEY: ${{ secrets.VT_API_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Which release?
+        id: pick
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag }}
+          AFTER: ${{ github.event.workflow_run.name }}
+        run: |
+          if (-not $env:VT_API_KEY) {
+            Write-Host "::notice::The secret VT_API_KEY is not set - nothing was checked."
+            exit 0
+          }
+          $tag = "$env:TAG".Trim()
+          if (-not $tag -and $env:AFTER -eq "Nightly") {
+            $tag = gh release list --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName' |
+                   Where-Object { $_ -match '-nightly\.' } | Select-Object -First 1
+          }
+          elseif (-not $tag) { $tag = gh release view --json tagName --jq .tagName } # the newest stable one
+          if (-not $tag) { throw "No release found." }
+          Write-Host "Release: $tag"
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Download
+        if: steps.pick.outputs.tag
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+        run: gh release download "$TAG" --dir files --pattern "*Setup.exe" --pattern "*Portable.zip"
+
+      - name: Scan
+        if: steps.pick.outputs.tag
+        shell: pwsh
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+        run: |
+          "## $env:TAG" | Add-Content $env:GITHUB_STEP_SUMMARY
+          ./tools/virustotal.ps1 -Path (Get-ChildItem files -File).FullName -Summary $env:GITHUB_STEP_SUMMARY
