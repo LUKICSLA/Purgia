@@ -41,7 +41,7 @@ public sealed class MenuViewModel : ObservableObject
     private static readonly Dictionary<string, string> Keywords = new()
     {
         ["dashboard"] = "home start health score recommended drives",
-        ["cleaner"] = "junk temp browser cookies history deep scan ccleaner clean trash",
+        ["cleaner"] = "junk temp browser cookies history deep scan clean trash",
         ["freespace"] = "plan goal gb full disk",
         ["registry"] = "regedit reg backup keys",
         ["analyzer"] = "treemap size folder tree map",

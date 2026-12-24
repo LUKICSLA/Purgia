@@ -13,7 +13,7 @@ public enum ScanMode
     Verify,
 }
 
-/// <summary>Response time class of one block, like in Victoria / HD Tune</summary>
+/// <summary>Response time class of one block</summary>
 public enum BlockClass : byte
 {
     NotScanned = 0,
