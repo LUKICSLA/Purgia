@@ -1,0 +1,21 @@
+name: Feature request
+description: An idea for something new or better
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: What is missing or takes too long today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Purgia help?
+      description: Your idea, if you have one. For a new cleanup category, add the folder and which app creates it.
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else
+      description: Screenshots, links or another program that does it well

@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in Purgia does not work as it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. If the bug is a security problem, please [report it privately](https://github.com/LUKICSLA/Purgia/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Also say what you expected. A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the page ...
+        2. Click ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Purgia version
+      description: It is shown in the sidebar.
+      placeholder: 1.0.14
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - Purgia-win.msi (Program Files)
+        - Setup.exe (only for me)
+        - Portable zip
+        - Built from source
+    validations:
+      required: true
+  - type: dropdown
+    id: admin
+    attributes:
+      label: Was Purgia running as administrator?
+      options:
+        - "No"
+        - "Yes"
+        - I don't know
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Press Win+R and run winver.
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Optional, from %LocalAppData%\Purgia\logs. Logs contain names and paths of your files, so remove anything private first.
+      render: text
