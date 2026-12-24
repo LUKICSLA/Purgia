@@ -74,79 +74,7 @@ Want to help? Read [CONTRIBUTING.md](CONTRIBUTING.md). Found a security problem?
 
 ## Support
 
-<<<<<<< Updated upstream
-- **Stable** (default) - the published releases above.
-- **Nightly** - the [Nightly workflow](.github/workflows/nightly.yml) runs every night at 02:23 UTC and, when `main`
-  has new commits since the last nightly, publishes a GitHub **pre-release** (no draft, no manual step) in the Velopack
-  channel `nightly`, versioned as the next patch, e.g. `1.0.8-nightly.20261208.15`. Only the last 10 nightlies are kept.
-  Run it by hand from Actions › Nightly (tick *force* to build without new commits).
-
-Users pick the channel in Settings › Purgia updates › Update channel. Stable copies never see nightly builds;
-switching from Nightly back to Stable offers the newest stable version even though it is lower.
-
-#### VirusTotal check
-
-After every nightly, release and promotion [VirusTotal](.github/workflows/virustotal.yml) checks the published installers and portable zip and
-lists the engines that report them in the run's summary; Actions › VirusTotal checks any release by hand. It needs the repository secret
-`VT_API_KEY` (free key from virustotal.com). It fails only when Microsoft Defender or at least 4 engines report a file or a file could not be checked, and never blocks a release.
-
-#### Promote a nightly to stable
-
-Actions › [Promote nightly to stable](.github/workflows/promote.yml) › **Run workflow** releases what is in the newest nightly (or in the
-one you enter) as the next stable version - no version change and no tag needed. It builds **exactly the commit** of that nightly, so
-newer commits on `main` stay out; only the version number and the update channel inside the packages differ. The number is the nightly's
-own without the suffix (`1.0.11-nightly.20261224.15` -> `1.0.11`). It is refused when that commit is stable already or when the current
-stable version has changes the nightly lacks. *Dry run* only builds the packages. The release is **published right away**.
-
-The update source is set in `UpdateService.RepoUrl` (`https://github.com/LUKICSLA/Purgia`, must be public).
-Uninstalling removes the context menu, the scheduled tasks and the monitor autostart. Settings in `%AppData%\Purgia` and the logs, registry
-backups, activity and analyzer snapshots in `%LocalAppData%\PurgiaData` stay. They must not be in `%LocalAppData%\Purgia`: `Setup.exe` deletes that
-whole folder when it is run again or uninstalled. Data of versions up to 1.0.15 is moved from there at the first start.
-
-A newer `.msi` run over an installed one uninstalls the old version first, and with it the scheduled tasks. The uninstall notes them in
-`%AppData%\Purgia\removed-tasks.txt`; the next start creates the automatic cleanup again and offers to turn the weekly defragmentation back on.
-
-#### Program Files and older versions
-
-Copies installed by `Setup.exe` (all versions up to 1.0.13) update as before, from the same packages. After the update Purgia offers once to move
-to Program Files; declining changes nothing. The move installs the `.msi` of the same version, and the first start from Program Files takes over the scheduled
-cleanup, menus and shortcuts and removes the old program. Settings, logs, backups and history stay.
-
-An update in Program Files is downloaded by a Purgia running as administrator straight into Program Files (`AllUsersInstall.cs`), never taken from a
-user folder, where another program could exchange it. That is also why switching from Nightly to Stable there waits for a newer stable version.
-
-`tools\test-install.ps1` tests the whole way from the released version (Windows Sandbox and GitHub Actions only: it installs and removes Purgia for real).
-
-## Structure
-
-```
-src/Purgia.Core          - logic (no UI): cleanup rules, safe walking, deletion, analyzer, finders, recovery, carving, defrag, system tools
-src/Purgia.Wpf           - WPF interface (MVVM without libraries)
-tests/…SmokeTests        - core smoke tests, one file per area
-tests/…Recovery.NtfsTest - recovery integration test on real NTFS, FAT32 and exFAT images
-tools/release.ps1        - Velopack packaging and upload
-installer/               - pictures and texts of the .msi installer; tools/installer-art.ps1 draws the pictures from art.html
-tools/*.ps1              - checks before a push, clean start, status of the channels, self-test
-tools/find-nightly.ps1   - picks and checks the nightly to promote
-web/                     - website (GitHub Pages, deployed by .github/workflows/pages.yml)
-.github/workflows        - CI (build + tests), release, nightly and promote workflows
-```
-
-Add a new cleanup category in `src/Purgia.Core/Cleaning/CategoryCatalog.cs` (Id, group, name and target folders are enough).
-Add a new carving format as a class in `src/Purgia.Core/Recovery/Carving` (header test + length from the file structure) and a line in `CarveFormats`.
-
-## Notes
-
-- **Blue screen in bindflt.sys (0x50):** on some Windows 11 24H2+ PCs a bug in the Bind Filter driver can crash the system during intensive parallel directory walking. Purgia therefore scans with one thread by default and does not enter virtualized folders (WindowsApps, Windows Sandbox, containers). Both can be changed in Settings. The fast scan of NTFS drives does not walk folders at all.
-- Analyzer sizes are logical file sizes; WinSxS contains hard links, so the Windows folder may appear larger than it really is.
-- Deep scan reassembles fragments that follow each other in free space; fragments stored in reverse order cannot be joined without file-system metadata (the integrity check then marks the file as damaged).
-- Secure erase on SSDs: the drive moves data internally (wear leveling), so overwriting a file or the free space cannot reach every old copy. Purgia sends TRIM afterwards, which makes the drive erase the freed blocks itself; erasing the whole disk, the manufacturer's secure erase tool or BitLocker give the strongest guarantee. Files compressed by Windows are unpacked to a new place first, so their old data can stay in the free space until that is erased too. On hard drives one verified pass (NIST SP 800-88, the default) is as safe as 35 Gutmann passes.
-- Settings: `%AppData%\Purgia\settings.json` (the previous version is kept as `settings.json.bak` and used when the file gets damaged).
-
----
-=======
 If Purgia is useful to you, you can support it on [Ko-fi](https://ko-fi.com/lukicsla).
->>>>>>> Stashed changes
 
 ## License
 
