@@ -23,7 +23,7 @@ dotnet run --project src\Purgia.Wpf
 `.\tools\run-clean.ps1` starts Purgia as a new user and leaves your own settings untouched.
 **Cleaning and the other tools still work for real**, so try changes that delete something on test files.
 
-The [README](README.md#structure) describes the folders and where to add a cleanup category or a recovery format.
+The wiki describes the [folders](https://github.com/LUKICSLA/Purgia/wiki/Architecture) and [how to add](https://github.com/LUKICSLA/Purgia/wiki/Extending-Purgia) a cleanup category or a recovery format.
 
 ## Testing
 
@@ -36,13 +36,13 @@ Before you open a pull request, run the build, the core tests and the self-test 
 
 - New logic in `src/Purgia.Core` should come with a check in `tests/Purgia.Core.SmokeTests`: every area has its own file, `TestKit` holds the shared helpers and `Program.cs` the list of groups that run.
 - The file recovery test needs Linux and root: `sudo tests/Purgia.Recovery.NtfsTest/run-ntfs-test.sh`.
-  The [README](README.md#building) lists the tools it uses.
+  The [wiki](https://github.com/LUKICSLA/Purgia/wiki/Testing#recovery-test) lists the tools it uses.
 - GitHub runs all of these on every pull request, together with a test of installing and updating Purgia.
 
 ## Rules for changes
 
 - **Deleting must stay safe.** Never follow junctions or symlinks, respect exclusions and protected folders, and show what will be
-  deleted before it happens. The README lists all the [safety rules](README.md#safety).
+  deleted before it happens. The wiki lists all the [safety rules](https://github.com/LUKICSLA/Purgia/wiki/Safety-and-Your-Data#what-purgia-wont-do).
 - **Nothing is sent anywhere.** Do not add telemetry or new network requests.
 - **No new NuGet packages.** Velopack is the only one.
 - Keep logic in `Purgia.Core` and the interface in `Purgia.Wpf`. Texts in the app and comments in the code are in English.
