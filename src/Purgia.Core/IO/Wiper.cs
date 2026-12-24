@@ -411,7 +411,7 @@ public static class Wiper
                 }
             }
             r.Bytes = files.Sum(f => f.Length);
-            Log.Write($"WIPE free space {driveRoot}: {r.Bytes} B, {m.Name}");
+            Log.Write($"WIPE free space {driveRoot}: {r.Bytes} B, {m.Display}");
         }
         finally
         {
@@ -461,7 +461,7 @@ public static class Wiper
             Native.Fsctl(h, Native.FSCTL_DISMOUNT_VOLUME);
             Native.Fsctl(h, Native.FSCTL_ALLOW_EXTENDED_DASD_IO);
             long length = Native.DeviceLength(h);
-            Log.Write($"WIPE partition {letter}: {length} B, {m.Name}");
+            Log.Write($"WIPE partition {letter}: {length} B, {m.Display}");
             return WipeDevice(h, length, m, p, ct);
         }
         finally { Native.Fsctl(h, Native.FSCTL_UNLOCK_VOLUME); }
@@ -567,7 +567,7 @@ public static class Wiper
         await PowerShellRunner.RunAsync($"Clear-Disk -Number {d.Number} -RemoveData -RemoveOEM -Confirm:$false -ErrorAction SilentlyContinue", ct);
         using var h = Native.OpenDevice($@"\\.\PhysicalDrive{d.Number}");
         long length = Native.DeviceLength(h);
-        Log.Write($"WIPE disk {d.Number} ({d.Name}): {length} B, {m.Name}");
+        Log.Write($"WIPE disk {d.Number} ({d.Name}): {length} B, {m.Display}");
         onLine?.Invoke($"Overwriting disk {d.Number}");
         return await Task.Run(() => WipeDevice(h, length, m, p, ct), ct);
     }

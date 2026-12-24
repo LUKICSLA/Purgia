@@ -823,7 +823,11 @@ Destroys data for good, so no recovery tool can bring it back. Use it before sel
 
 ## Method
 
-From one pass of pseudorandom data or **NIST SP 800-88 Clear** (enough for modern drives) to standards like DoD 5220.22-M or Gutmann (35 passes). Random passes come from AES-256, so the last pass can be read back and verified. **TRIM afterwards** is recommended on SSDs.
+From one pass of pseudorandom data or **NIST SP 800-88 Clear** (enough for modern drives) to standards like DoD 5220.22-M or Gutmann (35 passes). Random passes come from AES-256, so the last pass can be read back and verified.
+
+Methods with **verified** in the brackets read the last pass back. Each of them is also offered without it: the same passes, no read-back. It is faster, but Purgia cannot tell whether the drive really stored everything, so choose the verified one if you need to follow the standard.
+
+**TRIM afterwards** is recommended on SSDs.
 
 > [!CAUTION]
 > Erased data **cannot be recovered** by anyone – not by Purgia, not by a recovery lab. Files and free space need a confirmation tick; a partition or disk must be typed (the drive letter or `ERASE <number>`), and every erase ends with a last confirmation.

@@ -1743,6 +1743,14 @@ try
               && W.Select(m => m.Id).Distinct().Count() == W.Count,
             "secure erase: standards have the right passes (Gutmann 35 with its patterns, DoD, RCMP, VSITR, GOST...)");
 
+        var verified = W.Where(m => m.Verify && m.Id != "random-verify").ToList();
+        Check(verified.Count == 8 && W.Count == 23 && Purgia.Core.IO.WipeMethods.Default is { Id: "nist", Verify: true } && verified.All(m =>
+              {
+                  var plain = Purgia.Core.IO.WipeMethods.Get(m.Id + "-noverify");
+                  return plain.Id == m.Id + "-noverify" && !plain.Verify && plain.Passes.SequenceEqual(m.Passes) && plain.Name == m.Name && m.Display.EndsWith(", verified)") && !plain.Display.Contains("verified")
+                         && Purgia.Core.IO.Wiper.Planned(1000, plain) == 1000 * m.Passes.Count;
+              }) && W.Select(m => m.Display).Distinct().Count() == W.Count, "secure erase: every verified method also comes without the read-back, only the verified one says so");
+
         using (var rs = new Purgia.Core.IO.RandomStream())
         {
             var a1 = new byte[100]; var a2 = new byte[60]; var a3 = new byte[40];
@@ -1759,6 +1767,11 @@ try
         bool okNist = Purgia.Core.IO.Wiper.Overwrite((pos, b, n) => Array.Copy(b, 0, mem, pos, n), (pos, b, n) => { Array.Copy(mem, pos, b, 0, n); return n; }, () => { }, regions, nist, null, CancellationToken.None, chunk: 4096);
         bool zeros = mem.All(b => b == 0);
         bool bad = Purgia.Core.IO.Wiper.Overwrite((pos, b, n) => { }, (pos, b, n) => { Array.Copy(mem, pos, b, 0, n); b[0] ^= 1; return n; }, () => { }, regions, nist, null, CancellationToken.None, chunk: 4096);
+        var plainPasses = new List<byte>(); int readBacks = 0;
+        bool plainOk = Purgia.Core.IO.Wiper.Overwrite((pos, b, n) => { if (pos == 0) plainPasses.Add(b[0]); Array.Copy(b, 0, mem, pos, n); }, (_, _, n) => { readBacks++; return n; }, () => { },
+            regions, Purgia.Core.IO.WipeMethods.Get("rcmp-noverify"), null, CancellationToken.None, chunk: 4096);
+        Check(plainOk && readBacks == 0 && plainPasses.Count == 7 && plainPasses.Take(6).SequenceEqual(new byte[] { 0, 0xFF, 0, 0xFF, 0, 0xFF }) && mem.Distinct().Count() > 100,
+            "secure erase: without verification every pass is still written, nothing is read back");
         var vsitr = Purgia.Core.IO.WipeMethods.Get("vsitr");
         Purgia.Core.IO.Wiper.Overwrite((pos, b, n) => Array.Copy(b, 0, mem, pos, n), null, () => { }, regions, vsitr, null, CancellationToken.None, chunk: 4096);
         var ht = Purgia.Core.IO.Wiper.Regions(100_000, Purgia.Core.IO.WipeMethods.Get("headtail"));
@@ -1788,7 +1801,7 @@ try
         Check(autoOk && !File.Exists(wAuto) && dres.FilesDeleted == 1, "secure erase: everything Purgia deletes can be overwritten automatically");
 
         // hard links: another name shares the data
-        foreach (var way in new[] { "wipe", "delete", "folder" })
+        foreach (var way in new[] { "wipe", "delete", "folder", "noverify" })
         {
             Directory.CreateDirectory(Path.Combine(root, "hl", way));
             var one = Path.Combine(root, "hl", way, "one.txt"); var two = Path.Combine(root, "hl", way + "-two.txt");
@@ -1796,6 +1809,7 @@ try
             Purgia.Core.IO.HardLinks.Create(two, one);
             int elsewhere = 1;
             if (way == "wipe") Purgia.Core.IO.Wiper.WipeFile(one, nist, null, CancellationToken.None, out _, checkSafety: false);
+            else if (way == "noverify") Purgia.Core.IO.Wiper.WipeFile(one, Purgia.Core.IO.WipeMethods.Get("nist-noverify"), null, CancellationToken.None, out _, checkSafety: false);
             else if (way == "folder") elsewhere = Purgia.Core.IO.Wiper.WipeFolder(Path.GetDirectoryName(one)!, nist, null, CancellationToken.None, checkSafety: false).KeptElsewhere;
             else Purgia.Core.IO.SecureDelete.OverwriteAndDelete(one, 1, CancellationToken.None, out _);
             Check(!File.Exists(one) && File.ReadAllText(two) == "shared data" && elsewhere == 1, $"secure erase: the other name of a hard link keeps its data ({way})");

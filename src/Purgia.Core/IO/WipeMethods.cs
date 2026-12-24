@@ -56,12 +56,12 @@ public static class WipeMethods
 {
     private static readonly WipePass Z = WipePass.Fill(0x00), O = WipePass.Fill(0xFF), R = WipePass.Rnd();
 
-    public static IReadOnlyList<WipeMethod> All { get; } = new List<WipeMethod>
+    private static readonly WipeMethod[] Standards =
     {
         new("nist", "NIST SP 800-88 Clear", new[] { Z }, true,
             "Current US standard: one pass of zeros, read back to make sure every byte was written. As safe as multi-pass methods on modern drives, many times faster."),
         new("random", "Pseudorandom data", new[] { R }, false, "One pass of cryptographically random data."),
-        new("random-verify", "Pseudorandom data, verified", new[] { R }, true, "One random pass, read back and compared."),
+        new("random-verify", "Pseudorandom data", new[] { R }, true, "One random pass, read back and compared."),
         new("hmg-baseline", "British HMG IS5 (Baseline)", new[] { Z }, true, "One pass of zeros with verification."),
         new("gost", "Russian GOST R 50739-95", new[] { Z, R }, false, "Zeros, then random data."),
         new("dod-e", "US DoD 5220.22-M (8-306./E)", new[] { Z, O, R }, true, "Zeros, ones, random data, verified."),
@@ -76,6 +76,20 @@ public static class WipeMethods
             "35 passes designed in 1996 for old MFM/RLL drives. Brings nothing on modern drives and takes 35 times longer - prefer NIST."),
         new("headtail", "First/last 16 KB", new[] { R }, false,
             "Overwrites only the first and last 16 KB of each file: headers and indexes are destroyed fast, the rest of the data stays on the disk.", HeadAndTailOnly: true),
+    };
+
+    /// <summary>Every method; a verified one is followed by the same passes without the read-back</summary>
+    public static IReadOnlyList<WipeMethod> All { get; } = Standards
+        .SelectMany(m => m.Verify && m.Id != "random-verify" ? new[] { m, WithoutVerification(m) } : new[] { m }) // "random" already is that variant
+        .ToList();
+
+    /// <summary>Same name; only the verified one says so in the brackets of <see cref="WipeMethod.Display"/></summary>
+    private static WipeMethod WithoutVerification(WipeMethod m) => m with
+    {
+        Id = m.Id + "-noverify",
+        Verify = false,
+        Note = $"The same {(m.Passes.Count == 1 ? "pass" : $"{m.Passes.Count} passes")} without reading the data back: faster, but Purgia cannot tell whether the drive really stored everything. " +
+               "Choose the verified variant if you need to follow the standard.",
     };
 
     public static WipeMethod Default => All[0];
