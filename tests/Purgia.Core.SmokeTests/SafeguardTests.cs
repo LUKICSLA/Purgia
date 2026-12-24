@@ -6,13 +6,16 @@ using Purgia.Core.Recovery;
 using Purgia.Core.RegistryCleaning;
 using Purgia.Core.SystemTools;
 using Purgia.Core.Util;
+using static TestKit;
 
 /// <summary>What must never happen: system files deleted through a detour, administrator rights given away, a crash on a damaged disk.
 /// Works only with files it creates in its own folder</summary>
-static class Safeguards
+static class SafeguardTests
 {
-    public static void Run(string sg, Action<bool, string> Check, Func<string, string, string?> CreateDirectoryLink)
+    public static void Run()
     {
+        Console.WriteLine("Safeguards:");
+        var sg = P("safeguard");
         void Mk(string path)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);

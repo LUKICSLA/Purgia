@@ -31,12 +31,8 @@ public static partial class ChkdskRunner
         try { oem = Encoding.GetEncoding((int)DiskTestNative.GetOEMCP()); }
         catch { oem = Encoding.Default; }
 
-        var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "chkdsk.exe"), args)
-        {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
-            StandardOutputEncoding = oem, StandardErrorEncoding = oem,
-        };
+        var psi = ProcessRunner.Hidden("chkdsk.exe", args, oem);
+        psi.RedirectStandardInput = true;
         LiveLog.Section($"chkdsk {args}");
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("chkdsk could not be started.");
         _ = p.StandardError.ReadToEndAsync(ct);

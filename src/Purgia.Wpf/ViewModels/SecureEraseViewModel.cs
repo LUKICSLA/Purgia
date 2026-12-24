@@ -199,11 +199,9 @@ public sealed class SecureEraseViewModel : PageViewModel
         foreach (var p in paths.Where(p => !File.Exists(p) && !Directory.Exists(p))) Paths.Remove(p); // also after a cancel
         if (r is null) return;
         App.AddStats(r.Bytes, r.Files);
-        StatusText = $"Erased {r.Files} files ({ByteSize.Format(r.Bytes)})" + (r.Failed > 0 ? $", {r.Failed} could not be erased." : ".") +
-                     (r.KeptElsewhere > 0 ? $" {r.KeptElsewhere} of them have another name on the drive (hard link), so their content stays there." : "") +
-                     (r.WereCompressed > 0 ? $" {r.WereCompressed} of them were compressed. Windows unpacks such a file to a new place before it can be overwritten, so the old data can stay in the free space: erase the free space of the drive too." : "");
+        StatusText = WipeReport.Files(r);
         LiveLog.Done(StatusText);
-        if (r.Failed > 0 || r.VerifyFailed || r.KeptElsewhere > 0 || r.WereCompressed > 0)
+        if (WipeReport.NeedsAttention(r))
             Dialogs.Info(StatusText + "\n\n" + string.Join("\n", r.Errors.Take(8)) +
                          (r.Failed > 0 ? "\n\nFiles in use stay untouched - close the programs that use them and try again." : ""));
     }
@@ -225,16 +223,15 @@ public sealed class SecureEraseViewModel : PageViewModel
         }, LiveText, () => _progress?.Share);
         ConfirmFree = false;
         if (r is null) return;
-        if (r.Failed > 0 || r.NotReached > 0)
+        StatusText = WipeReport.FreeSpace(d.Letter, r);
+        if (WipeReport.IsPartial(r))
         {
-            StatusText = $"Free space of {d.Letter}: was NOT completely overwritten. Written {ByteSize.Format(r.Bytes)}, not reached {ByteSize.Format(r.NotReached)}.";
             LiveLog.Warn(StatusText);
             Dialogs.Info(StatusText + "\n\n" + (r.Errors.Count > 0 ? string.Join("\n", r.Errors.Take(5)) : "Something else was freeing space meanwhile, or your account has a limited amount of space.") +
                          "\n\nFiles you deleted earlier may still be recoverable. Try again.");
             _ = RefreshAsync(StatusText);
             return;
         }
-        StatusText = $"Free space of {d.Letter}: overwritten ({ByteSize.Format(r.Bytes)})" + (r.VerifyFailed ? " - the read-back did not match everywhere." : ".");
         LiveLog.Done(StatusText);
         _ = RefreshAsync(StatusText);
     }
@@ -264,8 +261,7 @@ public sealed class SecureEraseViewModel : PageViewModel
         }, LiveText, () => _progress?.Share);
         PartitionConfirm = "";
         if (!done) { _ = RefreshAsync(StatusText); return; }
-        StatusText = $"Partition {d.Letter}: erased" + (ok ? "." : " - the read-back did not match everywhere.") + (!FormatAfter ? " Format it before use."
-            : ready ? " It was formatted again." : " It was not formatted, do it in Windows before use.");
+        StatusText = WipeReport.Partition(d.Letter, ok, FormatAfter ? ready : null);
         LiveLog.Done(StatusText);
         Dialogs.Info(StatusText + problem);
         _ = RefreshAsync(StatusText);
@@ -295,8 +291,7 @@ public sealed class SecureEraseViewModel : PageViewModel
         }, LiveText, () => _progress?.Share);
         DiskConfirm = "";
         if (!done) { _ = RefreshAsync(StatusText); return; }
-        StatusText = $"Disk {d.Number} erased" + (ok ? "." : " - the read-back did not match everywhere.") + (!PrepareDisk ? " Initialize it in Disk Management before use."
-            : ready ? " It has one new empty partition." : " The new partition was not created, do it in Disk Management before use.");
+        StatusText = WipeReport.Disk(d.Number, ok, PrepareDisk ? ready : null);
         LiveLog.Done(StatusText);
         Dialogs.Info(StatusText + problem);
         _ = RefreshAsync(StatusText);

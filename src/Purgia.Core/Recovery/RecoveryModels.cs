@@ -49,6 +49,8 @@ public sealed class DeletedFile
     public RecoveryChance Chance { get; set; }
     public double OverwrittenShare { get; set; }
     public IntegrityState Integrity { get; set; }
+    /// <summary>At least a part of the content is still there</summary>
+    public bool CanRecover => Chance is RecoveryChance.Excellent or RecoveryChance.Partial;
     public string FullPath => Folder.Length == 0 ? Name : Folder.TrimEnd('\\') + "\\" + Name;
     public string Extension => Path.GetExtension(Name).TrimStart('.').ToLowerInvariant();
 }

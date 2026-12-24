@@ -20,7 +20,7 @@
             <StackPanel IsEnabled="{Binding IsIdle}">
                 <DockPanel>
                     <TextBlock Text="Folder" Width="70" VerticalAlignment="Center" />
-                    <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" />
+                    <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" AutomationProperties.Name="Choose folder" />
                     <TextBox Text="{Binding Folder, UpdateSourceTrigger=PropertyChanged}" />
                 </DockPanel>
                 <DockPanel Margin="0,10,0,0">

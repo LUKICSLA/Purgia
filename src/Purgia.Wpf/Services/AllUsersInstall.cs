@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Purgia.Core.SystemTools;
 using Purgia.Core.Util;
-using Velopack;
 using Velopack.Locators;
 
 namespace Purgia.Wpf.Services;

@@ -1,12 +1,9 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Windows;
 using System.Windows.Data;
 using System.Windows.Input;
 using Purgia.Core.Recovery;
-using Purgia.Core.SystemTools;
 using Purgia.Wpf.Mvvm;
-using Purgia.Wpf.Services;
 
 namespace Purgia.Wpf.ViewModels;
 
@@ -89,12 +86,7 @@ public sealed class DeletionHistoryViewModel : PageViewModel
 
     private async Task LoadAsync()
     {
-        if (!Admin.IsElevated)
-        {
-            if (Dialogs.Confirm("Reading the change journal needs administrator rights.\n\nRestart Purgia as administrator?"))
-                if (Admin.RestartElevated()) Application.Current.Shutdown();
-            return;
-        }
+        if (!EnsureAdmin("Reading the change journal")) return;
         Rows.Clear();
         var drive = Drive;
         await RunBusyAsync($"Reading the change journal of {drive}…", async ct =>

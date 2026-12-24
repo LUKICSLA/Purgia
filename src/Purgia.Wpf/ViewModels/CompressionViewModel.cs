@@ -1,7 +1,5 @@
-using System.Windows;
 using System.Windows.Input;
 using Purgia.Core.Analysis;
-using Purgia.Core.SystemTools;
 using Purgia.Core.Util;
 using Purgia.Wpf.Mvvm;
 using Purgia.Wpf.Services;
@@ -104,14 +102,6 @@ public sealed class CompressionViewModel : PageViewModel
     private bool NeedsAdmin(string folder) =>
         folder.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), StringComparison.OrdinalIgnoreCase) ||
         folder.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), StringComparison.OrdinalIgnoreCase);
-
-    private bool EnsureAdmin(string what)
-    {
-        if (Admin.IsElevated) return true;
-        if (Dialogs.Confirm($"{what} needs administrator rights.\n\nRestart Purgia as administrator?"))
-            if (Admin.RestartElevated()) Application.Current.Shutdown();
-        return false;
-    }
 
     private async Task CompressAsync()
     {

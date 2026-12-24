@@ -5,6 +5,15 @@ namespace Purgia.Core.Recovery;
 /// <summary>Where a recovered file is written. Names and folders come from the scanned disk, an image or a saved scan, so they are not trusted</summary>
 public static class RecoveryTarget
 {
+    /// <summary>The path itself, or "name (2).ext" and so on when a file is already there</summary>
+    public static string FreePath(string path)
+    {
+        var stem = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path));
+        var free = path;
+        for (int i = 2; File.Exists(free); i++) free = $"{stem} ({i}){Path.GetExtension(path)}";
+        return free;
+    }
+
     private static readonly HashSet<string> DeviceNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",

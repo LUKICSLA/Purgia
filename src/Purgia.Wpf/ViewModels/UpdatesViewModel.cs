@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
 using Purgia.Core.SystemTools;
-using Purgia.Core.Util;
 using Purgia.Wpf.Mvvm;
 using Purgia.Wpf.Services;
 

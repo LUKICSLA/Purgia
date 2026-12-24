@@ -189,7 +189,7 @@ user folder, where another program could exchange it. That is also why switching
 ```
 src/Purgia.Core          - logic (no UI): cleanup rules, safe walking, deletion, analyzer, finders, recovery, carving, defrag, system tools
 src/Purgia.Wpf           - WPF interface (MVVM without libraries)
-tests/…SmokeTests        - core smoke tests
+tests/…SmokeTests        - core smoke tests, one file per area
 tests/…Recovery.NtfsTest - recovery integration test on real NTFS, FAT32 and exFAT images
 tools/release.ps1        - Velopack packaging and upload
 installer/               - pictures and texts of the .msi installer; tools/installer-art.ps1 draws the pictures from art.html
@@ -200,7 +200,7 @@ web/                     - website (GitHub Pages, deployed by .github/workflows/
 ```
 
 Add a new cleanup category in `src/Purgia.Core/Cleaning/CategoryCatalog.cs` (Id, group, name and target folders are enough).
-Add a new carving format in `src/Purgia.Core/Recovery/FileCarver.cs` (header test + length from the file structure).
+Add a new carving format as a class in `src/Purgia.Core/Recovery/Carving` (header test + length from the file structure) and a line in `CarveFormats`.
 
 ## Notes
 

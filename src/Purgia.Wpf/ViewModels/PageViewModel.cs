@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Purgia.Core.SystemTools;
 using Purgia.Core.Util;
 using Purgia.Wpf.Mvvm;
 using Purgia.Wpf.Services;
@@ -134,6 +135,15 @@ public abstract class PageViewModel : ObservableObject
             _cts = null;
             Log.Flush();
         }
+    }
+
+    /// <summary>True as administrator; otherwise offers a restart with the rights and returns false</summary>
+    protected static bool EnsureAdmin(string what)
+    {
+        if (Admin.IsElevated) return true;
+        if (Dialogs.Confirm($"{what} needs administrator rights.\n\nRestart Purgia as administrator?") && Admin.RestartElevated())
+            System.Windows.Application.Current.Shutdown();
+        return false;
     }
 
     protected static string Plural(long n, string one, string few, string many) =>

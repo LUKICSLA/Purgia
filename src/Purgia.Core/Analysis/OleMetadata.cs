@@ -89,6 +89,9 @@ public static class OleMetadata
             for (uint s = start; s < _miniFat.Length && s != EndOfChain && guard++ < 1_000_000; s = _miniFat[s]) yield return s;
         }
 
+        /// <summary>A stream or a folder of this name is anywhere in the file</summary>
+        public bool Has(string name) => _entries.Any(e => e.Type is 1 or 2 && e.Name == name);
+
         /// <summary>File offset of every byte of a stream, in runs</summary>
         public List<(long FileOffset, int Length)>? Map(string name)
         {
@@ -224,6 +227,7 @@ public static class OleMetadata
                 if (ids.TryGetValue(id, out var info) && Value(s, off, type, cp) is { Length: > 0 } v)
                     m.Fields.Add(new MetaField(info.Label, v, info.Personal));
         }
+        if (cf.Has("_xmlsignatures") || cf.Has("_signatures")) m.MarkSigned();
         if (m.Kind.StartsWith("Word", StringComparison.Ordinal))
             m.Warnings.Add("Word 97-2003 can keep more names inside the text (tracked changes, comments) - save it as .docx for a complete clean");
     }

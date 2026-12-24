@@ -236,7 +236,7 @@ public static class SystemToolCatalog
         {
             foreach (var (file, args) in tool.Commands)
             {
-                Process.Start(new ProcessStartInfo(Util.SystemExe.Find(file), args) { UseShellExecute = true })?.Dispose();
+                ProcessRunner.Open(file, args);
                 output($"Started: {file} {args}".TrimEnd());
             }
             return 0;
@@ -281,41 +281,19 @@ public static class SystemToolCatalog
         output($"> {file} {args}");
         Log.Write($"TOOL {file} {args}");
 
-        var psi = new ProcessStartInfo(Util.SystemExe.Find(file), args)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = enc,
-            StandardErrorEncoding = enc,
-        };
-        using var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        p.OutputDataReceived += (_, e) =>
-        {
-            if (string.IsNullOrWhiteSpace(e.Data)) return;
-            output(e.Data.TrimEnd());
-            LiveLog.Info(e.Data.Trim());
-        };
-        p.ErrorDataReceived += (_, e) =>
-        {
-            if (string.IsNullOrWhiteSpace(e.Data)) return;
-            output("! " + e.Data.TrimEnd());
-            LiveLog.Warn(e.Data.Trim());
-        };
-        p.Start();
-        p.BeginOutputReadLine();
-        p.BeginErrorReadLine();
-        try
-        {
-            await p.WaitForExitAsync(ct);
-        }
-        catch (OperationCanceledException)
-        {
-            try { p.Kill(entireProcessTree: true); } catch { }
-            throw;
-        }
-        int code = p.ExitCode;
+        var (code, _, _) = await ProcessRunner.RunAsync(file, args, ct, enc,
+            onOut: l =>
+            {
+                if (string.IsNullOrWhiteSpace(l)) return;
+                output(l.TrimEnd());
+                LiveLog.Info(l.Trim());
+            },
+            onErr: l =>
+            {
+                if (string.IsNullOrWhiteSpace(l)) return;
+                output("! " + l.TrimEnd());
+                LiveLog.Warn(l.Trim());
+            });
         output($"(exit code {code})");
         if (code == 0) LiveLog.Done($"{Path.GetFileName(file)} – done");
         else LiveLog.Warn($"{Path.GetFileName(file)} – exit code {code}");

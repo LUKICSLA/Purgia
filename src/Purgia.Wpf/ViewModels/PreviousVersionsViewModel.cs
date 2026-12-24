@@ -1,11 +1,8 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Diagnostics;
-using System.Windows;
 using System.Windows.Data;
 using System.Windows.Input;
 using Purgia.Core.Recovery;
-using Purgia.Core.SystemTools;
 using Purgia.Core.Util;
 using Purgia.Wpf.Mvvm;
 using Purgia.Wpf.Services;
@@ -71,17 +68,9 @@ public sealed class PreviousVersionsViewModel : PageViewModel
     public ICommand CheckNoneCommand { get; }
     public ICommand OpenProtectionCommand { get; }
 
-    private bool EnsureAdmin()
-    {
-        if (Admin.IsElevated) return true;
-        if (Dialogs.Confirm("Reading shadow copies needs administrator rights.\n\nRestart Purgia as administrator?"))
-            if (Admin.RestartElevated()) Application.Current.Shutdown();
-        return false;
-    }
-
     private async Task SearchAsync()
     {
-        if (!EnsureAdmin()) return;
+        if (!EnsureAdmin("Reading shadow copies")) return;
         var folder = Folder;
         bool older = IncludeOlder;
         Rows.Clear();
@@ -99,7 +88,7 @@ public sealed class PreviousVersionsViewModel : PageViewModel
                 return;
             }
             Info = $"{forDrive.Count} shadow {(forDrive.Count == 1 ? "copy" : "copies")} of {drive} · newest {forDrive[0].Created.ToLocalTime():g} · oldest {forDrive[^1].Created.ToLocalTime():g}";
-            var found = await Task.Run(() => ShadowCopies.Find(forDrive, folder, older, new SyncProgress(p => _live = p), ct), ct);
+            var found = await Task.Run(() => ShadowCopies.Find(forDrive, folder, older, new SyncProgress<string>(p => _live = p), ct), ct);
             foreach (var f in found) Rows.Add(new SnapshotRowVm(f));
             int deleted = found.Count(f => f.State == SnapshotFileState.Deleted);
             Summary = $"Deleted: {deleted:N0}" + (older ? $" · older versions: {found.Count - deleted:N0}" : "") + $" · {ByteSize.Format(found.Sum(f => f.Size))}";
@@ -141,20 +130,13 @@ public sealed class PreviousVersionsViewModel : PageViewModel
             StatusText = $"Restored {ok} of {rows.Count} files.";
         }, () => _live);
         if (errors.Count > 0)
-            Dialogs.Info($"Restored {ok} of {rows.Count} files.\n\nFailed:\n" + string.Join("\n", errors.Take(8)) + (errors.Count > 8 ? $"\n… and {errors.Count - 8} more" : ""));
+            Dialogs.Info($"Restored {ok} of {rows.Count} files.\n\nFailed:\n" + Dialogs.List(errors, 8));
         else if (ok > 0 && last is not null)
             Dialogs.ShowInExplorer(last);
     }
 
     private static void OpenSystemProtection()
     {
-        try { Process.Start(new ProcessStartInfo(Purgia.Core.Util.SystemExe.Find("SystemPropertiesProtection.exe")) { UseShellExecute = true })?.Dispose(); }
-        catch (Exception ex) { Dialogs.Error(ex.Message); }
-    }
-
-    /// <summary>IProgress without UI marshaling</summary>
-    private sealed class SyncProgress(Action<string> report) : IProgress<string>
-    {
-        public void Report(string value) => report(value);
+        Dialogs.Open("SystemPropertiesProtection.exe");
     }
 }

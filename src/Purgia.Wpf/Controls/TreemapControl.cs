@@ -4,7 +4,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Purgia.Core.Analysis;
-using Purgia.Core.Util;
 using Purgia.Wpf.ViewModels;
 
 namespace Purgia.Wpf.Controls;

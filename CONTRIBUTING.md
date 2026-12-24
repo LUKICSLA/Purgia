@@ -34,7 +34,7 @@ Before you open a pull request, run the build, the core tests and the self-test 
 .\tools\check.ps1 -Core    # only the core tests (fast)
 ```
 
-- New logic in `src/Purgia.Core` should come with a check in `tests/Purgia.Core.SmokeTests/Program.cs`.
+- New logic in `src/Purgia.Core` should come with a check in `tests/Purgia.Core.SmokeTests`: every area has its own file, `TestKit` holds the shared helpers and `Program.cs` the list of groups that run.
 - The file recovery test needs Linux and root: `sudo tests/Purgia.Recovery.NtfsTest/run-ntfs-test.sh`.
   The [README](README.md#building) lists the tools it uses.
 - GitHub runs all of these on every pull request, together with a test of installing and updating Purgia.
@@ -47,7 +47,7 @@ Before you open a pull request, run the build, the core tests and the self-test 
 - **No new NuGet packages.** Velopack is the only one.
 - Keep logic in `Purgia.Core` and the interface in `Purgia.Wpf`. Texts in the app and comments in the code are in English.
 - Check changes to the interface in both the light and the dark theme.
-- When a feature changes, update the built-in guide (`src/Purgia.Wpf/Help/HelpContent.cs`) and the README too.
+- When a feature changes, update the built-in guide (`src/Purgia.Wpf/Help/HelpContent.*.cs`, one file per group of topics) and the README too.
 
 ## Pull requests
 

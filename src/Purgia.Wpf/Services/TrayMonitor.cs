@@ -1,5 +1,4 @@
 using System.Windows.Threading;
-using Purgia.Core.Analysis;
 using Purgia.Core.Cleaning;
 using Purgia.Core.Util;
 using WinForms = System.Windows.Forms;

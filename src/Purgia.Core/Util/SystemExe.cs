@@ -13,4 +13,8 @@ public static class SystemExe
             if (dir.Length > 0 && File.Exists(Path.Combine(dir, name))) return Path.Combine(dir, name);
         return name;
     }
+
+    /// <summary>winget is not a part of Windows folders: the App Installer puts it into a folder of the user's apps</summary>
+    public static string Winget() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "winget.exe");
 }

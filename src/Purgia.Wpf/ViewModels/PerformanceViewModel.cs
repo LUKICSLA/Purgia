@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
-using System.Windows;
 using System.Windows.Input;
 using Purgia.Core.SystemTools;
 using Purgia.Core.Util;
@@ -65,8 +64,7 @@ public sealed class PerformanceViewModel : PageViewModel
         WakeCommand = new AsyncCommand(WakeAsync, () => IsIdle && Selected is { Sleeping: true });
         TaskManagerCommand = new RelayCommand(() =>
         {
-            try { Process.Start(new ProcessStartInfo(SystemExe.Find("taskmgr.exe")) { UseShellExecute = true })?.Dispose(); }
-            catch (Exception ex) { Dialogs.Error(ex.Message); }
+            Dialogs.Open("taskmgr.exe");
         });
     }
 

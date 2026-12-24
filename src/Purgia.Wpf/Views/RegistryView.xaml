@@ -69,7 +69,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}" VerticalAlignment="Top" Margin="0,2,10,0" />
+                                        <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}" VerticalAlignment="Top" Margin="0,2,10,0" AutomationProperties.Name="{Binding Name}" />
                                         <StackPanel Grid.Column="1">
                                             <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
                                             <TextBlock Text="HKLM part requires admin" FontSize="11" Foreground="{DynamicResource WarningBrush}"
@@ -113,7 +113,7 @@
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center"
-                                              IsEnabled="{Binding NeedsAdmin, Converter={StaticResource InvBool}}" />
+                                              IsEnabled="{Binding NeedsAdmin, Converter={StaticResource InvBool}}" AutomationProperties.Name="{Binding Location}" />
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>

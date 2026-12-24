@@ -1,6 +1,6 @@
-using System.Diagnostics;
 using System.Windows;
 using Microsoft.Win32;
+using Purgia.Core.Util;
 
 namespace Purgia.Wpf.Services;
 
@@ -93,15 +93,26 @@ public static class Dialogs
         return ok == true ? dlg.FolderNames : Array.Empty<string>();
     }
 
+    /// <summary>The first items on lines of their own, then how many more there are</summary>
+    public static string List(IReadOnlyCollection<string> items, int max = 10) =>
+        string.Join("\n", items.Take(max)) + (items.Count > max ? $"\n… and {items.Count - max:N0} more" : "");
+
+    /// <summary>Opens a program, document or address and says when Windows cannot</summary>
+    public static void Open(string target, string args = "")
+    {
+        try { ProcessRunner.Open(target, args); }
+        catch (Exception ex) { Error(ex.Message); }
+    }
+
     /// <summary>Opens Explorer and selects the file/folder</summary>
     public static void ShowInExplorer(string path)
     {
         try
         {
             if (File.Exists(path) || Directory.Exists(path))
-                Process.Start(new ProcessStartInfo(Purgia.Core.Util.SystemExe.Find("explorer.exe"), $"/select,\"{path}\"") { UseShellExecute = true });
+                ProcessRunner.Open("explorer.exe", $"/select,\"{path}\"");
             else if (Path.GetDirectoryName(path) is { } dir && Directory.Exists(dir))
-                Process.Start(new ProcessStartInfo(Purgia.Core.Util.SystemExe.Find("explorer.exe"), $"\"{dir}\"") { UseShellExecute = true });
+                ProcessRunner.Open("explorer.exe", $"\"{dir}\"");
         }
         catch (Exception ex)
         {
@@ -114,7 +125,7 @@ public static class Dialogs
         try
         {
             Directory.CreateDirectory(path);
-            Process.Start(new ProcessStartInfo(Purgia.Core.Util.SystemExe.Find("explorer.exe"), $"\"{path}\"") { UseShellExecute = true });
+            ProcessRunner.Open("explorer.exe", $"\"{path}\"");
         }
         catch (Exception ex) { Error(ex.Message); }
     }

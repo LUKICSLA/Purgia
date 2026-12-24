@@ -106,8 +106,17 @@ public static class UnsavedWork
         return LengthPrefixed(d) ?? LongestUtf16(d);
     }
 
+    /// <summary>Every character can be shown; an emoji is a pair of two characters that belong together</summary>
+    private static bool Readable(string text)
+    {
+        for (int i = 0; i < text.Length; i++)
+            if (char.IsSurrogatePair(text, i)) i++;
+            else if (char.IsSurrogate(text[i]) || !Readable(text[i])) return false;
+        return true;
+    }
+
     private static bool Readable(char c) =>
-        c is '\r' or '\n' or '\t' || c >= ' ' && c < '\uFFFE' && !char.IsSurrogate(c) && !(c >= '\u0080' && c < '\u00A0');
+        c is '\r' or '\n' or '\t' || c >= ' ' && c < '\uFFFE' && !(c >= '\u0080' && c < '\u00A0');
 
     /// <summary>The tab text is stored as a ULEB128 character count followed by UTF-16 - the longest such run near the start</summary>
     private static string? LengthPrefixed(byte[] d)
@@ -126,7 +135,7 @@ public static class UnsavedWork
             }
             if (len < 1 || p + len * 2 > d.Length) continue;
             var text = Encoding.Unicode.GetString(d, p, (int)len * 2);
-            if (!text.All(Readable) || best is not null && text.Length <= best.Length) continue;
+            if (!Readable(text) || best is not null && text.Length <= best.Length) continue;
             best = text;
         }
         return best?.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", Environment.NewLine);
@@ -141,7 +150,13 @@ public static class UnsavedWork
             for (int i = parity; i + 1 < d.Length; i += 2)
             {
                 char c = (char)(d[i] | d[i + 1] << 8);
-                if (Readable(c)) { sb.Append(c); continue; }
+                if (char.IsHighSurrogate(c) && i + 3 < d.Length && (char)(d[i + 2] | d[i + 3] << 8) is var low && char.IsLowSurrogate(low))
+                {
+                    sb.Append(c).Append(low);
+                    i += 2;
+                    continue;
+                }
+                if (!char.IsSurrogate(c) && Readable(c)) { sb.Append(c); continue; }
                 if (sb.Length > best.Length) best = sb.ToString();
                 sb.Clear();
             }
@@ -156,9 +171,7 @@ public static class UnsavedWork
     {
         Directory.CreateDirectory(targetFolder);
         var name = RecoveryTarget.SafeName(item.SuggestedName); // it comes from inside the backup
-        var target = Path.Combine(targetFolder, name);
-        for (int i = 2; File.Exists(target); i++)
-            target = Path.Combine(targetFolder, $"{Path.GetFileNameWithoutExtension(name)} ({i}){Path.GetExtension(name)}");
+        var target = RecoveryTarget.FreePath(Path.Combine(targetFolder, name));
         if (item.IsNotepadTab) File.WriteAllText(target, NotepadText(item.Path) ?? "", new UTF8Encoding(true));
         else
         {

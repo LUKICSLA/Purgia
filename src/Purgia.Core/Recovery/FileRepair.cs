@@ -99,20 +99,6 @@ public static class FileRepair
 
     // ------------------------------------------------------------------ PNG
 
-    private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(i =>
-    {
-        uint c = (uint)i;
-        for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-        return c;
-    }).ToArray();
-
-    internal static uint Crc32(ReadOnlySpan<byte> data)
-    {
-        uint c = 0xFFFFFFFF;
-        foreach (var b in data) c = CrcTable[(c ^ b) & 0xFF] ^ (c >> 8);
-        return c ^ 0xFFFFFFFF;
-    }
-
     private static RepairResult? Png(byte[] d)
     {
         if (BinaryPrimitives.ReadUInt64BigEndian(d) != 0x89504E470D0A1A0AUL) return null;
@@ -130,7 +116,7 @@ public static class FileRepair
                 break;
             }
             uint crc = BinaryPrimitives.ReadUInt32BigEndian(d.AsSpan(pos + 8 + (int)len));
-            if (!type.All(char.IsAsciiLetter) || Crc32(d.AsSpan(pos + 4, 4 + (int)len)) != crc) break;
+            if (!type.All(char.IsAsciiLetter) || Crc32.Of(d.AsSpan(pos + 4, 4 + (int)len)) != crc) break;
             if (type == "IEND") return null; // complete
             var data = d.AsSpan(pos + 8, (int)len).ToArray();
             if (type == "IDAT") { idat.Write(data); idatCount++; }
@@ -174,7 +160,7 @@ public static class FileRepair
             Encoding.ASCII.GetBytes(type, body);
             data.CopyTo(body.AsSpan(4));
             output.Write(body);
-            BinaryPrimitives.WriteUInt32BigEndian(len, Crc32(body));
+            BinaryPrimitives.WriteUInt32BigEndian(len, Crc32.Of(body));
             output.Write(len);
         }
         foreach (var (type, data) in before) Chunk(type, data);
@@ -208,8 +194,9 @@ public static class FileRepair
             int nlen = BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(pos + 26)), xlen = BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(pos + 28));
             int dataStart = pos + 30 + nlen + xlen;
             if (nlen == 0 || dataStart > d.Length) { pos += 4; continue; }
-            found++;
             string name = ((flags & 0x800) != 0 ? Encoding.UTF8 : Encoding.Latin1).GetString(d, pos + 30, nlen);
+            if (name.EndsWith('/')) { pos = dataStart; continue; } // a folder has no content that could be lost
+            found++;
             int next = dataStart;
             if ((flags & 8) != 0)
             {
@@ -227,7 +214,7 @@ public static class FileRepair
             if (dataStart + csize > d.Length || usize > 512L << 20) { pos += 4; continue; }
 
             var content = Extract(d.AsSpan(dataStart, (int)csize), method, (int)usize);
-            if (content is not null && Crc32(content) == crc && !name.EndsWith('/'))
+            if (content is not null && Crc32.Of(content) == crc)
                 items.Add(new ZipItem(name, content, DosTime(date, time)));
             pos = Math.Max(next, pos + 4);
         }

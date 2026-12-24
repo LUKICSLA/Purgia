@@ -29,7 +29,7 @@
             <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding SearchCommand}" Content="Search" Margin="8,0,0,0" />
             <CheckBox DockPanel.Dock="Right" Content="Include older versions of existing files" IsChecked="{Binding IncludeOlder}"
                       VerticalAlignment="Center" Margin="12,0,0,0" />
-            <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" />
+            <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" AutomationProperties.Name="Choose folder" />
             <TextBox Text="{Binding Folder, UpdateSourceTrigger=PropertyChanged}" />
         </DockPanel>
 
@@ -38,7 +38,7 @@
                 <DataGridTemplateColumn Width="36" CanUserSort="False">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+                            <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" AutomationProperties.Name="{Binding Name}" />
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>

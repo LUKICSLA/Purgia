@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Purgia.Core.Util;
@@ -160,32 +159,16 @@ public static class SoftwareUpdates
 
     private static async Task<(int Code, string Text)> RunWingetAsync(string args, Action<string>? output, CancellationToken ct)
     {
-        var psi = new ProcessStartInfo("winget.exe", args)
-        {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-        };
-        using var p = new Process { StartInfo = psi };
-        var sb = new StringBuilder();
-        p.OutputDataReceived += (_, e) =>
-        {
-            if (e.Data is null) return;
-            lock (sb) sb.AppendLine(e.Data);
-            var line = e.Data.Contains('\r') ? e.Data[(e.Data.LastIndexOf('\r') + 1)..] : e.Data;
-            line = line.Trim();
-            // progress bars and spinner characters are not printed
-            if (line.Length < 2 || line.Any(c => c is '█' or '▒') || line is "-" or "\\" or "|" or "/") return;
-            output?.Invoke(line);
-            LiveLog.Info(line);
-        };
-        p.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) LiveLog.Warn(e.Data.Trim()); };
-        p.Start();
-        p.BeginOutputReadLine();
-        p.BeginErrorReadLine();
-        try { await p.WaitForExitAsync(ct); }
-        catch (OperationCanceledException) { try { p.Kill(true); } catch { } throw; }
-        p.WaitForExit();
-        return (p.ExitCode, sb.ToString());
+        var r = await ProcessRunner.RunAsync(SystemExe.Winget(), args, ct, Encoding.UTF8,
+            onOut: l =>
+            {
+                var line = l[(l.LastIndexOf('\r') + 1)..].Trim();
+                // progress bars and spinner characters are not printed
+                if (line.Length < 2 || line.Any(c => c is '█' or '▒')) return;
+                output?.Invoke(line);
+                LiveLog.Info(line);
+            },
+            onErr: l => { if (!string.IsNullOrWhiteSpace(l)) LiveLog.Warn(l.Trim()); });
+        return (r.Code, r.Out);
     }
 }

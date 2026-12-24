@@ -12,6 +12,29 @@ public static partial class ContentSearch
     [GeneratedRegex("<[^>]+>")]
     private static partial Regex Tags();
 
+    /// <summary>Finds the files that contain the text; what cannot be read or is too large is left out</summary>
+    /// <param name="hits">Filled during the search, so a cancelled one keeps what it found</param>
+    /// <param name="progress">Called before every file: what is read and the share done</param>
+    public static void Find(RecoveryVolume volume, IReadOnlyList<DeletedFile> files, string text, ISet<DeletedFile> hits, Action<string, double?>? progress, CancellationToken ct)
+    {
+        long total = files.Sum(f => f.Size), read = 0;
+        for (int i = 0; i < files.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var f = files[i];
+            progress?.Invoke($"{i + 1:N0} / {files.Count:N0} · {f.Name}", total > 0 ? (double)read / total : null);
+            read += f.Size;
+            if (!CanSearch(f)) continue;
+            try
+            {
+                if (Contains(volume.ReadContent(f, (int)f.Size), text)) hits.Add(f);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException) { }
+        }
+    }
+
+    public static bool CanSearch(DeletedFile f) => f.CanRecover && f.Size is > 0 and <= MaxBytes;
+
     public static bool Contains(byte[] data, string text)
     {
         if (string.IsNullOrWhiteSpace(text) || data.Length == 0) return false;

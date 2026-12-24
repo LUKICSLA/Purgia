@@ -204,6 +204,23 @@ public abstract partial class RecoveryVolume
         }
     }
 
+    /// <summary>Like <see cref="CreateImage"/>, but checks the space first and replaces an older image. A failed or cancelled one is deleted</summary>
+    public void SaveImage(string targetPath, ImageProgress progress, CancellationToken ct)
+    {
+        var old = new FileInfo(targetPath);
+        var root = Path.GetPathRoot(old.FullName)!;
+        long free = new DriveInfo(root).AvailableFreeSpace + (old.Exists ? old.Length : 0);
+        if (free < ImageLength)
+            throw new IOException($"Not enough space on {root}: the image needs {ByteSize.Format(ImageLength)}, free is {ByteSize.Format(free)}.");
+        if (old.Exists) old.Delete(); // only now: the drive could be opened and there is room, an older image may be the only copy
+        try { CreateImage(targetPath, progress, ct); }
+        catch
+        {
+            try { File.Delete(targetPath); } catch { }
+            throw;
+        }
+    }
+
     /// <summary>Sector copy of the volume; unreadable sectors become zeros and are listed in "*.badsectors.txt"</summary>
     public void CreateImage(string targetPath, ImageProgress progress, CancellationToken ct)
     {

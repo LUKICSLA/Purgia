@@ -1,0 +1,10 @@
+<Project>
+  <!-- Shared by all projects. The version stays in Purgia.Wpf.csproj, the release scripts read it there -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Authors>Lukáš "LUKI" Maár</Authors>
+    <Product>Purgia</Product>
+  </PropertyGroup>
+</Project>

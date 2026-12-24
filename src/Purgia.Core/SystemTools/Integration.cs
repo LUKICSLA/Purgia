@@ -1,10 +1,4 @@
-using System.Diagnostics;
-using System.Security;
-using System.Security.Principal;
-using System.Text;
 using Microsoft.Win32;
-using Purgia.Core.Cleaning;
-using Purgia.Core.IO;
 using Purgia.Core.Util;
 
 namespace Purgia.Core.SystemTools;

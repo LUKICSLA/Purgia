@@ -288,7 +288,7 @@
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
                                             <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center"
-                                                      IsEnabled="{Binding IsProtected, Converter={StaticResource InvBool}}" />
+                                                      IsEnabled="{Binding IsProtected, Converter={StaticResource InvBool}}" AutomationProperties.Name="{Binding Name}" />
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>

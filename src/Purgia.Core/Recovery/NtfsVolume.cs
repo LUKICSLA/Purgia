@@ -27,26 +27,22 @@ public sealed class NtfsVolume : RecoveryVolume
     protected override void Init()
     {
         var boot = ReadRaw(0, 512);
-        if (Encoding.ASCII.GetString(boot, 3, 8) != "NTFS    ")
+        if (!NtfsBoot.IsNtfs(boot))
             throw new InvalidDataException("The volume is not NTFS.");
 
-        BytesPerSector = BinaryPrimitives.ReadUInt16LittleEndian(boot.AsSpan(0x0B));
-        int spc = boot[0x0D];
-        int sectorsPerCluster = spc <= 0x80 ? spc : 1 << (256 - spc);
-        ClusterSize = BytesPerSector * sectorsPerCluster;
-        TotalSectors = BinaryPrimitives.ReadInt64LittleEndian(boot.AsSpan(0x28));
-        TotalClusters = TotalSectors / Math.Max(1, sectorsPerCluster);
-        MftLcn = BinaryPrimitives.ReadInt64LittleEndian(boot.AsSpan(0x30));
-        sbyte cpr = (sbyte)boot[0x40];
-        RecordSize = cpr > 0 ? cpr * ClusterSize : 1 << -cpr;
-        if (BytesPerSector is < 512 or > 4096 || !int.IsPow2(BytesPerSector) || sectorsPerCluster is <= 0 or > 4096 || !int.IsPow2(sectorsPerCluster)
-            || RecordSize < 512 || RecordSize > 65536 || TotalSectors <= 0 || TotalSectors > long.MaxValue / 2 / BytesPerSector || MftLcn <= 0 || MftLcn >= TotalClusters)
-            throw new InvalidDataException("Invalid NTFS boot sector.");
+        var b = NtfsBoot.Parse(boot) ?? throw new InvalidDataException("Invalid NTFS boot sector.");
+        BytesPerSector = b.BytesPerSector;
+        ClusterSize = b.ClusterSize;
+        TotalSectors = b.Sectors;
+        TotalClusters = b.Sectors / b.SectorsPerCluster;
+        MftLcn = b.MftLcn;
+        RecordSize = b.RecordSize;
+        if (RecordSize is < 512 or > 65536) throw new InvalidDataException("Invalid NTFS boot sector.");
         DataOffset = 0;
 
         // record 0 = $MFT - it tells us where on the disk the MFT lives
         var rec0 = ReadRaw(MftLcn * ClusterSize, RecordSize);
-        if (!ApplyFixups(rec0, BytesPerSector)) throw new InvalidDataException("Corrupted $MFT record.");
+        if (!ApplyFixups(rec0)) throw new InvalidDataException("Corrupted $MFT record.");
         var data = FindAttribute(rec0, 0x80, unnamedOnly: true) ?? throw new InvalidDataException("$MFT has no $DATA attribute.");
         _mftRuns = DecodeRuns(rec0, data.Offset);
         _mftSize = BinaryPrimitives.ReadInt64LittleEndian(rec0.AsSpan(data.Offset + 0x30));
@@ -59,24 +55,7 @@ public sealed class NtfsVolume : RecoveryVolume
 
     // ------------------------------------------------------------------ record structure
 
-    internal static bool ApplyFixups(byte[] rec, int bytesPerSector)
-    {
-        if (rec.Length < 48 || rec[0] != 'F' || rec[1] != 'I' || rec[2] != 'L' || rec[3] != 'E') return false;
-        int usaOffset = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(4));
-        int usaCount = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(6));
-        if (usaOffset + usaCount * 2 > rec.Length || usaCount < 2) return false;
-        ushort usn = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(usaOffset));
-        const int stride = 512;
-        for (int i = 1; i < usaCount; i++)
-        {
-            int pos = i * stride - 2;
-            if (pos + 2 > rec.Length) break;
-            if (BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(pos)) != usn) return false; // torn/corrupted record
-            rec[pos] = rec[usaOffset + i * 2];
-            rec[pos + 1] = rec[usaOffset + i * 2 + 1];
-        }
-        return true;
-    }
+    internal static bool ApplyFixups(byte[] rec) => NtfsRecord.IsFile(rec) && NtfsRecord.Fix(rec);
 
     internal readonly record struct AttrRef(int Offset, bool NonResident);
 
@@ -93,16 +72,11 @@ public sealed class NtfsVolume : RecoveryVolume
 
     internal static IEnumerable<int> Attributes(byte[] rec)
     {
-        int off = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x14));
-        int guard = 0;
-        while (off > 0 && off + 8 <= rec.Length && guard++ < 64)
+        int off = NtfsRecord.FirstAttribute(rec);
+        for (int guard = 0; guard < 512 && NtfsRecord.Attribute(rec, off, out _, out int length); guard++)
         {
-            uint type = BinaryPrimitives.ReadUInt32LittleEndian(rec.AsSpan(off));
-            if (type == 0xFFFFFFFF) yield break;
-            int len = BinaryPrimitives.ReadInt32LittleEndian(rec.AsSpan(off + 4));
-            if (len <= 0 || off + len > rec.Length) yield break;
             yield return off;
-            off += len;
+            off += length;
         }
     }
 
@@ -110,31 +84,9 @@ public sealed class NtfsVolume : RecoveryVolume
     internal static List<(long Lcn, long Length)> DecodeRuns(byte[] rec, int attrOffset)
     {
         var runs = new List<(long, long)>();
-        int p = attrOffset + BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(attrOffset + 0x20));
-        int end = attrOffset + BinaryPrimitives.ReadInt32LittleEndian(rec.AsSpan(attrOffset + 4));
-        long lcn = 0;
-        while (p < end && rec[p] != 0)
-        {
-            int lenBytes = rec[p] & 0x0F, offBytes = rec[p] >> 4;
-            p++;
-            if (lenBytes == 0 || lenBytes > 8 || offBytes > 8 || p + lenBytes + offBytes > end) break;
-            long length = 0;
-            for (int i = 0; i < lenBytes; i++) length |= (long)rec[p + i] << (8 * i);
-            p += lenBytes;
-            if (length is <= 0 or > 1L << 40) break; // damaged
-            if (offBytes == 0)
-            {
-                runs.Add((-1, length));
-                continue;
-            }
-            long delta = 0;
-            for (int i = 0; i < offBytes; i++) delta |= (long)rec[p + i] << (8 * i);
-            if ((rec[p + offBytes - 1] & 0x80) != 0) delta -= 1L << (8 * offBytes); // sign
-            p += offBytes;
-            lcn += delta;
-            if (lcn < 0) break; // damaged
-            runs.Add((lcn, length));
-        }
+        int size = Math.Min(BinaryPrimitives.ReadInt32LittleEndian(rec.AsSpan(attrOffset + 4)), rec.Length - attrOffset);
+        var reader = new NtfsRuns(rec.AsSpan(attrOffset, size));
+        while (reader.Next(out long lcn, out long length)) runs.Add((lcn, length));
         return runs;
     }
 
@@ -175,7 +127,7 @@ public sealed class NtfsVolume : RecoveryVolume
             {
                 if (lcn < 0) return null;
                 var rec = ReadRaw(lcn * ClusterSize + (offset - vcnByte), RecordSize);
-                return ApplyFixups(rec, BytesPerSector) ? rec : null;
+                return ApplyFixups(rec) ? rec : null;
             }
             vcnByte += runBytes;
         }
@@ -272,7 +224,7 @@ public sealed class NtfsVolume : RecoveryVolume
 
     private void ParseRecord(byte[] rec, long recNo, ScanState st, int maxResults)
     {
-        if (!ApplyFixups(rec, BytesPerSector)) return;
+        if (!ApplyFixups(rec)) return;
         ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(rec.AsSpan(0x16));
         bool inUse = (flags & 1) != 0, isDir = (flags & 2) != 0;
 
