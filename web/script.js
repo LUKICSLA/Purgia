@@ -370,6 +370,12 @@
       if (!exe) return;
       document.querySelectorAll("[data-dl]").forEach(a => { a.href = exe.browser_download_url; });
       document.getElementById("size").textContent = `· ${(exe.size / 1048576).toFixed(0)} MB`;
+      document.getElementById("hashcmd").textContent = `Get-FileHash .\\${exe.name} -Algorithm SHA256`;
+      if (/\.msi$/i.test(exe.name)) return;
+      // the page describes the .msi, Setup.exe installs elsewhere
+      EN["dl.sub"] = "Windows 10 (1607+) or 11, 64-bit. Needs no admin rights to install and no .NET, and updates itself.";
+      SK["dl.sub"] = "Windows 10 (1607+) alebo 11, 64-bit. Na inštaláciu netreba admin práva ani .NET a aktualizuje sa sama.";
+      document.querySelector('[data-i18n="dl.sub"]').textContent = dict()["dl.sub"];
     })
     .catch(() => { /* offline or rate-limited - links still point to the Releases page */ });
 
