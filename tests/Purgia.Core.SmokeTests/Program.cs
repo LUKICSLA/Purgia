@@ -27,6 +27,7 @@ Log.Enabled = false;
 var root = Path.Combine(Path.GetTempPath(), "purgia_smoke_" + Guid.NewGuid().ToString("N")[..8]);
 Directory.CreateDirectory(root);
 string P(params string[] parts) => Path.Combine(new[] { root }.Concat(parts).ToArray());
+MoveJournal.Folder = P("moves");
 void Mk(string path, int bytes = 10, DateTime? mtime = null, byte fill = 1)
 {
     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -964,6 +965,36 @@ try
         var oldMemory = System.Text.Json.JsonSerializer.Deserialize<AdvisorMemory>("{}")!;
         Check(Advisor.Evaluate(new AdviceInputs { StartupEnabled = 12 }, oldMemory, DateTime.UtcNow).Items.Count == 1, "empty memory of recommendations works");
         Check(AppFolders.Settings != AppFolders.Data && Path.IsPathFullyQualified(AppFolders.Data), "data folders");
+
+        // Setup.exe deletes its folder, so the data of older versions moves out of it
+        var oldData = Path.Combine(Path.GetTempPath(), "purgia_data_" + Guid.NewGuid().ToString("N"));
+        string OldAt(string p) => Path.Combine(oldData, "Purgia", p.Replace('/', Path.DirectorySeparatorChar));
+        string NewAt(string p) => Path.Combine(oldData, "PurgiaData", p.Replace('/', Path.DirectorySeparatorChar));
+        void Put(string file, string text) { Directory.CreateDirectory(Path.GetDirectoryName(file)!); File.WriteAllText(file, text); }
+        foreach (var p in new[] { "registry-backups/a.reg", "logs/1.log", "snapshots/s.json", "activity.json", "current/Purgia.exe", "Update.exe" }) Put(OldAt(p), "old");
+        Check(AppFolders.MoveData(OldAt(""), NewAt("")) && new[] { "registry-backups/a.reg", "logs/1.log", "snapshots/s.json", "activity.json" }.All(p => File.Exists(NewAt(p)) && !File.Exists(OldAt(p)))
+              && File.Exists(OldAt("current/Purgia.exe")) && File.Exists(OldAt("Update.exe")) && !Directory.Exists(NewAt("current")), "backups, logs and history move out of the program folder, the program stays");
+        Check(!AppFolders.MoveData(OldAt(""), NewAt("")), "the second start has nothing to move");
+        Put(OldAt("registry-backups/a.reg"), "newer"); Put(OldAt("registry-backups/sub/b.reg"), "b"); Put(OldAt("activity.json"), "newer");
+        AppFolders.MoveData(OldAt(""), NewAt(""));
+        Check(File.ReadAllText(NewAt("registry-backups/a.reg")) == "old" && File.ReadAllText(OldAt("registry-backups/a.reg")) == "newer" && File.Exists(NewAt("registry-backups/sub/b.reg"))
+              && File.ReadAllText(NewAt("activity.json")) == "old", "an existing file is never overwritten, the rest is added");
+        Directory.Delete(oldData, true);
+
+        // tasks removed by the uninstall of the old version
+        var noteFile = RemovedTasks.FilePath;
+        RemovedTasks.FilePath = Path.Combine(oldData, "removed-tasks.txt");
+        RemovedTasks.Remember(cleanup: false, defrag: false);
+        Check(!File.Exists(RemovedTasks.FilePath), "nothing removed, nothing noted");
+        RemovedTasks.Remember(cleanup: true, defrag: true);
+        RemovedTasks.Remember(cleanup: false, defrag: false); // a second installer finds no tasks any more
+        Check(RemovedTasks.HasCleanup && RemovedTasks.HasDefrag, "the note survives a second installer");
+        RemovedTasks.ForgetCleanup();
+        Check(!RemovedTasks.HasCleanup && RemovedTasks.HasDefrag, "each task is restored on its own");
+        RemovedTasks.ForgetDefrag();
+        Check(!File.Exists(RemovedTasks.FilePath), "the note is gone when everything is back");
+        Directory.Delete(oldData, true);
+        RemovedTasks.FilePath = noteFile;
     }
 
     Console.WriteLine("Recommendations:");
@@ -1215,6 +1246,13 @@ try
     var codeFile = code is null ? "" : Purgia.Core.Recovery.UnsavedWork.Restore(code, outDir);
     Check(File.Exists(tabFile) && File.ReadAllText(tabFile).Replace("\r", "") == "Shopping list\nmilk\nbread" && File.ReadAllText(codeFile) == "console.log('rescued');",
           "unsaved work restored: Notepad text extracted, editor header removed");
+    Directory.CreateDirectory(P("uw", "evil", "Code", "Backups", "1", "file"));
+    File.WriteAllText(P("uw", "evil", "Code", "Backups", "1", "file", "abc"), "vscode-remote://ssh/home/a/..%2F..%2Foutside.bat {}\nhello");
+    var evil = Purgia.Core.Recovery.UnsavedWork.Find(P("uw", "evil"), P("uw", "none"), P("uw", "none"), default).Single();
+    var evilFile = Purgia.Core.Recovery.UnsavedWork.Restore(evil, outDir);
+    var evilDirect = Purgia.Core.Recovery.UnsavedWork.Restore(evil with { SuggestedName = "../../up.txt" }, outDir);
+    Check(evil is { SuggestedName: "outside.bat", IsText: true } && Path.GetDirectoryName(evilFile) == outDir && Path.GetDirectoryName(evilDirect) == outDir,
+          "unsaved work: a name with folders in it stays inside the chosen folder");
 
     var source = new byte[20 << 20];
     new Random(7).NextBytes(source);
@@ -1238,6 +1276,23 @@ try
     Array.Clear(expectedImg, (int)badStart, 3 * 512);
     Check(badRanges.Count == 1 && badRanges[0] == (badStart, 3 * 512) && ipr.BadSectors == 3 && img.AsSpan().SequenceEqual(expectedImg),
           "rescue imaging: bad area skipped then read sector by sector, flaky sector retried, only dead sectors zeroed");
+    int goneReads = 0;
+    using var goneImage = new MemoryStream();
+    var goneRanges = Purgia.Core.Recovery.ImageRescue.Copy((off, dst) =>
+    {
+        goneReads++;
+        if (off >= 8L << 20) return Purgia.Core.Recovery.ImageRescue.Gone;
+        source.AsSpan((int)off, dst.Length).CopyTo(dst);
+        return dst.Length;
+    }, 1L << 30, 512, goneImage, new Purgia.Core.Recovery.ImageProgress(), default);
+    Check(goneReads < 20 && goneImage.Length == 1L << 30 && goneRanges.Count == 1 && goneRanges[0] == (8L << 20, (1L << 30) - (8L << 20)),
+          $"rescue imaging: a drive that is gone is not asked forever ({goneReads} reads)");
+    Check(Purgia.Core.Recovery.RecoveryTarget.IsOnSource("D:", @"D:\Saved", null) && !Purgia.Core.Recovery.RecoveryTarget.IsOnSource("D:", @"E:\Saved", null)
+          && Purgia.Core.Recovery.RecoveryTarget.IsOnSource(@"\\.\PhysicalDrive1@1048576", @"E:\Saved", new[] { 0, 1 })
+          && !Purgia.Core.Recovery.RecoveryTarget.IsOnSource(@"\\.\PhysicalDrive1@1048576", @"E:\Saved", new[] { 10 })
+          && Purgia.Core.Recovery.RecoveryTarget.IsOnSource(@"\\.\PhysicalDrive1@1048576", @"E:\Saved", null)
+          && !Purgia.Core.Recovery.RecoveryTarget.IsOnSource(@"\\.\PhysicalDrive1@1048576", @"\\nas\share", null)
+          && !Purgia.Core.Recovery.RecoveryTarget.IsOnSource(@"E:\old.img", @"E:\Saved", new[] { 0 }), "recovery: saving to the searched disk is noticed, also for a lost partition");
 
     Console.WriteLine("Driver updates:");
     var drvUpdates = Purgia.Core.SystemTools.DriverUpdates.ParseUpdates("""
@@ -1395,6 +1450,167 @@ try
     Check(piAll is { HasLocation: false, Camera: "", HasMetadata: false } && noAll!.AsSpan(noAll.Length - scan.Length).SequenceEqual(scan),
           "all metadata removed losslessly");
 
+    // what hides behind the picture, and metadata that is longer than the first part of the file
+    bool Located(byte[] d) => Purgia.Core.Analysis.PhotoMetadata.Inspect(d, "x.jpg", d.Length, DateTime.UtcNow) is { HasLocation: true };
+    var mpf = Cat(new byte[] { 0xFF, 0xE2, 0, 6 }, Ascii("MPF\0"));
+    var head = photo[..^scan.Length];
+    var twoPictures = Cat(head, mpf, scan, photo);
+    var secondOnly = Cat(noLoc![..^scan.Length], mpf, scan, photo);
+    var two1 = Purgia.Core.Analysis.PhotoMetadata.RemoveLocation(twoPictures);
+    var two2 = Purgia.Core.Analysis.PhotoMetadata.RemoveAll(twoPictures);
+    Check(Located(secondOnly) && two1 is not null && two1.Length == twoPictures.Length && !Located(two1) && !Located(two1[^photo.Length..])
+          && Purgia.Core.Analysis.PhotoMetadata.RemoveLocation(two1) is null, "location of a second picture inside the photo is found and removed in place");
+    Check(two2 is not null && two2.AsSpan().SequenceEqual(noAll), "removing all metadata also removes the pictures behind the photo");
+    var twoFile = P("photo2.jpg");
+    File.WriteAllBytes(twoFile, secondOnly);
+    Check(Purgia.Core.Analysis.PhotoMetadata.Inspect(twoFile) is { HasLocation: true } && Purgia.Core.Analysis.PhotoMetadata.Apply(twoFile, false)
+          && Purgia.Core.Analysis.PhotoMetadata.Inspect(twoFile) is { HasLocation: false } && Directory.GetFiles(root, "photo2*").Length == 1, "second picture: the file on the disk");
+
+    var video = Cat(Le32(0), Ascii("ftypmp42"), new byte[] { 0, 26, 0xA9 }, Ascii("xyz"), new byte[] { 0, 18, 0x15, 0xC7 }, Ascii("+48.1500+017.1100/"), Ascii("frames 123"));
+    var motion = Cat(noLoc, video);
+    var still = Purgia.Core.Analysis.PhotoMetadata.RemoveLocation(motion);
+    Check(Located(motion) && still is not null && still.Length == motion.Length && !Located(still) && System.Text.Encoding.Latin1.GetString(still).Contains("+00.0000+000.0000/frames 123"),
+          "location in the video of a motion photo is blanked, the video stays");
+    byte[] XmpSegment(string xml)
+    {
+        var body = Cat(Ascii("http://ns.adobe.com/xap/1.0/\0"), Ascii(xml));
+        return Cat(new byte[] { 0xFF, 0xE1, (byte)((body.Length + 2) >> 8), (byte)(body.Length + 2) }, body);
+    }
+    var xmpPhoto = Cat(new byte[] { 0xFF, 0xD8 }, XmpSegment("<x:xmpmeta><rdf:Description exif:GPSLatitude=\"48,9N\" exif:GPSLongitude=\"17,6E\" xmp:Rating=\"5\"/><exif:GPSAltitude>12</exif:GPSAltitude></x:xmpmeta>"), scan);
+    var xmpNoLoc = Purgia.Core.Analysis.PhotoMetadata.RemoveLocation(xmpPhoto);
+    Check(Located(xmpPhoto) && xmpNoLoc is not null && xmpNoLoc.Length == xmpPhoto.Length && !Located(xmpNoLoc)
+          && System.Text.Encoding.Latin1.GetString(xmpNoLoc) is var xt && !xt.Contains("GPS") && xt.Contains("xmp:Rating=\"5\""), "location in XMP is blanked, the rating stays");
+    var filler = Cat(new byte[] { 0xFF, 0xE2, 0xFF, 0xFF }, new byte[65533]);
+    var longFile = P("long.jpg");
+    File.WriteAllBytes(longFile, Cat(new[] { new byte[] { 0xFF, 0xD8 }, app1 }.Concat(Enumerable.Repeat(filler, 17)).Append(scan).ToArray()));
+    Check(Purgia.Core.Analysis.PhotoMetadata.Inspect(longFile) is { HasLocation: true }, "a photo with more than 1 MB of metadata is listed");
+    var album = Cat(Enumerable.Repeat(noLoc, 299).Append(photo).ToArray());
+    var albumTime = System.Diagnostics.Stopwatch.StartNew();
+    var albumClean = Purgia.Core.Analysis.PhotoMetadata.RemoveLocation(album);
+    Check(Located(album) && albumClean is not null && albumClean.Length == album.Length && !Located(albumClean) && albumTime.Elapsed.TotalSeconds < 10,
+          "a file with 300 pictures in a row is read once, not again for every picture");
+    using (var bomb = new MemoryStream())
+    {
+        using (var z = new System.IO.Compression.ZLibStream(bomb, System.IO.Compression.CompressionLevel.Fastest, true))
+            for (int i = 0; i < 100; i++) z.Write(new byte[1 << 20]);
+        bomb.Position = 0;
+        bool tooBig = false;
+        try { using var z = new System.IO.Compression.ZLibStream(bomb, System.IO.Compression.CompressionMode.Decompress); Purgia.Core.Analysis.DocumentMetadata.ReadLimited(z); }
+        catch (InvalidDataException) { tooBig = true; }
+        File.WriteAllText(P("numbers.pdf"), "%PDF-1.4\n1 0 obj << /Type /ObjStm /N 1 /First 99999999999 /Filter /FlateDecode >> stream\nx\nendstream endobj\ntrailer << /Info 99999999999 0 R /Info 5 0 R >>\n%%EOF");
+        Check(Purgia.Core.Analysis.DocumentMetadata.Inspect(P("numbers.pdf")) is { Error: null }, "PDF with impossible numbers does not stop the search");
+        Check(tooBig, "metadata that unpacks into a huge amount of data is refused");
+    }
+
+    Console.WriteLine("Documents with unusual metadata:");
+    var bomDoc = P("bom.docx");
+    using (var za = System.IO.Compression.ZipFile.Open(bomDoc, System.IO.Compression.ZipArchiveMode.Create))
+    using (var s = za.CreateEntry("docProps/core.xml").Open())
+        s.Write(Cat(new byte[] { 0xEF, 0xBB, 0xBF }, Ascii("<?xml version=\"1.0\" encoding=\"utf-8\"?><cp xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:creator>Jana</dc:creator></cp>")));
+    bool bomSeen = Purgia.Core.Analysis.DocumentMetadata.Inspect(bomDoc) is { HasPersonal: true };
+    Check(bomSeen && Purgia.Core.Analysis.DocumentMetadata.Clean(bomDoc).Changed && Purgia.Core.Analysis.DocumentMetadata.Inspect(bomDoc) is { HasPersonal: false },
+          "docx whose properties start with a byte order mark");
+
+    var refPdf = P("ref.pdf");
+    File.WriteAllText(refPdf, "%PDF-1.4\n1 0 obj\n<< /Author 2 0 R /Creator 4 0 R /Title (x) >>\nendobj\n2 0 obj\n(Jana \\(N\\) Nova)\nendobj\n4 0 obj <4A616E61>\nendobj\n12 0 obj\n(other)\nendobj\ntrailer << /Info 1 0 R >>\n%%EOF");
+    long refLength = new FileInfo(refPdf).Length;
+    bool refSeen = Purgia.Core.Analysis.DocumentMetadata.Inspect(refPdf) is { HasPersonal: true };
+    var refClean = Purgia.Core.Analysis.DocumentMetadata.Clean(refPdf);
+    var refText = File.ReadAllText(refPdf);
+    Check(refSeen && refClean.Changed && !refText.Contains("Jana") && !refText.Contains("4A616E61") && refText.Contains("(other)") && new FileInfo(refPdf).Length == refLength
+          && Purgia.Core.Analysis.DocumentMetadata.Inspect(refPdf) is { HasPersonal: false }, "pdf author stored as an object of its own is found and blanked");
+
+    byte[] Flate(string text)
+    {
+        using var ms = new MemoryStream();
+        using (var z = new System.IO.Compression.ZLibStream(ms, System.IO.Compression.CompressionLevel.Optimal, true)) z.Write(Ascii(text));
+        return ms.ToArray();
+    }
+    byte[] XmpPdf(byte[] packed, string filter) => Cat(Ascii($"%PDF-1.5\n3 0 obj\n<< /Type /Metadata /Subtype /XML /Filter {filter} /Length {packed.Length} >>\nstream\n"), packed, Ascii("\nendstream\nendobj\n%%EOF"));
+    var packedXmp = Flate("<x:xmpmeta xmlns:x='a'><dc:creator xmlns:dc='http://purl.org/dc/elements/1.1/'>Jana Nova</dc:creator></x:xmpmeta>");
+    var xmpPdf = P("xmp.pdf");
+    File.WriteAllBytes(xmpPdf, XmpPdf(packedXmp, "/FlateDecode"));
+    long xmpLength = new FileInfo(xmpPdf).Length;
+    bool packedSeen = Purgia.Core.Analysis.DocumentMetadata.Inspect(xmpPdf) is { HasPersonal: true };
+    var packedClean = Purgia.Core.Analysis.DocumentMetadata.Clean(xmpPdf);
+    Check(packedSeen && packedClean.Changed && new FileInfo(xmpPdf).Length == xmpLength && Purgia.Core.Analysis.DocumentMetadata.Inspect(xmpPdf) is { HasPersonal: false },
+          "pdf with compressed XMP is read and cleaned " + packedClean);
+    File.WriteAllBytes(xmpPdf, XmpPdf(Ascii("something"), "/LZWDecode"));
+    Check(Purgia.Core.Analysis.DocumentMetadata.Inspect(xmpPdf) is { Warnings.Count: > 0 }, "pdf metadata Purgia cannot read is said, not passed over");
+    var lockedDoc = P("readonly.pdf");
+    File.WriteAllText(lockedDoc, "old");
+    File.SetAttributes(lockedDoc, FileAttributes.ReadOnly);
+    bool readOnlyKept = false;
+    try { SafeReplace.Write(lockedDoc, Ascii("new")); } catch (UnauthorizedAccessException) { readOnlyKept = true; }
+    File.SetAttributes(lockedDoc, FileAttributes.Normal);
+    Check(readOnlyKept && File.ReadAllText(lockedDoc) == "old" && !File.Exists(SafeReplace.TempFor(lockedDoc)), "a read-only file is not replaced and no temporary file stays");
+
+    Console.WriteLine("Unfinished work of an earlier run:");
+    var wipeRoot = P("wiperoot");
+    string Unfinished(string name, params string[] files)
+    {
+        var d = Path.Combine(wipeRoot, name);
+        foreach (var f in files) Mk(Path.Combine(d, f), 2000);
+        return d;
+    }
+    var restA = Unfinished("PurgiaWipe_ab12cd34", "00000.tmp", "00001.tmp");
+    var restB = Unfinished("PurgiaWipe_zz12cd34", "00000.tmp", "photo.jpg");
+    var restC = Unfinished("PurgiaWipe_my backup", "00000.tmp");
+    Check(Wiper.RemoveUnfinished(wipeRoot) == 0 && Directory.Exists(restA), "an erase that is just starting is left alone");
+    if (OperatingSystem.IsWindows())
+    {
+        foreach (var d in new[] { restA, restB, restC }) Directory.SetCreationTimeUtc(d, DateTime.UtcNow.AddHours(-1));
+        using (new FileStream(Path.Combine(restA, "wipe.lock"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            Check(Wiper.RemoveUnfinished(wipeRoot) == 0 && Directory.Exists(restA), "an erase that is running is left alone");
+        Check(Wiper.RemoveUnfinished(wipeRoot) == 4000, "the rest of an interrupted free space erase is removed");
+    }
+    Check(File.Exists(Path.Combine(restB, "photo.jpg")) && File.Exists(Path.Combine(restC, "00000.tmp")), "folders with other files or names are never removed");
+
+    var cipher = P("cipher");
+    Mk(Path.Combine(cipher, "EFSTMPWP", "fil1A2B.tmp"), 100);
+    SystemToolCatalog.RemoveCipherFiles(cipher);
+    Mk(Path.Combine(cipher, "2", "EFSTMPWP", "mine.txt"), 100);
+    SystemToolCatalog.RemoveCipherFiles(Path.Combine(cipher, "2"));
+    Check(!Directory.Exists(Path.Combine(cipher, "EFSTMPWP")) && File.Exists(Path.Combine(cipher, "2", "EFSTMPWP", "mine.txt")), "files of a cancelled cipher /w are removed, others stay");
+    Check(SystemToolCatalog.Build().Single(t => t.Id == "wu.deep").Finally.Count == 2, "Windows Update services are started again in any case");
+
+    string MoveNote(bool back, string name) { var o = P("mv", name); MoveJournal.Start(back, o, o + "-target").LeaveForTest(); return o; }
+    Mk(Path.Combine(P("mv", "a.purgia-moving"), "x"), 10);      // renamed, no link yet
+    Mk(Path.Combine(P("mv", "a-target"), "x"), 10);
+    var mvA = MoveNote(false, "a");
+    Mk(Path.Combine(P("mv", "b.purgia-returning"), "x"), 10);   // link removed, copy not renamed yet
+    Mk(Path.Combine(P("mv", "b-target.purgia-moving"), "x"), 10);
+    var mvB = MoveNote(true, "b");
+    Mk(Path.Combine(P("mv", "c"), "x"), 10);                    // still copying
+    Mk(Path.Combine(P("mv", "c-target"), "half"), 10);
+    var mvC = MoveNote(false, "c");
+    var undone = MoveJournal.Recover();
+    Check(undone.Count == 3 && File.Exists(Path.Combine(mvA, "x")) && File.Exists(Path.Combine(mvB, "x")) && File.Exists(Path.Combine(mvC, "x"))
+          && undone.Count(u => u.Returned is not null) == 1 && undone.All(u => u.Moved is null), "interrupted moves: every folder is back where programs look for it");
+    Check(Directory.Exists(P("mv", "a-target")) && Directory.Exists(P("mv", "b-target.purgia-moving")) && Directory.Exists(P("mv", "c-target"))
+          && MoveJournal.Recover().Count == 0, "interrupted moves: nothing is deleted, and it is reported once");
+    using (MoveJournal.Start(false, P("mv", "d"), P("mv", "d-target")))
+        Check(!OperatingSystem.IsWindows() || MoveJournal.Recover().Count == 0, "a move that is running is left alone");
+
+    Console.WriteLine("Other fixes:");
+    var older = new[] { ("Python 3.10.4 (64-bit)", "3.10.4150.0") };
+    var pyDir = P("pydl");
+    Mk(Path.Combine(pyDir, "python-3.14.0-installer.exe"), 3000, dlOld);
+    Mk(Path.Combine(pyDir, "python-3.10.4-installer.exe"), 3000, dlOld);
+    var pyTidy = Purgia.Core.Analysis.DownloadsTidy.Find(pyDir, older.Select(o => o.Item1), default, versions: older).Select(t => Path.GetFileName(t.Path)).ToList();
+    Check(pyTidy.Count == 1 && pyTidy[0].Contains("3.10.4"), $"downloads tidy: an installer newer than the installed program is kept ({string.Join(", ", pyTidy)})");
+    Version? V(string s) => Purgia.Core.Analysis.DownloadsTidy.VersionIn(s);
+    Check(V("VSCodeUserSetup-x64-1.95.2") == new Version(1, 95, 2) && V("setup") is null && !Purgia.Core.Analysis.DownloadsTidy.IsNewer(V("3.14.0"), [V("3.14")])
+          && !Purgia.Core.Analysis.DownloadsTidy.IsNewer(V("3.14"), [V("3.10"), V("3.14.1")]) && !Purgia.Core.Analysis.DownloadsTidy.IsNewer(V("3.14"), [V("3.10"), null]), "versions of installers");
+    Check(!Leftovers.OwnsFileType("AudioCD", 1, 1) && !Leftovers.OwnsFileType("SomeType", 1, 2) && Leftovers.OwnsFileType("VLC.mp3", 2, 2), "a file type of Windows is never a leftover as a whole");
+    const string taskXml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Principals><Principal><UserId>S-1-5-21-1</UserId></Principal></Principals></Task>";
+    Check(AutoClean.RunsAs(taskXml, "S-1-5-21-1", @"PC\a") && !AutoClean.RunsAs(taskXml, "S-1-5-21-2", @"PC\b") && !AutoClean.RunsAs("", "S-1-5-21-1", ""), "an old shared task belongs only to the user it runs as");
+    var blockedSettings = P("settings-blocked");
+    Directory.CreateDirectory(Path.Combine(blockedSettings, "settings.json"));
+    SettingsStore.SaveChanges(new AppSettings(), new AppSettings(), out bool savedOk, Path.Combine(blockedSettings, "ok.json"));
+    SettingsStore.SaveChanges(new AppSettings(), new AppSettings(), out bool savedBad, Path.Combine(blockedSettings, "settings.json"));
+    Check(savedOk && !savedBad, "settings that could not be saved are reported");
+
     Console.WriteLine("Recycle Bin names, lost partitions, thumbnail cache, content search:");
     byte[] IFileV2(string path, long size)
     {
@@ -1446,6 +1662,44 @@ try
           && parts[1] is { FileSystem: "FAT32", Offset: 3 << 20, InTable: false } && parts[1].Source == diskPath + "@3145728"
           && Purgia.Core.Recovery.RecoveryVolume.ParseSource(parts[1].Source) == (diskPath, 3L << 20),
           $"lost partition finder: listed NTFS and a lost FAT32 (got {string.Join(", ", parts.Select(p => $"{p.FileSystem}@{p.Offset}/{p.InTable}"))})");
+
+    // logical partition behind an extended one, a table that counts in 4K sectors, and a boot sector with impossible numbers
+    void PartitionEntry(byte[] d, int at, byte type, uint lba) { d[at + 4] = type; BitConverter.GetBytes(lba).CopyTo(d, at + 8); }
+    var fatBoot = disk.AsSpan(3 << 20, 512).ToArray();
+    var logical = new byte[6 << 20];
+    logical[510] = 0x55; logical[511] = 0xAA; PartitionEntry(logical, 446, 0x0F, 2048);
+    logical[(1 << 20) + 510] = 0x55; logical[(1 << 20) + 511] = 0xAA; PartitionEntry(logical, (1 << 20) + 446, 0x0B, 2048); PartitionEntry(logical, (1 << 20) + 462, 0x05, 4096);
+    logical[(3 << 20) + 510] = 0x55; logical[(3 << 20) + 511] = 0xAA; PartitionEntry(logical, (3 << 20) + 446, 0x0B, 2048);
+    fatBoot.CopyTo(logical, 2 << 20); fatBoot.CopyTo(logical, 4 << 20);
+    File.WriteAllBytes(P("logical.img"), logical);
+    var logicalParts = Purgia.Core.Recovery.PartitionFinder.Scan(P("logical.img"), null, default);
+    var bigSector = new byte[4 << 20];
+    bigSector[510] = 0x55; bigSector[511] = 0xAA; PartitionEntry(bigSector, 446, 0xEE, 1);
+    Ascii("EFI PART").CopyTo(bigSector, 4096); BitConverter.GetBytes(2L).CopyTo(bigSector, 4096 + 72); BitConverter.GetBytes(4).CopyTo(bigSector, 4096 + 80); BitConverter.GetBytes(128).CopyTo(bigSector, 4096 + 84);
+    bigSector[8192] = 1; BitConverter.GetBytes(256L).CopyTo(bigSector, 8192 + 32);
+    fatBoot.CopyTo(bigSector, 1 << 20);
+    File.WriteAllBytes(P("big.img"), bigSector);
+    var bigParts = Purgia.Core.Recovery.PartitionFinder.Scan(P("big.img"), null, default);
+    var brokenDisk = (byte[])disk.Clone();
+    BitConverter.GetBytes(0x0008000000000001L).CopyTo(brokenDisk, (1 << 20) + 48);
+    File.WriteAllBytes(P("broken.img"), brokenDisk);
+    var brokenParts = Purgia.Core.Recovery.PartitionFinder.Scan(P("broken.img"), null, default);
+    Check(logicalParts.Count == 2 && logicalParts.All(p => p.InTable) && bigParts is [{ InTable: true }] && brokenParts is [{ FileSystem: "FAT32" }],
+          $"lost partition finder: logical partitions and 4K sectors are listed, a damaged boot sector does not stop it (got {logicalParts.Count}, {bigParts.Count}, {brokenParts.Count})");
+
+    var bad7z = new byte[4096];
+    new byte[] { 0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0, 4 }.CopyTo(bad7z, 0);
+    BitConverter.GetBytes(long.MaxValue - 10).CopyTo(bad7z, 12); BitConverter.GetBytes(100L).CopyTo(bad7z, 20);
+    var rawImage = new byte[1 << 20];
+    bad7z.CopyTo(rawImage, 8192); longJpeg.CopyTo(rawImage, 65536);
+    File.WriteAllBytes(P("raw.img"), rawImage);
+    using (var rawVolume = Purgia.Core.Recovery.RecoveryVolume.Open(P("raw.img")))
+    {
+        var deep = new Purgia.Core.Recovery.DeepScanProgress();
+        var deepFiles = rawVolume.DeepScan(deep, default);
+        Check(Purgia.Core.Recovery.CarveFormats.TryCarve(Purgia.Core.Recovery.CarveReader.FromBytes(bad7z)) is null
+              && deepFiles.Count == 1 && deep.Files.Count == 1, $"deep scan: a damaged 7z header is skipped, found files are kept in the progress (got {deepFiles.Count})");
+    }
 
     var smallPng = MakePng(8, 8);
     var cache = Cat(Ascii("CMMM"), new byte[60], smallPng, Ascii("BM"), new byte[40], Ascii("CMMM"), new byte[52], longJpeg, junk);
@@ -1541,6 +1795,15 @@ try
         Check(!Purgia.Core.SystemTools.AppSleep.IsProtected(@"C:\Program Files\Reset\ResetHelper.exe IntelliJ Command")
               && Purgia.Core.SystemTools.AppSleep.IsProtected(@"C:\Program Files\ESET\ESET Security\ekrn.exe"),
             "app sleep: protection matches whole words only");
+        var mixed = new[]
+        {
+            new Purgia.Core.SystemTools.BackgroundItem(Purgia.Core.SystemTools.BackgroundKind.Task, "Updater", "\\|Updater", @"C:\Program Files\Acme\upd.exe", true),
+            new Purgia.Core.SystemTools.BackgroundItem(Purgia.Core.SystemTools.BackgroundKind.Service, "Acme Antivirus Service", "acmeav", @"C:\Program Files\Acme\svc.exe", true)
+        };
+        Check(new[] { mixed, mixed.Reverse().ToArray() }.All(m => Purgia.Core.SystemTools.AppSleep.Group(m, roots, Array.Empty<Purgia.Core.SystemTools.SleepingApp>()).Single().Protected),
+            "app sleep: one security item protects the app, whatever comes first");
+        var stopped = Purgia.Core.SystemTools.AppSleep.SleepAsync(appsList.First(a => a.Key == "Zoom"), true, true, null, new CancellationToken(true)).GetAwaiter().GetResult();
+        Check(stopped is { Key: "Zoom", Changes.Count: 0 }, "app sleep: a cancelled run still returns its record");
         var rec = new Purgia.Core.SystemTools.SleepingApp { Key = "zoom", Name = "Zoom", IncludeServices = false };
         var asleep = Purgia.Core.SystemTools.AppSleep.Group(items, roots, new[] { rec });
         var onlySvc = new Purgia.Core.SystemTools.BackgroundApp { Key = "x", Name = "x" };
@@ -1729,6 +1992,43 @@ try
         var ffx = Purgia.Core.SystemTools.BrowserExtensions.ReadFirefoxProfile(ffp, "");
         Check(ffx.Count == 1 && ffx[0].Name == "Tab Saver" && ffx[0].AllSites && !ffx[0].OutsideStore && ffx[0].Size == 77 && ffx[0].Profile == "default-release",
             "browser extensions: Firefox user add-ons, system add-ons hidden");
+    }
+
+    // ---- estimated time left
+    {
+        static TimeSpan S(double s) => TimeSpan.FromSeconds(s);
+        var even = new TimeLeft();
+        TimeSpan? at4 = null, at50 = null;
+        for (int i = 0; i <= 500; i++)
+        {
+            var e = even.Update(i / 10.0 / 100, S(i / 10.0));
+            if (i == 40) at4 = e;
+            at50 = e;
+        }
+        Check(at4 is null && at50 is { TotalSeconds: > 49 and < 51 }, "time left: nothing in the first seconds, then exact at a steady speed");
+        Check(even.Update(0.01, S(51)) is null && even.Update(1, S(60)) is null, "time left: starts again with the next phase, nothing at the end");
+
+        // 600 s at 0.08 %/s, then 0.03 %/s: the last 40 % take 1333 s
+        var slower = new TimeLeft();
+        TimeSpan? after = null;
+        for (int t = 0; t <= 1000; t++) after = slower.Update(t <= 600 ? t / 1000.0 * 0.8 : 0.48 + (t - 600) * 0.0003, S(t));
+        Check(after is { TotalSeconds: > 1330 and < 1340 }, "time left: follows a drive that slowed down");
+
+        // ten large files, 30 s each
+        var steps = new TimeLeft();
+        TimeSpan? early = null, middle = null;
+        for (int t = 0; t <= 135; t++)
+        {
+            middle = steps.Update(t / 30 / 10.0, S(t));
+            if (t == 29) early = middle;
+        }
+        Check(early is null && middle is { TotalSeconds: > 164 and < 166 }, "time left: counts down also while one large file is copied");
+        for (int t = 136; t < 400; t++) middle = steps.Update(0.4, S(t));
+        Check(middle is null, "time left: disappears when the operation hangs");
+
+        Check(TimeLeft.Format(S(-3)) == "about 5 s left" && TimeLeft.Format(S(42)) == "about 45 s left" && TimeLeft.Format(S(58)) == "about 1 min left"
+              && TimeLeft.Format(S(61)) == "about 2 min left" && TimeLeft.Format(S(3600)) == "about 1 h left" && TimeLeft.Format(S(5100)) == "about 1 h 25 min left"
+              && TimeLeft.Format(S(93600)) == "about 1 d 2 h left", "time left: rounded text");
     }
 
     // ---- secure erase and deep leftover scan

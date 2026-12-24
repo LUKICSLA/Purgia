@@ -5,7 +5,11 @@ namespace Purgia.Core.Recovery;
 /// <summary>Copies a failing disk the gentle way: first everything readable (bad areas are skipped quickly), then the skipped areas sector by sector</summary>
 public static class ImageRescue
 {
-    public delegate int Reader(long offset, Span<byte> buffer); // bytes read, -1 on I/O error
+    public delegate int Reader(long offset, Span<byte> buffer); // bytes read, Unreadable or Gone
+    public const int Unreadable = -1, Gone = -2; // Gone = the drive does not answer at all
+    private const int GoneLimit = 5;             // so many times in a row: it is not coming back
+    private const int Block = 64 << 10;
+    private const int DeadRun = 16;              // after so many bad sectors in a row the next ones get one attempt
 
     private const int Chunk = 4 << 20;
     private const long MaxSkip = 64L << 20;
@@ -21,13 +25,25 @@ public static class ImageRescue
         var buf = new byte[Chunk];
         var zeros = new byte[Chunk];
         long skip = Chunk, lastLog = 0;
+        int gone = 0;
+        int Read(long offset, Span<byte> dst)
+        {
+            int got = read(offset, dst);
+            gone = got == Gone ? gone + 1 : 0;
+            return got;
+        }
 
         // pass 1: fast copy, an error skips ahead (further each time) so a damaged area is not hammered
         for (long pos = 0; pos < total;)
         {
             ct.ThrowIfCancellationRequested();
             int n = (int)Math.Min(Chunk, total - pos);
-            int got = read(pos, buf.AsSpan(0, n));
+            if (gone >= GoneLimit)
+            {
+                pending.Add((pos, total - pos));
+                break;
+            }
+            int got = Read(pos, buf.AsSpan(0, n));
             output.Position = pos;
             if (got >= 0)
             {
@@ -55,26 +71,58 @@ public static class ImageRescue
         // pass 2: the skipped areas sector by sector, each bad sector tried again
         var bad = new List<(long Offset, long Length)>();
         if (pending.Count > 0) LiveLog.Info($"Retrying {pending.Count:N0} unreadable areas ({ByteSize.Format(pending.Sum(p => p.Length))}) sector by sector");
-        var one = new byte[sector];
+        int row = 0; // bad sectors in a row
+        void Bad(long offset, long length)
+        {
+            progress.BadSectors += (length + sector - 1) / sector;
+            if (bad.Count > 0 && bad[^1].Offset + bad[^1].Length == offset) bad[^1] = (bad[^1].Offset, bad[^1].Length + length);
+            else bad.Add((offset, length));
+        }
         foreach (var (start, length) in pending)
         {
-            for (long s = start; s < start + length; s += sector)
+            long blockEnd = start; // up to here sector by sector
+            for (long s = start; s < start + length;)
             {
                 ct.ThrowIfCancellationRequested();
-                int len = (int)Math.Min(sector, start + length - s);
-                int got = -1;
-                for (int attempt = 0; attempt <= retries && got < 0; attempt++) got = read(s, one.AsSpan(0, len));
+                if (gone >= GoneLimit)
+                {
+                    Bad(s, start + length - s); // what was copied before stays usable
+                    break;
+                }
+                int len = (int)Math.Min(Block, start + length - s), got;
+                if (s >= blockEnd)
+                {
+                    // most of a skipped area is usually fine
+                    got = Read(s, buf.AsSpan(0, len));
+                    if (got == len)
+                    {
+                        output.Position = s;
+                        output.Write(buf, 0, got);
+                        s += len;
+                        row = 0;
+                        continue;
+                    }
+                    blockEnd = s + len;
+                }
+                len = (int)Math.Min(sector, start + length - s);
+                got = Unreadable;
+                int attempts = row >= DeadRun ? 1 : retries + 1;
+                for (int attempt = 0; attempt < attempts && got < 0 && gone < GoneLimit; attempt++) got = Read(s, buf.AsSpan(0, len));
                 if (got > 0)
                 {
                     output.Position = s;
-                    output.Write(one, 0, got);
-                    continue;
+                    output.Write(buf, 0, got);
+                    row = 0;
                 }
-                progress.BadSectors++;
-                if (bad.Count > 0 && bad[^1].Offset + bad[^1].Length == s) bad[^1] = (bad[^1].Offset, bad[^1].Length + len);
-                else bad.Add((s, len));
+                else
+                {
+                    row++;
+                    Bad(s, len);
+                }
+                s += len;
             }
         }
+        if (gone >= GoneLimit) LiveLog.Warn("The drive stopped responding – the rest of the image is empty. Connect it again and make a new image to get more.");
         output.SetLength(total);
         return bad;
     }

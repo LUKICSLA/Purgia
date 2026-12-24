@@ -43,6 +43,7 @@ Click **Take the tour** at the top left of this window. It shows in the main win
 - **Help** (bottom left, or F1) – this guide. F1 opens the topic for the page you are on.
 - **Purgi** (bottom left) – the guide. Click her and she tells you what the page is for and where to start. On Overview she shows how the PC is doing. Turn her off in Settings › Guide.
 - **Live log** – the panel at the bottom shows what is happening during and after an operation: scanned folders, deleted files, skipped (in-use) files and results.
+- **Time left** – shown next to the progress bar when the amount of work is known (erasing, disk tests, drive images, moving folders…). It is an estimate from the recent speed and appears after a few seconds.
 - **Version number** at the bottom left – click it to see what's new.
 
 ## How this guide works
@@ -65,7 +66,7 @@ Purgia deletes files, so it is built to delete only what it should. These rules 
 - **Recycle Bin for tools.** Disk analyzer, Large files, Duplicates, Empty folders and Projects move files to the Recycle Bin by default. Cache in Cleanup is deleted permanently – keeping it in the Recycle Bin would only take up space again.
 - **Exclusions.** Folders you add in Settings › Exclusions are never deleted, neither by cleanup nor by tools. A folder that contains an excluded one is not deleted either.
 - **Backups of the registry.** Every registry change is saved to a `.reg` file first and can be restored with one click. See [Registry](topic:registry).
-- **A log of everything deleted** in `%LocalAppData%\Purgia\logs` (Settings › Log).
+- **A log of everything deleted** in `%LocalAppData%\PurgiaData\logs` (Settings › Log).
 
 > [!NOTE]
 > File recovery only reads the drive it scans. Secure overwrite touches only clusters that are verified to be free.
@@ -75,9 +76,11 @@ Purgia deletes files, so it is built to delete only what it should. These rules 
 | What | Where |
 |---|---|
 | Settings (`.bak` is the previous version, used when the file gets damaged) | `%AppData%\Purgia` |
-| Logs of deleted files | `%LocalAppData%\Purgia\logs` |
-| Registry backups | `%LocalAppData%\Purgia\registry-backups` |
-| Disk analyzer snapshots | `%LocalAppData%\Purgia` |
+| Logs of deleted files | `%LocalAppData%\PurgiaData\logs` |
+| Registry backups | `%LocalAppData%\PurgiaData\registry-backups` |
+| Activity, disk analyzer snapshots, tracked installs | `%LocalAppData%\PurgiaData` |
+
+Both folders stay when you uninstall Purgia. Delete them yourself if you don't need them any more.
 """),
 
         new("admin", "Administrator rights", "\uE7EF", """
@@ -282,7 +285,7 @@ Puts background apps to sleep, so they stop running and starting by themselves u
 2. Select an app to see what it starts.
 3. Click **Put to sleep**. Optionally **Also its services** (they then start only when needed) and **Close it now**.
 
-**Wake up** restores every item exactly as it was, delayed services included. Nothing is uninstalled.
+**Wake up** restores every item exactly as it was, delayed services included. **Cancel** while an app is being put to sleep switches back on what was already off. Nothing is uninstalled.
 
 Some apps switch their startup items back on after an update. With background monitoring on, Purgia puts them back to sleep (Settings › Smart monitoring).
 
@@ -556,7 +559,7 @@ Frees the space of duplicates **without deleting anything**: each copy becomes a
 
 Finds downloads you no longer need:
 
-- **Installers of programs that are already installed** – the product name from the file is matched against installed apps.
+- **Installers of programs that are already installed** – the product name from the file is matched against installed apps. An installer that is **newer** than what you have installed is kept.
 - **Archives already extracted** next to them – every file of the archive is present with the same size.
 - Files **downloaded twice** – "report (1).pdf" identical to "report.pdf".
 - **Unfinished downloads**.
@@ -608,7 +611,7 @@ If the list of installed programs can't be read, the scan stops with an error in
 ## What you can do
 
 - **Move to backup** (recommended) - moves the ticked files into a dated *Purgia Installer backup* folder with a list of what was moved. Choose another drive or a USB disk - a folder on the same drive frees no space there.
-- **Restore from backup** - pick a *Purgia Installer backup* folder and the files go back to `C:\Windows\Installer` (nothing there is overwritten).
+- **Restore from backup** - pick a *Purgia Installer backup* folder and the files go back to `C:\Windows\Installer` (nothing there is overwritten). Purgia remembers the content of every file it moved away and asks before it restores one it does not recognize, for example from a backup made by an older version.
 - **Delete permanently** - asks twice and can't be undone.
 
 The Product and Publisher columns come from the file itself, so you can see what each file was for.
@@ -655,6 +658,10 @@ Moves a big folder – a game, a program, an old project – to another local dr
 
 The **Moved folders** list shows the original place (now a link) and where the data is stored. **Move back** returns a folder any time.
 
+**Programs** from Program Files go to the folder *Moved by Purgia (programs)*, which only administrators can change – the same protection they had before. Programs moved by an older version lie in *Moved by Purgia*, which every program on the PC can change: move them back and move them again.
+
+If the power goes out during a move, the next start of Purgia puts the folder back to its place and tells you which unfinished copy you can delete.
+
 > [!TIP]
 > Close the program or game before moving its folder.
 """),
@@ -668,13 +675,13 @@ Photos and documents carry hidden data – where a photo was taken, who wrote a 
 
 1. Choose a folder and click **Search** (**Only photos with location** shows just those that reveal a place).
 2. Each JPEG shows its location, camera and date; **Show on map** opens the place.
-3. **Remove location** clears just the GPS data; **Remove all metadata** drops Exif, XMP, IPTC and comments but keeps the orientation and color profile.
+3. **Remove location** clears just the GPS data; **Remove all metadata** drops Exif, XMP, IPTC and comments but keeps the orientation and color profile. It also drops what some phones attach behind the photo (HDR data, depth, the video of a motion photo), because these parts carry their own metadata.
 
 The picture is never re-encoded, so its quality stays exactly the same.
 
 ## Documents and pictures
 
-Checks **PDF, Word, Excel, PowerPoint (also 97-2003), OpenDocument, Visio, Outlook messages, PNG and WebP** for author, last saved by, company, manager, **comment and tracked-change authors**, custom fields, embedded previews and the software used. PDFs are also checked for hidden JavaScript, attached files and earlier saved versions.
+Checks **PDF, Word, Excel, PowerPoint (also 97-2003), OpenDocument, Visio, Outlook messages, PNG and WebP** for author, last saved by, company, manager, **comment and tracked-change authors**, custom fields, embedded previews and the software used. PDFs are also checked for hidden JavaScript, attached files and earlier saved versions. When a PDF has metadata Purgia cannot read or clean, it says so.
 
 Select a file to see its metadata – red means it names a person, a company or a place. **Remove personal metadata** cleans the file without touching the text, tables, pictures or formatting and keeps the file date.
 """),
@@ -721,7 +728,7 @@ Brings back deleted files from hard drives, SSDs, USB sticks and memory cards �
 ## How to recover
 
 1. Choose the drive and click **Search for deleted files**. This reads the file system and finds deleted files with their names and folders in seconds to minutes.
-2. If the files are not there (formatted drive, long ago), run **Deep scan**. It searches the free space for files by their content (file carving) and reassembles fragmented files. It takes longer and the names are lost, but it finds photos, documents, videos, archives, camera RAW files and much more.
+2. If the files are not there (formatted drive, long ago), run **Deep scan**. It searches the free space for files by their content (file carving) and reassembles fragmented files. It takes longer and the names are lost, but it finds photos, documents, videos, archives, camera RAW files and much more. If you cancel it or the drive disconnects, the files found until then stay in the list.
 3. Use the filters, **Search content** (keeps only files containing a text) and **Preview** to find what you need.
 4. **Check integrity** shows which files will open correctly. **Chance** estimates how well a file can be recovered.
 5. **Recover selected…** to a folder on another drive. **Keep folder structure** keeps the original folders; modification times are kept.
@@ -730,8 +737,8 @@ Brings back deleted files from hard drives, SSDs, USB sticks and memory cards �
 
 ## More tools
 
-- **Lost partitions…** – finds deleted or lost partitions on the disks (even after the partition table was wiped) and scans them like a drive.
-- **Disk image…** / **Save drive image…** – for a failing disk: first everything readable is copied while bad areas are skipped, then the skipped areas sector by sector. Then recover from the image instead of the dying disk.
+- **Lost partitions…** – finds deleted or lost partitions on the disks (even after the partition table was wiped) and scans them like a drive. Save what you find to **another disk**; Purgia warns you when the folder is on the same one.
+- **Disk image…** / **Save drive image…** – for a failing disk: first everything readable is copied while bad areas are skipped, then the skipped areas sector by sector. If the disk disconnects, Purgia stops asking it and keeps what it has copied. Then recover from the image instead of the dying disk.
 - **Save scan…** / **Open scan…** – reopen a long deep scan later without scanning again.
 - **Thumbnail cache…** – saves the previews Windows keeps of viewed photos and videos, often the only trace of photos deleted long ago.
 - **Secure overwrite…** – the opposite: makes deleted files unrecoverable.
@@ -817,9 +824,12 @@ Destroys data for good, so no recovery tool can bring it back. Use it before sel
 ## What can be erased
 
 - **Files and folders** – including their alternate data streams and the slack of the last cluster; names are scrambled by renaming.
-- **Free space** of a drive – files deleted earlier can no longer be recovered; existing files stay.
+- **Free space** of a drive – files deleted earlier can no longer be recovered; existing files stay. If Purgia cannot fill the whole drive, it tells you how much was not reached.
 - A whole **Partition** – optionally formatted again (same file system and name).
 - A whole **Disk** – all partitions removed and every sector overwritten; optionally made usable again with one empty partition.
+
+> [!TIP]
+> Files compressed by Windows (for example on the [Compression](topic:compression) page) are unpacked to a new place before they are overwritten, so their old data can stay in the free space. Erase the **Free space** too; Purgia reminds you.
 
 ## Method
 

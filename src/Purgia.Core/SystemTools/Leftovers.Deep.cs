@@ -8,6 +8,17 @@ public enum ScanDepth { Fast, Deep }
 
 public static partial class Leftovers
 {
+    /// <summary>File types of Windows itself; programs add their commands to them</summary>
+    private static readonly HashSet<string> SharedTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "AudioCD", "DVD", "BluRay", "Unknown", "txtfile", "inifile", "inffile", "batfile", "cmdfile", "exefile", "comfile", "regfile", "lnkfile", "piffile", "scrfile",
+        "dllfile", "sysfile", "jpegfile", "pngfile", "giffile", "htmlfile", "xmlfile", "rtffile", "CompressedFolder", "InternetShortcut", "http", "https", "ftp", "mailto",
+        "SystemFileAssociations", "DesktopBackground", "LibraryFolder", "Network", "Printers", "Msi.Package", "Msi.Patch",
+    };
+
+    /// <summary>The whole file type belongs to the program: everything it can do starts the program</summary>
+    internal static bool OwnsFileType(string name, int ownCommands, int commands) => ownCommands == commands && !SharedTypes.Contains(name);
+
     /// <summary>Folders the program's files lived in, also when already deleted: (path with trailing backslash, confidence)</summary>
     public static List<(string Path, LeftoverConfidence Confidence)> ReferencePaths(LeftoverTarget t, IReadOnlyList<Leftover> folders, IReadOnlyList<string> roots, IReadOnlyCollection<string> others)
     {
@@ -155,17 +166,26 @@ public static partial class Leftovers
                 var icon = Sub(pk, "DefaultIcon");
                 var hitIcon = References(icon?.GetValue("")?.ToString(), refs);
                 icon?.Dispose();
-                LeftoverConfidence? hitCmd = null;
+                var verbs = new List<(string Name, LeftoverConfidence Confidence)>();
+                int commands = 0;
                 using (var shell = Sub(pk, "shell"))
                     if (shell is not null)
-                        foreach (var verb in SafeSubKeys(shell).Take(20))
+                        foreach (var verb in SafeSubKeys(shell))
                         {
                             using var cmd = Sub(shell, $@"{verb}\command");
-                            if (References(cmd?.GetValue("")?.ToString(), refs) is { } cc) { hitCmd = cc; break; }
+                            if (cmd is null) continue;
+                            commands++;
+                            if (References(cmd.GetValue("")?.ToString(), refs) is { } cc) verbs.Add((verb, cc));
                         }
+                bool named = keys.Contains(Normalize(name.Split('.')[0]));
+                if (verbs.Count > 0 && !named && !OwnsFileType(name, verbs.Count, commands))
+                {
+                    // a type of Windows or of another program ("AudioCD", "txtfile") to which the program only added its command
+                    foreach (var (verb, confidence) in verbs) Key($@"{classes}\{name}\shell\{verb}", confidence, "Command of the program for another file type");
+                    continue;
+                }
                 // a file type whose command points into the program, or whose icon does and which is named like it
-                var hit = hitCmd ?? (hitIcon is not null && keys.Contains(Normalize(name.Split('.')[0])) ? hitIcon : null);
-                if (hit is { } hc)
+                if ((verbs.Count > 0 ? verbs[0].Confidence : named ? hitIcon : null) is { } hc)
                 {
                     Key($@"{classes}\{name}", hc, "File type of the program");
                     progIds.Add(name);

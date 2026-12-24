@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 using Purgia.Core.Util;
@@ -18,6 +20,8 @@ public sealed class MovedFolder
 /// <summary>Moves a big folder to another drive and leaves a junction in its place - programs keep using the old path</summary>
 public static class FolderMover
 {
+    internal const string ParkedSuffix = ".purgia-moving", ReturningSuffix = ".purgia-returning";
+
     /// <summary>Why the move is not allowed, or null</summary>
     public static string? Refusal(string source, string targetParent, bool allowSameDrive = false)
     {
@@ -39,7 +43,7 @@ public static class FolderMover
     }
 
     /// <summary>A program's own folder inside Program Files (not Program Files itself) may be moved</summary>
-    private static bool IsProgramFolder(string path)
+    public static bool IsProgramFolder(string path)
     {
         foreach (var pf in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) })
             if (pf.Length > 0 && PathSafety.IsSameOrUnder(path, pf) && !string.Equals(PathSafety.Normalize(path), PathSafety.Normalize(pf), StringComparison.OrdinalIgnoreCase)
@@ -99,14 +103,18 @@ public static class FolderMover
         if (free < size + (512L << 20)) throw new IOException($"Not enough space on the target drive: needs {ByteSize.Format(size)}, free {ByteSize.Format(free)}.");
 
         LiveLog.Section($"Moving {source} → {target} ({ByteSize.Format(size)}, {files:N0} files)");
-        var parked = source + ".purgia-moving";
+        var parked = source + ParkedSuffix;
+        bool rights = IsProgramFolder(source);
+        // programs run with administrator rights from there too: nobody else may be able to exchange them
+        if (rights && OperatingSystem.IsWindows()) ProtectedPath.CreateFolder(Path.GetDirectoryName(target)!);
+        using var journal = MoveJournal.Start(back: false, source, target);
         bool swapped = false;
         try
         {
             onLine?.Invoke("Copying…");
             long done = 0;
             var copied = new Copied();
-            CopyTree(source, target, "", copied, ref done, size, progress, ct);
+            CopyTree(source, target, "", copied, rights, ref done, size, progress, ct);
             onLine?.Invoke("Checking the copy…");
             var (copiedSize, copiedFiles) = Measure(target, ct);
             if (copiedSize != size || copiedFiles != files)
@@ -160,13 +168,16 @@ public static class FolderMover
         var free = new DriveInfo(Path.GetPathRoot(m.Original)!).AvailableFreeSpace;
         if (free < size + (512L << 20)) throw new IOException($"Not enough space to move it back: needs {ByteSize.Format(size)}, free {ByteSize.Format(free)}.");
 
-        var temp = m.Original + ".purgia-returning";
-        var parked = m.Target + ".purgia-moving";
+        var temp = m.Original + ReturningSuffix;
+        var parked = m.Target + ParkedSuffix;
+        // rights from a folder everybody can change are not worth keeping, Program Files gives its own
+        bool rights = IsProgramFolder(m.Original) && ProtectedPath.IsProtectedFolder(Path.GetDirectoryName(PathSafety.Normalize(m.Target))!);
+        using var journal = MoveJournal.Start(back: true, m.Original, m.Target);
         long done = 0;
         try
         {
             var copied = new Copied();
-            CopyTree(m.Target, temp, "", copied, ref done, size, progress, ct);
+            CopyTree(m.Target, temp, "", copied, rights, ref done, size, progress, ct);
             var (s2, f2) = Measure(temp, ct);
             if (s2 != size || f2 != files) throw new IOException("The copy does not match - nothing was changed.");
             // the rename fails if a program has files of the folder open
@@ -206,10 +217,11 @@ public static class FolderMover
         else File.Delete(link);
     }
 
-    private static void CopyTree(string from, string to, string inside, Copied copied, ref long done, long total, IProgress<(long, long)>? progress, CancellationToken ct)
+    private static void CopyTree(string from, string to, string inside, Copied copied, bool rights, ref long done, long total, IProgress<(long, long)>? progress, CancellationToken ct)
     {
         var dir = Directory.CreateDirectory(to);
         var src = new DirectoryInfo(from);
+        if (rights) CopyRights(src, dir, top: inside.Length == 0);
         foreach (var f in src.EnumerateFiles())
         {
             ct.ThrowIfCancellationRequested();
@@ -217,6 +229,7 @@ public static class FolderMover
             f.Refresh(); // before the copy: a later change has to be noticed
             copied[Path.Combine(inside, f.Name)] = Copied.State(f);
             f.CopyTo(dest, false);
+            if (rights) CopyRights(f, new FileInfo(dest), top: false);
             File.SetLastWriteTimeUtc(dest, f.LastWriteTimeUtc);
             File.SetCreationTimeUtc(dest, f.CreationTimeUtc);
             File.SetAttributes(dest, f.Attributes & ~FileAttributes.ReparsePoint);
@@ -228,9 +241,23 @@ public static class FolderMover
             if ((d.Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new IOException($"“{d.FullName}” is a link - folders with links inside cannot be moved safely.");
             copied[Path.Combine(inside, d.Name)] = Copied.State(d);
-            CopyTree(d.FullName, Path.Combine(to, d.Name), Path.Combine(inside, d.Name), copied, ref done, total, progress, ct);
+            CopyTree(d.FullName, Path.Combine(to, d.Name), Path.Combine(inside, d.Name), copied, rights, ref done, total, progress, ct);
         }
         dir.LastWriteTimeUtc = src.LastWriteTimeUtc;
+    }
+
+    /// <summary>Who may read and change it. The top folder gets everything it had, also what came from Program Files;
+    /// below it only what was set there itself (some programs let users write into one of their folders)</summary>
+    private static void CopyRights(FileSystemInfo from, FileSystemInfo to, bool top)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        FileSystemSecurity security = from is DirectoryInfo d ? d.GetAccessControl(AccessControlSections.Access) : ((FileInfo)from).GetAccessControl(AccessControlSections.Access);
+        if (!top && !security.AreAccessRulesProtected && security.GetAccessRules(true, false, typeof(SecurityIdentifier)).Count == 0) return;
+        FileSystemSecurity copy = from is DirectoryInfo ? new DirectorySecurity() : new FileSecurity();
+        copy.SetSecurityDescriptorSddlForm(security.GetSecurityDescriptorSddlForm(AccessControlSections.Access), AccessControlSections.Access);
+        if (top) copy.SetAccessRuleProtection(isProtected: true, preserveInheritance: true);
+        if (to is DirectoryInfo folder) folder.SetAccessControl((DirectorySecurity)copy);
+        else ((FileInfo)to).SetAccessControl((FileSecurity)copy);
     }
 
     /// <summary>Recursive delete that also removes read-only files</summary>

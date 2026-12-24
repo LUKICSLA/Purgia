@@ -17,12 +17,12 @@ public static class PhotoMetadata
 {
     private readonly record struct Segment(int Marker, int Offset, int Length); // Offset of FF xx, Length incl. the 2 length bytes
 
-    private static List<Segment>? Segments(byte[] d, out int sos)
+    private static List<Segment>? Segments(byte[] d, out int sos, int start = 0)
     {
         sos = -1;
-        if (d.Length < 4 || d[0] != 0xFF || d[1] != 0xD8) return null;
+        if (d.Length - start < 4 || d[start] != 0xFF || d[start + 1] != 0xD8) return null;
         var list = new List<Segment>();
-        int pos = 2;
+        int pos = start + 2;
         while (pos + 4 <= d.Length)
         {
             if (d[pos] != 0xFF) return null;
@@ -40,10 +40,13 @@ public static class PhotoMetadata
 
     private static bool IsExif(byte[] d, Segment s) => s.Marker == 0xE1 && s.Length >= 16 && Encoding.ASCII.GetString(d, s.Offset + 4, 6) == "Exif\0\0";
 
+    private static bool IsXmp(byte[] d, Segment s) =>
+        s.Marker == 0xE1 && new[] { "http://ns.adobe.com/xap/1.0/", "http://ns.adobe.com/xmp/extension/" }
+            .Any(ns => s.Length >= ns.Length + 3 && Encoding.ASCII.GetString(d, s.Offset + 4, ns.Length) == ns);
+
     private static bool IsXmpWithLocation(byte[] d, Segment s)
     {
-        const string ns = "http://ns.adobe.com/xap/1.0/";
-        if (s.Marker != 0xE1 || s.Length < ns.Length + 3 || Encoding.ASCII.GetString(d, s.Offset + 4, ns.Length) != ns) return false;
+        if (!IsXmp(d, s)) return false;
         var xml = Encoding.UTF8.GetString(d, s.Offset + 4, s.Length - 2);
         return xml.Contains("GPSLatitude", StringComparison.Ordinal) || xml.Contains("GPSLongitude", StringComparison.Ordinal);
     }
@@ -108,14 +111,82 @@ public static class PhotoMetadata
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             d = new byte[(int)Math.Min(fs.Length, 1 << 20)]; // metadata sits before the image data
             fs.ReadExactly(d);
+            if (fs.Length > d.Length && fs.Length <= MaxWhole && NeedsWhole(d))
+            {
+                d = new byte[(int)fs.Length];
+                fs.Position = 0;
+                fs.ReadExactly(d);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
         return Inspect(d, path, fi.Length, fi.LastWriteTimeUtc);
     }
 
+    private const long MaxWhole = 512L << 20;
+
+    /// <summary>The metadata goes on after the first part, or says that more pictures or a video follow the photo</summary>
+    private static bool NeedsWhole(byte[] start)
+    {
+        if (start.Length < 4 || start[0] != 0xFF || start[1] != 0xD8) return false;
+        if (Segments(start, out _) is not { } segs) return true;
+        return segs.Any(s => s.Marker == 0xE2 && s.Length >= 6 && Encoding.ASCII.GetString(start, s.Offset + 4, 4) == "MPF\0")
+            || segs.Any(s => IsXmp(start, s) && Encoding.UTF8.GetString(start, s.Offset + 4, s.Length - 2) is var xml
+                && (xml.Contains("MotionPhoto", StringComparison.Ordinal) || xml.Contains("MicroVideo", StringComparison.Ordinal) || xml.Contains("Container", StringComparison.Ordinal)));
+    }
+
+    /// <summary>Where the picture ends; behind it can be further pictures (HDR, depth, multi-picture format) or the video of a motion photo</summary>
+    private static int EndOfPicture(byte[] d, int sos)
+    {
+        for (int pos = sos; pos >= 0 && pos + 1 < d.Length;)
+        {
+            if (d[pos] != 0xFF || d[pos + 1] is 0x00 or 0xFF or >= 0xD0 and <= 0xD7) { pos++; continue; } // picture data
+            if (d[pos + 1] == 0xD9) return pos + 2;
+            if (pos + 4 > d.Length) break;
+            pos += 2 + BinaryPrimitives.ReadUInt16BigEndian(d.AsSpan(pos + 2)); // the next scan of a progressive picture
+        }
+        return d.Length;
+    }
+
+    /// <summary>Pictures behind the end of the photo, each without what follows it: a file with many of them is still read only once</summary>
+    private static IEnumerable<(int At, int Length)> Attached(byte[] d, int end)
+    {
+        int notPictures = 0; // the same bytes inside a video; thousands of them only in a file made to keep Purgia busy
+        for (int pos = end; pos + 4 <= d.Length;)
+        {
+            int next = d.AsSpan(pos).IndexOf(new byte[] { 0xFF, 0xD8, 0xFF });
+            if (next < 0) yield break;
+            pos += next;
+            if (Segments(d, out int sos, pos) is null)
+            {
+                if (++notPictures > 1000) yield break;
+                pos += 3;
+                continue;
+            }
+            int length = EndOfPicture(d, sos) - pos;
+            yield return (pos, length);
+            pos += length;
+        }
+    }
+
+    /// <summary>Location of a video (the "©xyz" box): places of the digits, e.g. "+48.1500+017.1100/"</summary>
+    private static List<int> VideoLocation(byte[] d, int end)
+    {
+        var digits = new List<int>();
+        for (int pos = end; pos + 8 < d.Length;)
+        {
+            int next = d.AsSpan(pos).IndexOf(new byte[] { 0xA9, (byte)'x', (byte)'y', (byte)'z' });
+            if (next < 0 || pos + next + 8 > d.Length) break;
+            pos += next + 4;
+            int length = Math.Min(BinaryPrimitives.ReadUInt16BigEndian(d.AsSpan(pos)), d.Length - pos - 4);
+            if (length is < 8 or > 64 || d[pos + 4] is not ((byte)'+' or (byte)'-')) continue;
+            for (int i = pos + 4; i < pos + 4 + length; i++) if (d[i] is >= (byte)'1' and <= (byte)'9') digits.Add(i);
+        }
+        return digits;
+    }
+
     public static PhotoInfo? Inspect(byte[] d, string path, long size, DateTime modifiedUtc)
     {
-        var segs = Segments(d, out _);
+        var segs = Segments(d, out int sos);
         if (segs is null) return null;
         double? lat = null, lon = null;
         string camera = "";
@@ -155,6 +226,18 @@ public static class PhotoMetadata
             }
             camera = model.StartsWith(make, StringComparison.OrdinalIgnoreCase) || make.Length == 0 ? model : $"{make} {model}".Trim();
         }
+        int end = EndOfPicture(d, sos);
+        if (end < d.Length)
+        {
+            foreach (var (at, length) in Attached(d, end))
+            {
+                if (Inspect(d[at..(at + length)], path, size, modifiedUtc) is not { HasLocation: true } more) continue;
+                if (lat is null || lon is null) (lat, lon) = (more.Latitude, more.Longitude);
+                xmp |= more.XmpLocation;
+                break;
+            }
+            xmp |= VideoLocation(d, end).Count > 0;
+        }
         return new PhotoInfo(path, size, modifiedUtc, lat is null || lon is null ? null : lat, lat is null || lon is null ? null : lon, xmp, camera, taken, any);
     }
 
@@ -182,10 +265,19 @@ public static class PhotoMetadata
     /// <summary>Removes the GPS block and XMP location; the picture and other data stay untouched</summary>
     public static byte[]? RemoveLocation(byte[] d)
     {
-        var segs = Segments(d, out _);
+        var segs = Segments(d, out int sos);
         if (segs is null) return null;
         var output = (byte[])d.Clone();
         bool changed = false;
+        // what is attached behind the picture has its own copy; nothing changes its place, the photo says where each part starts
+        int end = EndOfPicture(d, sos);
+        foreach (var (at, length) in Attached(d, end))
+            if (RemoveLocation(d[at..(at + length)]) is { } part && part.Length == length)
+            {
+                part.CopyTo(output, at);
+                changed = true;
+            }
+        foreach (var at in VideoLocation(output, end)) { output[at] = (byte)'0'; changed = true; }
         foreach (var s in segs.Where(s => IsExif(output, s)))
         {
             if (OpenExif(output, s) is not { } t) continue;
@@ -204,7 +296,8 @@ public static class PhotoMetadata
                 changed = true;
             }
         }
-        var xmp = segs.Where(s => IsXmpWithLocation(output, s)).ToList();
+        foreach (var s in segs.Where(s => IsXmpWithLocation(output, s))) { BlankXmpLocation(output, s); changed = true; }
+        var xmp = segs.Where(s => IsXmpWithLocation(output, s)).ToList(); // written in a way Purgia does not know
         if (xmp.Count > 0)
         {
             output = Without(output, xmp);
@@ -213,7 +306,20 @@ public static class PhotoMetadata
         return changed ? output : null;
     }
 
-    /// <summary>Removes all metadata (Exif, XMP, IPTC, comments) but keeps orientation, color profile and the picture</summary>
+    private static readonly System.Text.RegularExpressions.Regex XmpGps = new(
+        @"\s[\w.\-]+:GPS\w+\s*=\s*(""[^""]*""|'[^']*')|<([\w.\-]+:GPS\w+)(\s[^>]*)?(/>|>.*?</\2\s*>)",
+        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.Singleline);
+
+    /// <summary>Overwrites the GPS properties with spaces, the rest of the XMP and its length stay</summary>
+    private static void BlankXmpLocation(byte[] d, Segment s)
+    {
+        int start = s.Offset + 4;
+        foreach (System.Text.RegularExpressions.Match m in XmpGps.Matches(Encoding.Latin1.GetString(d, start, s.Length - 2)))
+            d.AsSpan(start + m.Index, m.Length).Fill((byte)' ');
+    }
+
+    /// <summary>Removes all metadata (Exif, XMP, IPTC, comments) but keeps orientation, color profile and the picture.
+    /// Further pictures and a video behind the photo go too: they carry their own metadata and without it nothing finds them</summary>
     public static byte[]? RemoveAll(byte[] d)
     {
         var segs = Segments(d, out int sos);
@@ -232,7 +338,9 @@ public static class PhotoMetadata
             _ => true,
         };
         var drop = segs.Where(s => !Keep(s)).ToList();
-        if (drop.Count == 0) return null;
+        int end = EndOfPicture(d, sos);
+        bool attached = d.AsSpan(end).IndexOfAnyExcept((byte)0) >= 0;
+        if (drop.Count == 0 && !attached) return null;
 
         using var ms = new MemoryStream();
         ms.Write(d, 0, 2);
@@ -243,7 +351,7 @@ public static class PhotoMetadata
             if (!exifWritten && s.Marker == 0xE0) { WriteOrientation(ms, orientation); exifWritten = true; }
         }
         if (!exifWritten) WriteOrientation(ms, orientation);
-        ms.Write(d, sos, d.Length - sos);
+        ms.Write(d, sos, end - sos);
         return ms.ToArray();
     }
 
@@ -281,9 +389,7 @@ public static class PhotoMetadata
         if (result is null) return false;
         var info = new FileInfo(path);
         DateTime created = info.CreationTimeUtc, modified = info.LastWriteTimeUtc;
-        var tmp = path + ".purgia-tmp";
-        File.WriteAllBytes(tmp, result);
-        File.Move(tmp, path, overwrite: true);
+        SafeReplace.Write(path, result);
         try { File.SetCreationTimeUtc(path, created); File.SetLastWriteTimeUtc(path, modified); } catch { }
         Log.Write($"PHOTO {(all ? "metadata" : "location")} removed: {path}");
         return true;

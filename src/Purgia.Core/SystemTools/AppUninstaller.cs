@@ -28,7 +28,10 @@ public static class AppUninstaller
         var (file, args) = CommandLine.Split(command);
         Log.Write($"UNINSTALL {app.Name}: {command}");
         var started = DateTime.Now;
-        using var p = Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true });
+        // the entry of a program installed only for the user can be changed by any program of the user, so it must not get administrator rights
+        using var p = app.Hive == Microsoft.Win32.RegistryHive.CurrentUser && Admin.IsElevatedByUac
+            ? DesktopUser.StartCommand(file, args)
+            : Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true });
         onLine?.Invoke($"Waiting for the uninstaller of {app.Name}");
         if (p is not null) await p.WaitForExitAsync(ct);
         await WaitForSetupProcessesAsync(started, ct);

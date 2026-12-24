@@ -221,7 +221,7 @@ public sealed class LargeFilesViewModel : FinderPageViewModel<CheckRowVm>
 
         int ok = 0;
         var errors = new List<string>();
-        long freed = 0;
+        long freed = 0, bytes = rows.Sum(r => r.Size), processed = 0;
         var exclusions = new PathFilter(Exclusions);
         await RunBusyAsync("Securely deleting…", async ct =>
         {
@@ -232,14 +232,16 @@ public sealed class LargeFilesViewModel : FinderPageViewModel<CheckRowVm>
                 if (exclusions.WhyKept(r.Path, false) is { } kept)
                 {
                     errors.Add($"{r.Path} ({kept})");
+                    processed += r.Size;
                     continue;
                 }
                 bool done = await Task.Run(() => Purgia.Core.IO.SecureDelete.OverwriteAndDelete(r.Path, 1, ct, out var err) || Fail(err), ct);
                 if (done) { ok++; freed += r.Size; Rows.Remove(r); LiveLog.Add(LiveKind.Delete, "Overwritten and deleted · " + r.Path); }
                 else errors.Add(r.Path);
+                processed += r.Size;
             }
             StatusText = $"Securely deleted: {ok}" + (errors.Count > 0 ? $", failed: {errors.Count}" : "");
-        });
+        }, progressProbe: () => bytes > 0 ? (double)processed / bytes : null);
         App.AddStats(freed, ok); // also what was deleted before a cancel
         UpdateSelection();
         if (errors.Count > 0) Dialogs.Info("Could not delete (file in use, protected or excluded):\n\n" + string.Join("\n", errors.Take(10)));
@@ -619,8 +621,8 @@ public sealed class DownloadsTidyViewModel : FinderPageViewModel<TidyRowVm>
         var excl = Exclusions;
         return Task.Run(() =>
         {
-            var apps = Purgia.Core.SystemTools.InstalledApps.List().Select(a => a.Name).ToList();
-            return DownloadsTidy.Find(root, apps, ct, p => Progress.CurrentPath = p, excl)
+            var apps = Purgia.Core.SystemTools.InstalledApps.List();
+            return DownloadsTidy.Find(root, apps.Select(a => a.Name), ct, p => Progress.CurrentPath = p, excl, apps.Select(a => (a.Name, a.Version)))
                 .OrderBy(i => i.Reason).ThenByDescending(i => i.Size)
                 .Select(i => new TidyRowVm(i, UpdateSelection)).ToList();
         }, ct);

@@ -150,7 +150,10 @@ public static class AutoCleanHistory
 /// <summary>Automatic cleanup via Task Scheduler (no window, no Recycle Bin, no risky categories)</summary>
 public static class AutoClean
 {
-    public const string TaskName = @"Purgia\Automatic cleanup";
+    /// <summary>Every user of the PC has a task of their own</summary>
+    public static string TaskName { get; } = SharedTaskName + (UserSid() is { } sid ? $" ({sid})" : "");
+    /// <summary>One name for the whole PC up to 1.0.15: a second user could not turn the cleanup on, or took it over</summary>
+    private const string SharedTaskName = @"Purgia\Automatic cleanup";
     /// <summary>Task name used by versions up to 1.0.9 (Slovak UI)</summary>
     private const string LegacyTaskName = @"Purgia\Automaticke cistenie";
     /// <summary>Below this share of free space every bit counts - nothing is left for being small or coming back</summary>
@@ -167,14 +170,54 @@ public static class AutoClean
     public static bool MigrateLegacy(AutoCleanRules rules, string exePath)
     {
         if (!OperatingSystem.IsWindows()) return false;
-        if (Run($"/Query /TN \"{LegacyTaskName}\"").Code != 0) return false;
-        Run($"/Delete /F /TN \"{LegacyTaskName}\"");
+        var old = new[] { LegacyTaskName, SharedTaskName }.Where(IsMine).ToList();
+        if (old.Count == 0) return false;
+        // somebody turned it off in Windows on purpose
+        bool disabled = old.All(name => ReadTask(Run($"/Query /TN \"{name}\" /XML").Output, exePath) == AutoCleanTaskState.Disabled);
+        foreach (var name in old) Run($"/Delete /F /TN \"{name}\"");
         Log.Write("AUTOCLEAN legacy task removed");
-        if (rules.Schedule != AutoCleanSchedule.Off)
+        if (rules.Schedule != AutoCleanSchedule.Off && !disabled)
         {
             try { Schedule(rules, exePath); } catch (Exception ex) { Log.Write("AUTOCLEAN migration failed: " + ex.Message); }
         }
         return true;
+    }
+
+    /// <summary>Creates the task again when a reinstall removed it; one that somebody disabled in Windows stays as it is</summary>
+    public static void RestoreMissing(AutoCleanRules rules, string exePath)
+    {
+        if (rules.Schedule == AutoCleanSchedule.Off || TaskState(exePath) != AutoCleanTaskState.Missing) return;
+        Schedule(rules, exePath);
+        Log.Write("AUTOCLEAN the task was missing after a new installation, created again");
+    }
+
+    private static string? UserSid()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        using var id = WindowsIdentity.GetCurrent();
+        return id.User?.Value;
+    }
+
+    /// <summary>A task under a shared name that runs as this user</summary>
+    private static bool IsMine(string task)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        var (code, xml) = Run($"/Query /TN \"{task}\" /XML");
+        if (code != 0) return false;
+        using var id = WindowsIdentity.GetCurrent();
+        return RunsAs(xml, id.User?.Value ?? "", id.Name);
+    }
+
+    /// <summary>Windows writes the SID of the user into the task, older versions the name</summary>
+    internal static bool RunsAs(string xml, string sid, string name)
+    {
+        try
+        {
+            var root = System.Xml.Linq.XDocument.Parse(xml[xml.IndexOf("<Task", StringComparison.Ordinal)..(xml.LastIndexOf('>') + 1)]).Root!;
+            var user = root.Descendants(root.Name.Namespace + "UserId").FirstOrDefault()?.Value.Trim() ?? "";
+            return user.Length > 0 && (user.Equals(sid, StringComparison.OrdinalIgnoreCase) || user.Equals(name, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is System.Xml.XmlException or ArgumentOutOfRangeException) { return false; }
     }
 
     /// <summary>Do these rules need another task than the old ones?</summary>
@@ -280,7 +323,7 @@ public static class AutoClean
     {
         if (!OperatingSystem.IsWindows()) return;
         Run($"/Delete /F /TN \"{TaskName}\"");
-        Run($"/Delete /F /TN \"{LegacyTaskName}\"");
+        foreach (var name in new[] { LegacyTaskName, SharedTaskName }.Where(IsMine)) Run($"/Delete /F /TN \"{name}\"");
         Log.Write("AUTOCLEAN removed");
     }
 

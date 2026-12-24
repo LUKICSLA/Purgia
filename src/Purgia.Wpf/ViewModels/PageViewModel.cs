@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Purgia.Core.Util;
@@ -13,6 +14,7 @@ public abstract class PageViewModel : ObservableObject
     private string _statusText = "";
     private string _currentPath = "";
     private double _progressValue;
+    private string _timeLeftText = "";
     private bool _isIndeterminate = true;
     private CancellationTokenSource? _cts;
 
@@ -53,6 +55,8 @@ public abstract class PageViewModel : ObservableObject
     public string StatusText { get => _statusText; set => SetProperty(ref _statusText, value); }
     public string CurrentPath { get => _currentPath; private set => SetProperty(ref _currentPath, value); }
     public double ProgressValue { get => _progressValue; private set => SetProperty(ref _progressValue, value); }
+    /// <summary>"about 12 min left" next to the progress bar; empty = unknown</summary>
+    public string TimeLeftText { get => _timeLeftText; private set => SetProperty(ref _timeLeftText, value); }
     public bool IsProgressIndeterminate { get => _isIndeterminate; private set => SetProperty(ref _isIndeterminate, value); }
 
     public ICommand CancelCommand { get; }
@@ -67,8 +71,10 @@ public abstract class PageViewModel : ObservableObject
     public virtual void OnDeactivated() { }
 
     /// <summary>Runs a long operation with progress, cancel and error handling</summary>
+    /// <param name="progressProbe">Share of the work done (0 to 1), null = unknown</param>
+    /// <param name="showTimeLeft">False when the steps are too different to tell the time from them</param>
     protected async Task RunBusyAsync(string status, Func<CancellationToken, Task> work,
-        Func<string?>? pathProbe = null, Func<double?>? progressProbe = null)
+        Func<string?>? pathProbe = null, Func<double?>? progressProbe = null, bool showTimeLeft = true)
     {
         if (IsBusy) return;
         IsBusy = true;
@@ -78,6 +84,9 @@ public abstract class PageViewModel : ObservableObject
         ProgressValue = 0;
         _cts = new CancellationTokenSource();
 
+        var clock = Stopwatch.StartNew();
+        var timeLeft = new TimeLeft();
+        var shownAt = TimeSpan.Zero;
         var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(150) };
         timer.Tick += (_, _) =>
         {
@@ -89,6 +98,15 @@ public abstract class PageViewModel : ObservableObject
                 ProgressValue = Math.Clamp(v * 100, 0, 100);
             }
             else IsProgressIndeterminate = true;
+
+            if (!showTimeLeft) return;
+            var left = timeLeft.Update(p, clock.Elapsed);
+            if (left is null) TimeLeftText = "";
+            else if (TimeLeftText.Length == 0 || clock.Elapsed - shownAt >= TimeSpan.FromSeconds(1))
+            {
+                TimeLeftText = TimeLeft.Format(left.Value);
+                shownAt = clock.Elapsed;
+            }
         };
         timer.Start();
 
@@ -110,6 +128,7 @@ public abstract class PageViewModel : ObservableObject
         {
             timer.Stop();
             CurrentPath = "";
+            TimeLeftText = "";
             IsBusy = false;
             _cts.Dispose();
             _cts = null;

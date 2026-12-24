@@ -71,7 +71,7 @@ public static class BrowserExtensions
         foreach (var b in ChromiumBrowsers())
         {
             if (!Directory.Exists(b.UserData)) continue;
-            var profiles = b.ProfileIsRoot ? new List<string> { b.UserData }
+            var profiles = b.ProfileIsRoot ? new List<string> { b.UserData, Path.Combine(b.UserData, "Default") }.Where(Directory.Exists).ToList()
                 : SafeDirs(b.UserData).Where(d => File.Exists(Path.Combine(d, "Preferences"))).ToList();
             foreach (var profile in profiles)
             {

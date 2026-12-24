@@ -42,7 +42,7 @@ public static class ProjectArtifactFinder
         new(".turbo", "Turborepo cache", c => c.HasFile("package.json")),
         new("target", "Rust/Maven build", c => c.HasFile("Cargo.toml") || c.HasFile("pom.xml")),
         new("build", "Gradle build", c => c.HasFile("build.gradle") || c.HasFile("build.gradle.kts")),
-        new(".gradle", "Gradle cache projektu", c => c.HasFile("build.gradle") || c.HasFile("build.gradle.kts") || c.HasFile("settings.gradle") || c.HasFile("settings.gradle.kts")),
+        new(".gradle", "Gradle project cache", c => c.HasFile("build.gradle") || c.HasFile("build.gradle.kts") || c.HasFile("settings.gradle") || c.HasFile("settings.gradle.kts")),
         new("__pycache__", "Python bytecode", _ => true),
         new(".pytest_cache", "pytest cache", _ => true),
         new(".mypy_cache", "mypy cache", _ => true),

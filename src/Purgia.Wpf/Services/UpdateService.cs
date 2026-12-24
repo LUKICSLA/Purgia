@@ -69,6 +69,9 @@ public static class UpdateService
         return new UpdateManager(source, options);
     }
 
+    /// <summary>The last check got no answer, so nothing is known about newer versions</summary>
+    public static bool CheckFailed { get; private set; }
+
     /// <summary>Newer version (or the other channel's version after a switch), or null</summary>
     public static async Task<string?> CheckAsync()
     {
@@ -77,6 +80,7 @@ public static class UpdateService
         {
             var manager = Manager;
             _pending = await manager.CheckForUpdatesAsync();
+            CheckFailed = false;
             if (_pending is not null)
                 LiveLog.Info(AvailableIsDowngrade
                     ? $"Purgia {AvailableVersion} is available in the {Channel} channel"
@@ -85,6 +89,7 @@ public static class UpdateService
         }
         catch (Exception ex)
         {
+            CheckFailed = true;
             Log.Write($"UPDATE check failed ({Channel}): " + ex.Message);
             return null;
         }

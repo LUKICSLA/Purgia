@@ -44,7 +44,7 @@ public static class InstallTracer
     public static string Folder { get; } = Path.Combine(Util.AppFolders.Data, "traces");
 
     // folders that change all the time, never part of an installation
-    private static readonly HashSet<string> Busy = new(StringComparer.OrdinalIgnoreCase) { "Temp", "Purgia", "CrashDumps", "D3DSCache", "Packages" };
+    private static readonly HashSet<string> Busy = new(StringComparer.OrdinalIgnoreCase) { "Temp", "Purgia", "PurgiaData", "CrashDumps", "D3DSCache", "Packages" };
 
     private const string UninstallPath = @"Microsoft\Windows\CurrentVersion\Uninstall";
     private static readonly string[] RunKeys =

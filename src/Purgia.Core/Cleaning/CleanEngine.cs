@@ -197,7 +197,7 @@ public static class CleanEngine
                 length = now.Length;
             }
             catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { if (limit is not null) continue; }
-            Deleter.TryDeleteFile(f.Path, length, result);
+            Deleter.TryDeleteFile(f.Path, length, result, cat.Kind == CategoryKind.Discovered ? null : realTargets);
         }
 
         foreach (var t in cat.Targets.Where(t => t.RemoveEmptyDirs && t.Recursive))

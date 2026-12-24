@@ -77,16 +77,6 @@ public sealed class SurfaceScanProgress
     public double[] SpeedHistory() { lock (_speeds) return _speeds.ToArray(); }
 
     public double Fraction => RangeLength <= 0 ? 0 : Math.Clamp((double)BytesDone / RangeLength, 0, 1);
-
-    public TimeSpan? Remaining
-    {
-        get
-        {
-            double f = Fraction;
-            if (f < 0.002 || Clock.Elapsed.TotalSeconds < 3) return null;
-            return TimeSpan.FromSeconds(Clock.Elapsed.TotalSeconds * (1 - f) / f);
-        }
-    }
 }
 
 public sealed class SurfaceScanResult

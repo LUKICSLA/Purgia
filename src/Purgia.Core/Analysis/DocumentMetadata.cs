@@ -100,7 +100,7 @@ public static class DocumentMetadata
             else if (e == ".png") InspectPng(File.ReadAllBytes(path), m);
             else if (e == ".webp") InspectWebp(File.ReadAllBytes(path), m);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException or ArgumentException or IndexOutOfRangeException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException or ArgumentException or IndexOutOfRangeException or OutOfMemoryException)
         {
             m.Error = ex.Message;
             m.CanClean = false;
@@ -139,8 +139,26 @@ public static class DocumentMetadata
         var entry = zip.GetEntry(name);
         if (entry is null) return null;
         using var s = entry.Open();
-        return XDocument.Load(s);
+        return Parse(ReadLimited(s));
     }
+
+    private const int MaxUnpacked = 64 << 20;
+
+    /// <summary>The whole stream; a small file made to unpack into gigabytes is refused instead of filling the memory</summary>
+    internal static byte[] ReadLimited(Stream s)
+    {
+        using var ms = new MemoryStream();
+        var buffer = new byte[81920];
+        for (int n; (n = s.Read(buffer)) > 0;)
+        {
+            if (ms.Length + n > MaxUnpacked) throw new InvalidDataException("The metadata is unusually large.");
+            ms.Write(buffer, 0, n);
+        }
+        return ms.ToArray();
+    }
+
+    /// <summary>From the bytes, not from a string: the file may start with a byte order mark or use another encoding</summary>
+    private static XDocument Parse(byte[] xml, LoadOptions options = LoadOptions.None) => XDocument.Load(new MemoryStream(xml), options);
 
     private static string Text(XDocument? d, string local) =>
         d?.Descendants().FirstOrDefault(x => x.Name.LocalName == local)?.Value.Trim() ?? "";
@@ -181,7 +199,7 @@ public static class DocumentMetadata
         foreach (var entry in zip.Entries.Where(en => en.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) && IsAuthorPart(en.FullName)))
         {
             using var s = entry.Open();
-            var d = XDocument.Load(s);
+            var d = Parse(ReadLimited(s));
             foreach (var a in d.Descendants().Attributes().Where(at => at.Name.LocalName is "author" or "displayName" || (at.Name.LocalName == "name" && at.Parent?.Name.LocalName is "cmAuthor" or "author")))
                 if (a.Value.Trim().Length > 0) authors.Add(a.Value.Trim());
             foreach (var el in d.Descendants().Where(x => x.Name.LocalName == "author" && !x.HasElements))
@@ -209,25 +227,25 @@ public static class DocumentMetadata
         if (n.StartsWith("docprops/thumbnail")) return Array.Empty<byte>();
         if (n == "docprops/core.xml")
         {
-            var d = XDocument.Parse(Encoding.UTF8.GetString(read()));
+            var d = Parse(read());
             foreach (var x in d.Root!.Elements().Where(x => x.Name.LocalName is not ("created" or "modified")).ToList()) x.Remove();
             return Save(d);
         }
         if (n == "docprops/app.xml")
         {
-            var d = XDocument.Parse(Encoding.UTF8.GetString(read()));
+            var d = Parse(read());
             foreach (var x in d.Root!.Elements().Where(x => x.Name.LocalName is "Company" or "Manager" or "TotalTime" or "Template" or "HyperlinkBase").ToList()) x.Remove();
             return Save(d);
         }
         if (n == "docprops/custom.xml")
         {
-            var d = XDocument.Parse(Encoding.UTF8.GetString(read()));
+            var d = Parse(read());
             d.Root!.RemoveNodes();
             return Save(d);
         }
         if (n == "_rels/.rels")
         {
-            var d = XDocument.Parse(Encoding.UTF8.GetString(read()));
+            var d = Parse(read());
             foreach (var r in d.Root!.Elements().Where(r => ((string?)r.Attribute("Target") ?? "").Contains("thumbnail", StringComparison.OrdinalIgnoreCase)).ToList()) r.Remove();
             return Save(d);
         }
@@ -236,7 +254,7 @@ public static class DocumentMetadata
             var bytes = read();
             var text = Encoding.UTF8.GetString(bytes);
             if (!text.Contains("author", StringComparison.OrdinalIgnoreCase) && !text.Contains("displayName", StringComparison.Ordinal)) return null;
-            var d = XDocument.Parse(text, LoadOptions.PreserveWhitespace);
+            var d = Parse(bytes, LoadOptions.PreserveWhitespace);
             bool changed = false;
             foreach (var a in d.Descendants().Attributes().ToList())
             {
@@ -265,7 +283,7 @@ public static class DocumentMetadata
     /// <summary>Copies a zip entry by entry, letting the cleaner change or drop entries; replaces the file only when something changed and the result opens</summary>
     private static (bool, string?) Rewrite(string path, Func<string, Func<byte[]>, byte[]?> clean)
     {
-        var temp = path + ".purgia-tmp";
+        var temp = SafeReplace.TempFor(path);
         bool changed = false;
         try
         {
@@ -276,7 +294,7 @@ public static class DocumentMetadata
                 // OpenDocument needs "mimetype" first and stored
                 foreach (var e in src.Entries.OrderBy(e => e.FullName == "mimetype" ? 0 : 1))
                 {
-                    byte[] Read() { using var s = e.Open(); using var ms = new MemoryStream(); s.CopyTo(ms); return ms.ToArray(); }
+                    byte[] Read() { using var s = e.Open(); return ReadLimited(s); }
                     var data = clean(e.FullName, Read);
                     if (data is { Length: 0 }) { changed = true; continue; }
                     if (data is not null) changed = true;
@@ -291,10 +309,10 @@ public static class DocumentMetadata
             if (!changed) { File.Delete(temp); return (false, null); }
             // the result must open and parse
             using (var check = ZipFile.OpenRead(temp)) { _ = check.Entries.Count; }
-            File.Copy(temp, path, overwrite: true);
+            SafeReplace.Swap(temp, path);
             return (true, null);
         }
-        finally { try { if (File.Exists(temp)) File.Delete(temp); } catch (IOException) { } }
+        finally { SafeReplace.TryDelete(temp); }
     }
 
     // ------------------------------------------------------------------ OpenDocument
@@ -334,14 +352,14 @@ public static class DocumentMetadata
         if (name == "Thumbnails/thumbnail.png") return Array.Empty<byte>();
         if (name == "meta.xml")
         {
-            var d = XDocument.Parse(Encoding.UTF8.GetString(read()));
+            var d = Parse(read());
             foreach (var x in d.Descendants().Where(x => x.Name.LocalName is "initial-creator" or "creator" or "printed-by" or "print-date" or "editing-duration"
                          or "editing-cycles" or "template" or "user-defined" or "description").ToList()) x.Remove();
             return Save(d);
         }
         if (name == "META-INF/manifest.xml")
         {
-            var d = XDocument.Parse(Encoding.UTF8.GetString(read()));
+            var d = Parse(read());
             var thumbs = d.Descendants().Where(x => x.Attributes().Any(a => a.Name.LocalName == "full-path" && a.Value.StartsWith("Thumbnails/", StringComparison.Ordinal))).ToList();
             if (thumbs.Count == 0) return null;
             foreach (var t in thumbs) t.Remove();
@@ -349,9 +367,10 @@ public static class DocumentMetadata
         }
         if (name is "content.xml" or "styles.xml")
         {
-            var text = Encoding.UTF8.GetString(read());
+            var bytes = read();
+            var text = Encoding.UTF8.GetString(bytes);
             if (!text.Contains("dc:creator", StringComparison.Ordinal)) return null;
-            var d = XDocument.Parse(text, LoadOptions.PreserveWhitespace);
+            var d = Parse(bytes, LoadOptions.PreserveWhitespace);
             bool changed = false;
             foreach (var c in d.Descendants().Where(x => x.Name.LocalName == "creator" && x.Parent?.Name.LocalName is "annotation" or "changed-region" or "change-info").ToList())
                 if (c.Value != "Author") { c.Value = "Author"; changed = true; }
@@ -429,9 +448,7 @@ public static class DocumentMetadata
     private static byte[] Inflate(byte[] d, int start, int length)
     {
         using var z = new ZLibStream(new MemoryStream(d, start, length), CompressionMode.Decompress);
-        using var ms = new MemoryStream();
-        z.CopyTo(ms);
-        return ms.ToArray();
+        return ReadLimited(z);
     }
 
     /// <summary>PNG without text, EXIF and time chunks; the picture data is copied unchanged</summary>
@@ -493,7 +510,7 @@ public static class DocumentMetadata
     {
         var data = clean(File.ReadAllBytes(path));
         if (data is null) return (false, null);
-        File.WriteAllBytes(path, data);
+        SafeReplace.Write(path, data);
         return (true, null);
     }
 }

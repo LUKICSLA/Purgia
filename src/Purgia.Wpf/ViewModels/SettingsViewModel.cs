@@ -145,6 +145,7 @@ public sealed class SettingsViewModel : ObservableObject
             await vm.CheckAppUpdateAsync(force: true);
             UpdateCheckText = vm.HasAppUpdate
                 ? $"Version {vm.AppUpdateVersion} is available – you will find it in the bar at the top of the main window."
+                : UpdateService.CheckFailed ? "The check failed. Purgia could not reach GitHub, try it again later."
                 : $"You have the latest {UpdateService.Channel} version.";
         }
     });

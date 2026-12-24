@@ -302,7 +302,7 @@ public sealed class CleanerViewModel : PageViewModel
                 .Select(i => (i.Category.Id, i.Scan!.TotalBytes)).ToList();
             ShowHistory(await Task.Run(() => AdvisorStore.Observe(sizes)));
             StatusText = "Analysis finished.";
-        }, () => _livePath, () => _liveProgress);
+        }, () => _livePath, () => _liveProgress, showTimeLeft: false);
         _liveProgress = double.NaN;
     }
 
@@ -351,15 +351,16 @@ public sealed class CleanerViewModel : PageViewModel
         var opt = Options();
         var total = new DeleteResult();
         bool finished = false;
+        long filesDone = 0;
+        DeleteResult? current = null;
         await RunBusyAsync("Cleaning…", async ct =>
         {
-            int done = 0;
             foreach (var item in items)
             {
                 ct.ThrowIfCancellationRequested();
                 if (item.Scan is not { } scan) continue;
                 item.Status = "Cleaning…";
-                var r = new DeleteResult();
+                var r = current = new DeleteResult();
                 try { await Task.Run(() => CleanEngine.Clean(scan, opt, ct, f => _livePath = f, r), ct); }
                 finally
                 {
@@ -370,7 +371,8 @@ public sealed class CleanerViewModel : PageViewModel
                         : $"Freed {ByteSize.Format(r.BytesFreed)}";
                     item.Scan = null;
                 }
-                _liveProgress = (double)++done / items.Count;
+                current = new DeleteResult();
+                filesDone += scan.FileCount;
                 RefreshGroups();
             }
             finished = true;
@@ -383,7 +385,7 @@ public sealed class CleanerViewModel : PageViewModel
             Summary = $"Done – freed {ByteSize.Format(total.BytesFreed)} ({total.FilesDeleted:N0} files)." +
                       (total.FilesFailed > 0 ? $" {total.FilesFailed:N0} files are in use and were skipped." + lockers : "");
             StatusText = "Cleanup finished.";
-        }, () => _livePath, () => _liveProgress);
+        }, () => _livePath, () => files > 0 && current is { } c ? Math.Min(1, (double)(filesDone + c.FilesDeleted + c.FilesFailed) / files) : null);
         App.AddStats(total.BytesFreed, total.NewlyDeleted);
         if (!finished)
         {

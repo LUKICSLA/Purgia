@@ -41,21 +41,47 @@ public static partial class DownloadsTidy
     }
 
     /// <summary>Installed app whose name contains every significant word of the installer, or null</summary>
-    public static string? MatchInstalled(IEnumerable<string> productNames, IReadOnlyList<(string Name, HashSet<string> Words)> installed)
+    public static string? MatchInstalled(IEnumerable<string> productNames, IReadOnlyList<(string Name, HashSet<string> Words)> installed) =>
+        AllInstalled(productNames, installed).FirstOrDefault();
+
+    private static IEnumerable<string> AllInstalled(IEnumerable<string> productNames, IReadOnlyList<(string Name, HashSet<string> Words)> installed)
     {
         foreach (var product in productNames)
         {
             var w = Words(product);
             if (w.Count == 0 || w.Sum(x => x.Length) < 4) continue;
             foreach (var app in installed)
-                if (w.IsSubsetOf(app.Words)) return app.Name;
+                if (w.IsSubsetOf(app.Words)) yield return app.Name;
         }
-        return null;
+    }
+
+    [GeneratedRegex(@"(?<![\d.])\d{1,5}(\.\d{1,6}){1,3}(?!\d)")]
+    private static partial Regex VersionNumber();
+
+    /// <summary>"python-3.14.0-amd64" -> 3.14.0, null = there is none</summary>
+    public static Version? VersionIn(string? text) =>
+        text is not null && VersionNumber().Match(text) is { Success: true } m && Version.TryParse(m.Value, out var v) ? v : null;
+
+    /// <summary>The installer has a newer version than every installed one, so it is an update that was not installed yet.
+    /// False when a version is not known. Only the numbers both have are compared: "3.14" is not older than "3.14.0"</summary>
+    public static bool IsNewer(Version? installer, IEnumerable<Version?> installed)
+    {
+        var all = installed.ToList();
+        return installer is not null && all.Count > 0 && all.All(v => v is not null && Compare(installer, v) > 0);
+
+        static int Compare(Version a, Version b)
+        {
+            int[] x = [a.Major, a.Minor, a.Build, a.Revision], y = [b.Major, b.Minor, b.Build, b.Revision];
+            for (int i = 0; i < 4 && x[i] >= 0 && y[i] >= 0; i++)
+                if (x[i] != y[i]) return x[i].CompareTo(y[i]);
+            return 0;
+        }
     }
 
     public static List<TidyItem> Find(string folder, IEnumerable<string> installedApps, CancellationToken ct, Action<string>? onFile = null,
-        IReadOnlyList<string>? exclusions = null)
+        IReadOnlyList<string>? exclusions = null, IEnumerable<(string Name, string Version)>? versions = null)
     {
+        var known = (versions ?? []).ToLookup(v => v.Name, v => VersionIn(v.Version) ?? VersionIn(v.Name), StringComparer.OrdinalIgnoreCase);
         var installed = installedApps.Distinct(StringComparer.OrdinalIgnoreCase).Select(n => (n, Words(n))).Where(a => a.Item2.Count > 0).ToList();
         var result = new List<TidyItem>();
         var files = SafeWalker.EnumerateFiles(folder, "*", true, ct, excluded: new PathFilter(exclusions ?? [])).ToList();
@@ -77,17 +103,21 @@ public static partial class DownloadsTidy
             if (ext is ".exe" or ".msi" or ".msix" or ".msixbundle" or ".appx" && now - f.LastWriteUtc > TimeSpan.FromDays(1))
             {
                 var names = new List<string>();
+                var version = VersionIn(Path.GetFileNameWithoutExtension(f.Name));
                 try
                 {
                     var vi = FileVersionInfo.GetVersionInfo(f.Path);
                     if (!string.IsNullOrWhiteSpace(vi.ProductName)) names.Add(vi.ProductName);
                     if (!string.IsNullOrWhiteSpace(vi.FileDescription)) names.Add(vi.FileDescription);
+                    version ??= VersionIn(vi.ProductVersion) ?? VersionIn(vi.FileVersion);
                 }
                 catch { /* no version resource */ }
                 names.Add(Path.GetFileNameWithoutExtension(f.Name));
                 if (ext == ".exe" && !LooksLikeInstaller(names, Path.GetDirectoryName(f.Path)!, folder)) continue;
-                if (MatchInstalled(names, installed) is { } app)
+                var apps = AllInstalled(names, installed).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (apps.Count > 0 && !IsNewer(version, apps.SelectMany(a => known[a])))
                 {
+                    var app = apps[0];
                     result.Add(new TidyItem(f.Path, f.Length, f.LastWriteUtc, TidyReason.InstallerOfInstalledApp, $"Installer of “{app}”, which is already installed"));
                     continue;
                 }

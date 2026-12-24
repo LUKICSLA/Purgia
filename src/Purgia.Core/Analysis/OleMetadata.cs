@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using Purgia.Core.IO;
 
 namespace Purgia.Core.Analysis;
 
@@ -259,7 +260,7 @@ public static class OleMetadata
             if (streamChanged) { cf.Write(stream, s); changed = true; }
         }
         if (!changed) return (false, null);
-        File.WriteAllBytes(path, d);
+        SafeReplace.Write(path, d);
         return (true, null);
     }
 }

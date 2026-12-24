@@ -82,6 +82,7 @@ public sealed class CloudFilesViewModel : PageViewModel
     {
         Folders.Clear();
         int roots = 0;
+        bool finished = false;
         await RunBusyAsync("Looking for downloaded cloud files...", async ct =>
         {
             var found = await Task.Run(() =>
@@ -97,7 +98,9 @@ public sealed class CloudFilesViewModel : PageViewModel
                 return all;
             }, ct);
             foreach (var f in found.OrderByDescending(f => f.Size)) Folders.Add(new CloudFolderRowVm(f, UpdateSelection));
+            finished = true;
         }, () => _live);
+        if (!finished) { Summary = "The scan did not finish."; UpdateSelection(); return; }
 
         long total = Folders.Sum(f => f.Size), pinned = Folders.Sum(f => f.PinnedSize);
         Summary = roots == 0

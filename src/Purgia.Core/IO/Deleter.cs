@@ -54,8 +54,15 @@ public static class Deleter
     public static WipeMethod? SecureMethod { get; set; }
 
     /// <summary>Deletes a file permanently; locked files are skipped</summary>
-    public static bool TryDeleteFile(string path, long size, DeleteResult result)
+    /// <param name="allowed">Where the file may really lie. Folders of the user can be exchanged for a link at any moment, so with administrator rights
+    /// the place of the opened file is checked and the same open file is deleted</param>
+    public static bool TryDeleteFile(string path, long size, DeleteResult result, PathFilter? allowed = null)
     {
+        if (allowed is not null && OperatingSystem.IsWindows() && SystemTools.Admin.IsElevated)
+        {
+            if (SecureMethod is null) return DeleteOpened(path, size, result, allowed);
+            if (PathSafety.RealPath(path) is { } real && !allowed.Contains(real)) { Elsewhere(path, result); return false; }
+        }
         if (SecureMethod is { } m)
         {
             if (Wiper.WipeFile(path, m, null, CancellationToken.None, out var error, checkSafety: false, renames: 1))
@@ -111,6 +118,45 @@ public static class Deleter
             LiveLog.Warn($"In use, skipped  {path}");
             return false;
         }
+    }
+
+    private static void Elsewhere(string path, DeleteResult result)
+    {
+        result.FilesFailed++;
+        result.AddError($"The folder now leads somewhere else, skipped: {path}");
+    }
+
+    private static bool DeleteOpened(string path, long size, DeleteResult result, PathFilter allowed)
+    {
+        const int sharing = 32, locked = 33, denied = 5, pending = 303;
+        int error;
+        using (var h = PathSafety.OpenToDelete(path))
+        {
+            if (h.IsInvalid) error = Marshal.GetLastWin32Error();
+            else if (PathSafety.PathOf(h) is not { } real || !allowed.Contains(real)) { Elsewhere(path, result); return false; }
+            else error = NativeMethods.Delete(h);
+        }
+        if (error == 0)
+        {
+            result.FilesDeleted++;
+            result.BytesFreed += size;
+            Log.Write($"DEL  {path}");
+            return true;
+        }
+        if (error is 2 or 3 or pending) return false; // already deleted by someone else
+        result.FilesFailed++;
+        if (error is sharing or locked or not denied)
+        {
+            result.AddError($"In use: {path}");
+            result.AddLocked(path);
+            LiveLog.Warn($"In use, skipped  {path}");
+        }
+        else
+        {
+            result.AddError($"Access denied: {path}");
+            LiveLog.Warn($"Access denied  {path}");
+        }
+        return false;
     }
 
     /// <summary>Removes empty subfolders bottom-up (root only if <paramref name="includeRoot"/>, optional age limit)</summary>
@@ -344,6 +390,20 @@ public static class Deleter
             public long i64Size;
             public long i64NumItems;
         }
+
+        /// <summary>Deletes an opened file, also a read-only one; 0 or the error</summary>
+        public static int Delete(Microsoft.Win32.SafeHandles.SafeFileHandle h)
+        {
+            uint flags = 0x1 | 0x2 | 0x10; // delete, POSIX semantics (gone at once), ignore read-only
+            if (SetFileInformationByHandle(h, 21 /* FileDispositionInfoEx */, ref flags, sizeof(uint))) return 0;
+            int error = Marshal.GetLastWin32Error();
+            if (error is not (1 or 50 or 87)) return error;
+            flags = 1; // FAT, exFAT and network drives know only the older way
+            return SetFileInformationByHandle(h, 4 /* FileDispositionInfo */, ref flags, 1) ? 0 : Marshal.GetLastWin32Error();
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle h, int infoClass, ref uint info, uint size);
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         public static extern int SHFileOperation(ref SHFILEOPSTRUCT lpFileOp);

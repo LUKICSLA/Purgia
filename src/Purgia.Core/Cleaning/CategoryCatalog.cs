@@ -398,8 +398,8 @@ public static class CategoryCatalog
         AddChromiumPrivacy(all, "edge", "Microsoft Edge", new[] { L("Microsoft", "Edge", "User Data") }, null, "msedge");
         AddChromiumPrivacy(all, "brave", "Brave", new[] { L("BraveSoftware", "Brave-Browser", "User Data") }, null, "brave");
         AddChromiumPrivacy(all, "vivaldi", "Vivaldi", new[] { L("Vivaldi", "User Data") }, null, "vivaldi");
-        AddChromiumPrivacy(all, "opera", "Opera", Array.Empty<string>(), new[] { R("Opera Software", "Opera Stable") }, "opera");
-        AddChromiumPrivacy(all, "operagx", "Opera GX", Array.Empty<string>(), new[] { R("Opera Software", "Opera GX Stable") }, "opera");
+        AddChromiumPrivacy(all, "opera", "Opera", Array.Empty<string>(), OperaProfiles(R("Opera Software", "Opera Stable")), "opera");
+        AddChromiumPrivacy(all, "operagx", "Opera GX", Array.Empty<string>(), OperaProfiles(R("Opera Software", "Opera GX Stable")), "opera");
         AddFirefoxPrivacy(all, k);
 
         all.Add(new CleanCategory
@@ -553,6 +553,9 @@ public static class CategoryCatalog
         all.Add(cookies);
     }
 
+    /// <summary>The folder itself up to Opera 96, "Default" in it since then</summary>
+    private static string[] OperaProfiles(string folder) => new[] { folder, Path.Combine(folder, "Default") };
+
     private static void AddOpera(List<CleanCategory> all, string id, string name, string folder, KnownPaths k)
     {
         var roaming = Path.Combine(k.Roaming, "Opera Software", folder);
@@ -568,6 +571,9 @@ public static class CategoryCatalog
             if (!Directory.Exists(root)) continue;
             foreach (var d in ChromiumProfileCaches.Concat(ChromiumUserDataCaches))
                 c.Targets.Add(new CleanTarget { Directory = Path.Combine(root, d) });
+            // since Opera 97 the profile lies in "Default" like in Chrome
+            foreach (var d in ChromiumProfileCaches)
+                c.Targets.Add(new CleanTarget { Directory = Path.Combine(root, "Default", d) });
             // newer Opera versions also have sub-profiles in "_side_profiles"
             var side = Path.Combine(root, "_side_profiles");
             if (Directory.Exists(side))

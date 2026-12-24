@@ -64,9 +64,54 @@ public partial class App : Application
     /// so only what was changed here is written and nobody overwrites what another one changed or counted</summary>
     public static void SaveSettings()
     {
-        Settings = SettingsStore.SaveChanges(_stored, Settings);
-        _stored = SettingsStore.Clone(Settings);
+        var merged = SettingsStore.SaveChanges(_stored, Settings, out bool saved);
+        if (saved)
+        {
+            Settings = merged;
+            _stored = SettingsStore.Clone(Settings);
+        }
+        else ReportNotSaved(); // the changes stay here and are written with the next save
         ApplyRuntimeSettings();
+    }
+
+    private static bool _notSavedShown;
+
+    /// <summary>Once is enough; the monitor and automatic cleanup have no window and only log it</summary>
+    private static void ReportNotSaved()
+    {
+        if (_notSavedShown || IsTrayProcess) return;
+        Current?.Dispatcher.BeginInvoke(() =>
+        {
+            if (_notSavedShown || Current.MainWindow is not { IsVisible: true }) return;
+            _notSavedShown = true;
+            Dialogs.Error($"Your settings could not be saved, so the last change (for example an exclusion) is lost when you close Purgia.\n\n{SettingsStore.FilePath}\n\n" +
+                          "Check that the drive is not full and that no other program blocks the file.");
+        });
+    }
+
+    /// <summary>What an erase of the free space or a move of a folder left behind when Purgia was ended or the power went out</summary>
+    private static async Task FinishInterruptedAsync()
+    {
+        var (freed, moves) = await Task.Run(() =>
+        {
+            long bytes = 0;
+            foreach (var d in System.IO.DriveInfo.GetDrives())
+                try { if (d.DriveType is System.IO.DriveType.Fixed or System.IO.DriveType.Removable && d.IsReady) bytes += Wiper.RemoveUnfinished(d.Name); }
+                catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { }
+            List<MoveJournal.Recovery> found = new();
+            try { found = MoveJournal.Recover(); } catch (Exception ex) { Log.Write("ERROR interrupted moves: " + ex.Message); }
+            return (bytes, found);
+        });
+        if (freed > 0) LiveLog.Done($"Removed the rest of an interrupted free space erase, {ByteSize.Format(freed)} is free again");
+        if (moves.Count == 0) return;
+        ReloadSettings();
+        foreach (var m in moves)
+        {
+            if (m.Returned is { } back) Settings.MovedFolders.RemoveAll(x => x.Original == back.Original && x.Target == back.Target);
+            if (m.Moved is { } moved && !Settings.MovedFolders.Any(x => x.Original == moved.Original)) Settings.MovedFolders.Add(moved);
+        }
+        SaveSettings();
+        Dialogs.Info("Moving a folder to another drive was interrupted last time.\n\n" + string.Join("\n\n", moves.Select(m => m.Message)));
     }
 
     /// <summary>Applies core settings</summary>
@@ -161,6 +206,7 @@ public partial class App : Application
             if (!forTask) _ = mainVm.Dashboard.AdviseOnStartAsync();
         }
         RefreshIntegrations();
+        _ = FinishInterruptedAsync();
 
         EraseQueue.StartServer(path => Current.Dispatcher.BeginInvoke(() =>
         {
@@ -202,8 +248,25 @@ public partial class App : Application
                 Log.Write($"UPDATE showing release notes {info.PreviousVersion ?? "?"} -> {info.Version}");
                 WhatsNewWindow.ShowFor(window, "Purgia", info, WhatsNewLook, UpdateService.RepoUrl);
             }
+            if (withTour && window.IsVisible) OfferWeeklyDefrag();
             if (withTour && window.IsVisible && Tour.TourSeen.TakeFirst()) window.StartTour();
         }));
+
+    /// <summary>A newer .msi removed the weekly defragmentation with the old version; only an administrator can create it again</summary>
+    private static async void OfferWeeklyDefrag()
+    {
+        try
+        {
+            if (!UpdateService.IsInstalled || !RemovedTasks.HasDefrag) return;
+            bool wanted = !Purgia.Core.Defrag.ScheduledDefrag.Exists() && Dialogs.Confirm(
+                "Installing Purgia again turned off the weekly defragmentation of your hard drives.\n\nTurn it back on? Windows asks for permission.", "Weekly defragmentation");
+            RemovedTasks.ForgetDefrag(); // asked once, the switch is on the Defragmentation page
+            if (!wanted) return;
+            if (await Admin.RunElevatedAsync(Purgia.Core.Defrag.ScheduledDefrag.RestoreArgument) != 0)
+                Dialogs.Error("The weekly defragmentation is still off. You can turn it on on the Defragmentation page.");
+        }
+        catch (Exception ex) { Log.Write("ERROR weekly defragmentation not restored: " + ex.Message); }
+    }
 
     /// <summary>"What's new" (sidebar version, Settings › Purgia updates): the release notes of the running version, any time</summary>
     public static void ShowReleaseNotes()
@@ -225,6 +288,7 @@ public partial class App : Application
         var exe = Environment.ProcessPath;
         if (string.IsNullOrEmpty(exe)) return;
         var s = Settings;
+        bool replaced = UpdateService.IsInstalled && (ReleaseNotes.VersionChanged || RemovedTasks.HasCleanup);
         Task.Run(() =>
         {
             try { if (s.ExplorerContextMenu) ExplorerIntegration.Install(exe); } catch (Exception ex) { Log.Write("INTEGRATION refresh: " + ex.Message); }
@@ -243,6 +307,18 @@ public partial class App : Application
                     Current.Dispatcher.BeginInvoke(() => ApplyMonitor(true));
             }
             catch (Exception ex) { Log.Write("ERROR taking over from the old copy: " + ex.Message); }
+            if (!replaced) return;
+            // an update ends the monitor, and a newer .msi removes the task of the old version
+            if (s.MonitorEnabled) Current.Dispatcher.BeginInvoke(() =>
+            {
+                try { ApplyMonitor(true); } catch (Exception ex) { Log.Write("ERROR monitor not started again: " + ex.Message); }
+            });
+            try
+            {
+                AutoClean.RestoreMissing(AutoCleanRules.From(s), exe);
+                RemovedTasks.ForgetCleanup();
+            }
+            catch (Exception ex) { Log.Write("ERROR automatic cleanup not restored: " + ex.Message); }
         });
     }
 
@@ -290,7 +366,7 @@ public partial class App : Application
         if (enabled)
         {
             if (!Mutex.TryOpenExisting(TrayMonitor.MutexName, out var m))
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "--tray") { UseShellExecute = false })?.Dispose();
+                DesktopUser.Start(exe, "--tray"); // with normal rights, as at sign-in
             else m.Dispose();
         }
         else if (IsTrayProcess)

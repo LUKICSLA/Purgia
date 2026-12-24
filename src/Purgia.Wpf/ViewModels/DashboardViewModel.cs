@@ -176,7 +176,8 @@ public sealed class DashboardViewModel : PageViewModel
             StatusText = $"PC check finished: {HealthScoreValue}/100 ({HealthGrade}).";
         },
         () => $"{p.Phase} · {p.CurrentPath}",
-        () => p.Total > 0 ? (double)p.Processed / p.Total : null);
+        () => p.Total > 0 ? (double)p.Processed / p.Total : null,
+        showTimeLeft: false);
     }
 
     /// <summary>When the window opens (Settings > Recommendations)</summary>

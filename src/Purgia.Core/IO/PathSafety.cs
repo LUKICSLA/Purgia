@@ -75,11 +75,23 @@ public static class PathSafety
     {
         if (!OperatingSystem.IsWindows()) return null;
         string name;
-        try { name = Comparable(path); }
+        try { name = LongName(Comparable(path)); }
         catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { return null; }
-        if (!IsDevicePath(name)) name = name.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + name[2..] : DevicePrefix + name; // longer than 260 characters
         using var h = CreateFile(name, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero); // share everything, open existing, folders too
-        if (h.IsInvalid) return null;
+        return h.IsInvalid ? null : PathOf(h);
+    }
+
+    /// <summary>For paths longer than 260 characters</summary>
+    private static string LongName(string path) => path.StartsWith(DevicePrefix, StringComparison.Ordinal) ? path
+        : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : DevicePrefix + path;
+
+    /// <summary>Opens the file itself, not what it links to</summary>
+    internal static SafeFileHandle OpenToDelete(string path) =>
+        CreateFile(LongName(path), 0x00010000 | 0x80 /* DELETE, read attributes */, 7, IntPtr.Zero, 3, 0x00200000 /* OPEN_REPARSE_POINT */, IntPtr.Zero);
+
+    /// <summary>Where an opened file or folder really lies</summary>
+    internal static string? PathOf(SafeFileHandle h)
+    {
         var buffer = new char[512];
         uint n = GetFinalPathNameByHandle(h, buffer, (uint)buffer.Length, 0);
         if (n > buffer.Length) n = GetFinalPathNameByHandle(h, buffer = new char[n], n, 0);

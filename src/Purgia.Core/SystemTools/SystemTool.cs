@@ -87,6 +87,10 @@ public sealed class SystemTool
 
     /// <summary>Commands (exe, arguments) executed in order</summary>
     public List<(string File, string Args)> Commands { get; init; } = new();
+    /// <summary>Commands that run afterwards in any case, also when the tool was cancelled or failed</summary>
+    public List<(string File, string Args)> Finally { get; init; } = new();
+    /// <summary>Removes what a cancelled tool leaves behind</summary>
+    public Action? CleanUp { get; init; }
 }
 
 public static class SystemToolCatalog
@@ -128,9 +132,8 @@ public static class SystemToolCatalog
                     ("net.exe", "stop wuauserv /y"),
                     ("net.exe", "stop bits /y"),
                     ("cmd.exe", $"/c rd /s /q \"{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "SoftwareDistribution", "Download")}\" & md \"{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "SoftwareDistribution", "Download")}\""),
-                    ("net.exe", "start bits"),
-                    ("net.exe", "start wuauserv"),
                 },
+                Finally = { ("net.exe", "start bits"), ("net.exe", "start wuauserv") },
             },
             new()
             {
@@ -175,6 +178,7 @@ public static class SystemToolCatalog
                 Warning = "Takes a long time (tens of minutes to hours) and temporarily fills the disk. Pointless on SSDs – TRIM removes deleted data automatically.",
                 Action = ToolAction.RunCommand,
                 Commands = { ("cipher.exe", $"/w:{sysDrive}\\") },
+                CleanUp = () => RemoveCipherFiles(sysDrive + "\\"),
             },
             new()
             {
@@ -244,53 +248,78 @@ public static class SystemToolCatalog
         catch { enc = Encoding.UTF8; }
 
         int last = 0;
-        foreach (var (file, args) in tool.Commands)
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            output($"> {file} {args}");
-            Log.Write($"TOOL {file} {args}");
-
-            var psi = new ProcessStartInfo(Util.SystemExe.Find(file), args)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = enc,
-                StandardErrorEncoding = enc,
-            };
-            using var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            p.OutputDataReceived += (_, e) =>
-            {
-                if (string.IsNullOrWhiteSpace(e.Data)) return;
-                output(e.Data.TrimEnd());
-                LiveLog.Info(e.Data.Trim());
-            };
-            p.ErrorDataReceived += (_, e) =>
-            {
-                if (string.IsNullOrWhiteSpace(e.Data)) return;
-                output("! " + e.Data.TrimEnd());
-                LiveLog.Warn(e.Data.Trim());
-            };
-            p.Start();
-            p.BeginOutputReadLine();
-            p.BeginErrorReadLine();
-            try
-            {
-                await p.WaitForExitAsync(ct);
-            }
-            catch (OperationCanceledException)
-            {
-                try { p.Kill(entireProcessTree: true); } catch { }
-                throw;
-            }
-            last = p.ExitCode;
-            output($"(exit code {last})");
-            if (last == 0) LiveLog.Done($"{Path.GetFileName(file)} – done");
-            else LiveLog.Warn($"{Path.GetFileName(file)} – exit code {last}");
-            output("");
+            foreach (var (file, args) in tool.Commands) last = await RunCommandAsync(file, args, enc, output, ct);
         }
-        Log.Flush();
+        finally
+        {
+            foreach (var (file, args) in tool.Finally) last = await RunCommandAsync(file, args, enc, output, CancellationToken.None);
+            tool.CleanUp?.Invoke();
+            Log.Flush();
+        }
         return last;
+    }
+
+    /// <summary>A cancelled "cipher /w" leaves its files on the drive, which stays full</summary>
+    internal static void RemoveCipherFiles(string driveRoot)
+    {
+        var folder = Path.Combine(driveRoot, "EFSTMPWP");
+        try
+        {
+            if (!Directory.Exists(folder) || IO.SafeWalker.IsReparseDirectory(folder)) return;
+            foreach (var f in Directory.GetFiles(folder, "*.tmp")) File.Delete(f);
+            Directory.Delete(folder); // not when there is something else in it
+            Log.Write($"TOOL removed the temporary files in {folder}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write($"TOOL {folder} stays: {ex.Message}"); }
+    }
+
+    private static async Task<int> RunCommandAsync(string file, string args, Encoding enc, Action<string> output, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        output($"> {file} {args}");
+        Log.Write($"TOOL {file} {args}");
+
+        var psi = new ProcessStartInfo(Util.SystemExe.Find(file), args)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = enc,
+            StandardErrorEncoding = enc,
+        };
+        using var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        p.OutputDataReceived += (_, e) =>
+        {
+            if (string.IsNullOrWhiteSpace(e.Data)) return;
+            output(e.Data.TrimEnd());
+            LiveLog.Info(e.Data.Trim());
+        };
+        p.ErrorDataReceived += (_, e) =>
+        {
+            if (string.IsNullOrWhiteSpace(e.Data)) return;
+            output("! " + e.Data.TrimEnd());
+            LiveLog.Warn(e.Data.Trim());
+        };
+        p.Start();
+        p.BeginOutputReadLine();
+        p.BeginErrorReadLine();
+        try
+        {
+            await p.WaitForExitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            try { p.Kill(entireProcessTree: true); } catch { }
+            throw;
+        }
+        int code = p.ExitCode;
+        output($"(exit code {code})");
+        if (code == 0) LiveLog.Done($"{Path.GetFileName(file)} – done");
+        else LiveLog.Warn($"{Path.GetFileName(file)} – exit code {code}");
+        output("");
+        return code;
     }
 }

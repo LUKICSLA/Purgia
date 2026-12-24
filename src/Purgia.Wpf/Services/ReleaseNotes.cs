@@ -68,6 +68,9 @@ internal static class ReleaseNotes
         }
     }
 
+    /// <summary>Another version than at the last start of the main window: after an update or a new installation. Ask before <see cref="TakeForStartup"/></summary>
+    public static bool VersionChanged => TryRead(LastVersionPath)?.Trim() is { Length: > 0 } last && !SameVersion(last, App.Version);
+
     /// <summary>
     /// Call once per start of the main window. Remembers the running version and returns the notes to show when the version
     /// changed since the last start (an update or a channel switch), otherwise null. Null also for copies not installed by Velopack.

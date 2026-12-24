@@ -141,12 +141,29 @@ public sealed class InstallerCacheViewModel : PageViewModel
     {
         var folder = Dialogs.PickFolder(null, "Choose a \"Purgia Installer backup\" folder");
         if (folder is null) return;
-        (int Restored, List<string> Errors) result = default;
+        (int Restored, List<string> Errors, List<string> Unknown) result = default;
         await RunBusyAsync("Restoring installer files...", async _ =>
         {
             result = await Task.Run(() => InstallerCache.Restore(folder));
         });
-        if (result.Errors is null) return;
+        if (result.Errors is null || result.Unknown is null) return;
+        if (result.Unknown.Count > 0)
+        {
+            if (Dialogs.Confirm($"Purgia does not recognize {result.Unknown.Count} {Plural(result.Unknown.Count, "file", "files", "files")} in this backup:\n" +
+                                string.Join("\n", result.Unknown.Take(8)) + (result.Unknown.Count > 8 ? "\n..." : "") +
+                                "\n\nThat is normal for a backup made by an older version of Purgia or before Windows was installed again. It can also mean that somebody changed the files, " +
+                                "and Windows runs them with full rights.\n\nRestore them only if nobody else had access to the backup folder. Restore?", "Restore installer files"))
+            {
+                var first = result;
+                result = default;
+                await RunBusyAsync("Restoring installer files...", async _ =>
+                {
+                    result = await Task.Run(() => InstallerCache.Restore(folder, trustUnknown: true));
+                });
+                result = result.Errors is null ? first : (result.Restored + first.Restored, result.Errors, first.Unknown);
+            }
+            else result.Errors.AddRange(result.Unknown.Select(n => n + ": not recognized, left in the backup"));
+        }
         Finish($"Restored {result.Restored} {Plural(result.Restored, "file", "files", "files")} to C:\\Windows\\Installer.", result.Errors);
     }
 

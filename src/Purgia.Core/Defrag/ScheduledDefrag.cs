@@ -191,6 +191,26 @@ public static class ScheduledDefrag
         p?.WaitForExit(20_000);
     }
 
+    /// <summary>Starts Purgia as administrator only to create the weekly task again</summary>
+    public const string RestoreArgument = "--restore-defrag";
+
+    /// <summary>Exit code</summary>
+    public static int Restore()
+    {
+        try
+        {
+            if (!Admin.IsElevated) return 1;
+            Schedule();
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Log.Write("ERROR weekly defragmentation not restored: " + ex.Message);
+            return 1;
+        }
+        finally { Log.Flush(); }
+    }
+
     public static bool Exists() => OperatingSystem.IsWindows() && AutoClean.Run($"/Query /TN \"{TaskName}\"").Code == 0;
 
     /// <summary>Quick defragmentation of every local HDD (NTFS, FAT32, exFAT); SSDs and unknown drives are skipped</summary>

@@ -200,7 +200,9 @@ public static partial class CarveFormats
         return IntegrityState.Valid;
     }
 
-    public static CarveHit? TryCarve(CarveReader r)
+    public static CarveHit? TryCarve(CarveReader r) => Recognize(r) is { Length: > 0 } hit ? hit : null; // a damaged header can claim any length
+
+    private static CarveHit? Recognize(CarveReader r)
     {
         try
         {
@@ -593,7 +595,7 @@ public static partial class CarveFormats
         var sig = r.ReadBytes(0, 6);
         if (sig.Length != 6 || sig[2] != 0xBC || sig[3] != 0xAF || sig[4] != 0x27 || sig[5] != 0x1C) return null;
         long nextOffset = r.U64LE(12), nextSize = r.U64LE(20);
-        if (nextOffset < 0 || nextSize is <= 0 or > 1 << 30) return null;
+        if (nextOffset is < 0 or > MaxDocument || nextSize is <= 0 or > 1 << 30) return null;
         long total = 32 + nextOffset + nextSize;
         return total <= Math.Min(r.Limit, MaxDocument) ? new CarveHit("7z", "7-Zip archive", total) : null;
     }

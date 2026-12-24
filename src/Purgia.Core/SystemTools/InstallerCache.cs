@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Win32;
@@ -225,6 +226,29 @@ public static class InstallerCache
                && File.Exists(path);
     }
 
+    /// <summary>What Purgia moved away, by content. Only administrators can write here, unlike to the backup folder:
+    /// a changed file would get administrator rights as soon as Windows repairs or removes the program</summary>
+    private const string KnownKey = @"SOFTWARE\Purgia\InstallerBackup";
+
+    private static void Remember(string name, string hash)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        using var k = hklm.CreateSubKey(KnownKey);
+        k.SetValue(hash, name);
+    }
+
+    private static bool IsKnown(string name, string hash)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        using var k = hklm.OpenSubKey(KnownKey);
+        return name.Equals(k?.GetValue(hash) as string, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsInstallerName(string name) => name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) < 0 && System.IO.Path.GetFileName(name) == name
+        && System.IO.Path.GetExtension(name).ToLowerInvariant() is ".msi" or ".msp";
+
     /// <summary>Moves the files into a new dated subfolder of <paramref name="backupRoot"/> with a manifest; returns that folder and the bytes moved</summary>
     public static (string Folder, long Bytes, List<string> Errors) MoveToBackup(IReadOnlyList<InstallerOrphan> files, string backupRoot, CancellationToken ct)
     {
@@ -242,6 +266,7 @@ public static class InstallerCache
                 if (!IsSafeTarget(f.Path)) { errors.Add($"{System.IO.Path.GetFileName(f.Path)}: not in the Installer folder any more, skipped"); continue; }
                 try
                 {
+                    using (var content = File.OpenRead(f.Path)) Remember(System.IO.Path.GetFileName(f.Path), Convert.ToHexString(SHA256.HashData(content)));
                     File.Move(f.Path, System.IO.Path.Combine(target, System.IO.Path.GetFileName(f.Path)));
                     moved.Add(System.IO.Path.GetFileName(f.Path));
                     bytes += f.Size;
@@ -261,31 +286,46 @@ public static class InstallerCache
     }
 
     /// <summary>Puts the files listed in a backup manifest back into the Installer folder (never overwrites)</summary>
-    public static (int Restored, List<string> Errors) Restore(string backupFolder)
+    /// <param name="trustUnknown">Also files Purgia cannot recognize (backups made by older versions, or on another Windows)</param>
+    /// <returns>Unknown = files that were left in the backup only because Purgia does not recognize them</returns>
+    public static (int Restored, List<string> Errors, List<string> Unknown) Restore(string backupFolder, bool trustUnknown = false)
     {
+        var unknown = new List<string>();
         var errors = new List<string>();
         var manifestPath = System.IO.Path.Combine(backupFolder, ManifestName);
-        if (!File.Exists(manifestPath)) return (0, new List<string> { "This folder is not a Purgia Installer backup (the manifest is missing)." });
+        if (!File.Exists(manifestPath)) return (0, new List<string> { "This folder is not a Purgia Installer backup (the manifest is missing)." }, unknown);
         var m = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestPath));
-        if (m is null) return (0, new List<string> { "The backup manifest can't be read." });
+        if (m is null) return (0, new List<string> { "The backup manifest can't be read." }, unknown);
         int restored = 0;
         foreach (var name in m.Files)
         {
-            if (name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0 || name.Contains("..")) { errors.Add($"{name}: invalid name, skipped"); continue; }
+            if (!IsInstallerName(name)) { errors.Add($"{name}: invalid name, skipped"); continue; }
             var src = System.IO.Path.Combine(backupFolder, name);
             var dst = System.IO.Path.Combine(Folder, name);
             try
             {
                 if (!File.Exists(src)) { errors.Add($"{name}: not in the backup folder"); continue; }
                 if (File.Exists(dst)) { errors.Add($"{name}: already in the Installer folder, left in the backup"); continue; }
-                File.Move(src, dst);
+                using (var from = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.Read)) // nobody can change it between the check and the copy
+                {
+                    if (!trustUnknown && !IsKnown(name, Convert.ToHexString(SHA256.HashData(from)))) { unknown.Add(name); continue; }
+                    from.Position = 0;
+                    try
+                    {
+                        using var to = new FileStream(dst, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                        from.CopyTo(to);
+                    }
+                    catch (IOException) { try { File.Delete(dst); } catch (IOException) { } throw; } // the drive is full
+                    File.SetLastWriteTimeUtc(dst, File.GetLastWriteTimeUtc(src));
+                }
+                File.Delete(src);
                 restored++;
                 Log.Write("RESTORED " + dst);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { errors.Add($"{name}: {ex.Message}"); }
         }
         Log.Flush();
-        return (restored, errors);
+        return (restored, errors, unknown);
     }
 
     /// <summary>Deletes the files permanently</summary>

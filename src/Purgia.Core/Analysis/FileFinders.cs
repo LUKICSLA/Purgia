@@ -113,14 +113,14 @@ public static class DuplicateFinder
         // 3) full hash (small files are already covered by the fingerprint)
         progress.Phase = "Verifying full content (SHA-256)";
         progress.Processed = 0;
-        progress.Total = partialGroups.Sum(l => (long)l.Count);
+        progress.Total = partialGroups.Sum(l => l.Sum(f => f.Length)); // bytes: one video takes as long as thousands of photos
         var result = new ConcurrentBag<DuplicateGroup>();
         Parallel.ForEach(partialGroups, parallel, group =>
         {
             long size = group[0].Length;
             if (size <= PartialBlock * 2)
             {
-                Interlocked.Add(ref progress.Processed, group.Count);
+                Interlocked.Add(ref progress.Processed, size * group.Count);
                 result.Add(new DuplicateGroup { Size = size, Hash = "≤128 KB", Files = group });
                 return;
             }
@@ -130,7 +130,7 @@ public static class DuplicateFinder
                 progress.CurrentPath = f.Path;
                 LiveLog.Scan("SHA-256  " + f.Path);
                 var h = FullHash(f.Path, ct);
-                Interlocked.Increment(ref progress.Processed);
+                Interlocked.Add(ref progress.Processed, size);
                 if (h is null) continue;
                 if (!byFull.TryGetValue(h, out var l)) byFull[h] = l = new List<FsEntry>();
                 l.Add(f);

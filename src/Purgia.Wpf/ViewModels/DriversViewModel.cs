@@ -181,12 +181,12 @@ public sealed class DriversViewModel : PageViewModel
             return;
         bool reboot = false;
         string? rp = null;
+        if (RestorePoint && !await RestorePointAsync("Purgia - before driver updates", "Install the drivers", m => rp = m)) return;
         await RunBusyAsync("Installing drivers…", async ct =>
         {
             foreach (var r in rows) r.Status = "Waiting…";
-            var (results, needsReboot, restore) = await DriverUpdates.InstallAsync(rows.Select(r => r.Update.Id).ToList(), RestorePoint, l => _live = l, ct);
+            var (results, needsReboot, _) = await DriverUpdates.InstallAsync(rows.Select(r => r.Update.Id).ToList(), restorePoint: false, l => _live = l, ct);
             reboot = needsReboot;
-            rp = restore;
             foreach (var r in rows)
             {
                 var res = results.FirstOrDefault(x => x.Id == r.Update.Id);
@@ -204,6 +204,16 @@ public sealed class DriversViewModel : PageViewModel
                 Process.Start(new ProcessStartInfo(SystemExe.Find("shutdown.exe"), "/r /t 5") { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
         }
         else Dialogs.Info(msg);
+    }
+
+    /// <summary>The restore point was promised, so without it the user decides; false = stop</summary>
+    private async Task<bool> RestorePointAsync(string description, string what, Action<string> done)
+    {
+        (bool Ok, string Message) point = (false, "");
+        await RunBusyAsync("Creating a restore point…", async ct => point = await RestorePoints.CreateAsync(description, ct));
+        if (point.Message.Length == 0) return false; // cancelled
+        done(point.Message);
+        return point.Ok || Dialogs.Confirm($"{point.Message}\n\n{what} without a restore point?", "Restore point");
     }
 
     private async Task VendorInstallAsync()
@@ -298,9 +308,9 @@ public sealed class DriversViewModel : PageViewModel
         int ok = 0;
         bool reboot = false;
         string? rp = null;
+        if (StoreRestorePoint && !await RestorePointAsync("Purgia - before removing drivers", "Remove the drivers", m => rp = m)) return;
         await RunBusyAsync("Removing drivers…", async ct =>
         {
-            if (StoreRestorePoint) { var (_, msg) = await RestorePoints.CreateAsync("Purgia - before removing drivers", ct); rp = msg; }
             foreach (var r in rows)
             {
                 ct.ThrowIfCancellationRequested();

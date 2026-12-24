@@ -296,16 +296,19 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center" FontWeight="SemiBold" MaxWidth="560"
                                    TextTrimming="CharacterEllipsis" ToolTip="{Binding StatusText}" />
                         <TextBlock Grid.Column="1" Text="{Binding CurrentPath}" Margin="14,0" VerticalAlignment="Center"
                                    Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" />
-                        <ProgressBar Grid.Column="2" Width="180" Height="6" Margin="0,0,12,0"
+                        <TextBlock Grid.Column="2" Text="{Binding TimeLeftText}" Margin="0,0,12,0" VerticalAlignment="Center"
+                                   Visibility="{Binding TimeLeftText, Converter={StaticResource NullToCollapsed}}" />
+                        <ProgressBar Grid.Column="3" Width="180" Height="6" Margin="0,0,12,0"
                                      IsIndeterminate="{Binding IsProgressIndeterminate}" Value="{Binding ProgressValue, Mode=OneWay}"
                                      Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0"
                                      Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
-                        <Button Grid.Column="3" Content="Cancel" Command="{Binding CancelCommand}" Padding="12,4"
+                        <Button Grid.Column="4" Content="Cancel" Command="{Binding CancelCommand}" Padding="12,4"
                                 Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
                     </Grid>
 

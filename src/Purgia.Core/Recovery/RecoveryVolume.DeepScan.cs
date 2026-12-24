@@ -25,7 +25,7 @@ public abstract partial class RecoveryVolume
         progress.Found = 0;
         LiveLog.Section($"Deep scan: free space of {Source} ({FileSystem}, {ByteSize.Format(dataBytes)}, cluster {ClusterSize} B)");
 
-        var result = new List<DeletedFile>();
+        var result = progress.Files = new List<DeletedFile>();
         var counters = new Dictionary<string, int>();
         long lcn = 0, lastLog = 0, unreadableClusters = 0;
         int failedChunksInRow = 0;
@@ -219,7 +219,7 @@ public abstract partial class RecoveryVolume
         LiveLog.Done($"Drive image saved: {targetPath}" + (progress.BadSectors > 0 ? $" · {progress.BadSectors:N0} unreadable sectors filled with zeros (list in .badsectors.txt)" : ""));
     }
 
-    /// <summary>Reads the span; -1 on I/O error</summary>
+    /// <summary>Bytes read; an unreadable place and a drive that is gone are told apart, see <see cref="ImageRescue"/></summary>
     private int TryReadFully(long offset, Span<byte> dst)
     {
         try
@@ -227,15 +227,15 @@ public abstract partial class RecoveryVolume
             int read = 0;
             while (read < dst.Length)
             {
-                int n = ReadWithRetry(dst[read..], BaseOffset + offset + read);
+                int n = ReadWithRetry(dst[read..], BaseOffset + offset + read, imaging: true);
                 if (n <= 0) break;
                 read += n;
             }
             return read;
         }
-        catch (IOException)
+        catch (IOException ex)
         {
-            return -1;
+            return ex is MediumChangedException || Win32Error(ex) is ErrorDeviceNotConnected or ErrorNoMediaInDrive or ErrorNotReady or ErrorDeviceGone or ErrorNoSuchDevice ? ImageRescue.Gone : ImageRescue.Unreadable;
         }
     }
 }

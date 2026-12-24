@@ -121,10 +121,19 @@ public sealed class PerformanceViewModel : PageViewModel
             return;
 
         SleepingApp? record = null;
+        bool cancelled = false;
         var stillRunning = new List<BackgroundItem>();
         await RunBusyAsync($"Putting {a.Name} to sleep...", async ct =>
         {
             record = await AppSleep.SleepAsync(a, IncludeServices, stopServices: CloseNow, l => { _live = l; LiveLog.Info(l); }, ct);
+            if (ct.IsCancellationRequested)
+            {
+                // cancelled = as if it was never started; what cannot be switched on again stays in the record for Wake up
+                cancelled = true;
+                _live = "Switching everything back on";
+                if (await AppSleep.WakeAsync(record, l => LiveLog.Info(l), CancellationToken.None) == record.Changes.Count) record = null;
+                ct.ThrowIfCancellationRequested();
+            }
             if (CloseNow && a.Running)
             {
                 var names = a.Items.Where(i => i.Kind == BackgroundKind.Process).Select(i => Path.GetFileNameWithoutExtension(i.Name)).ToList();
@@ -142,7 +151,8 @@ public sealed class PerformanceViewModel : PageViewModel
         row.Refresh();
         UpdateSummary();
         StatusText = $"{a.Name} is asleep ({record.Changes.Count} {(record.Changes.Count == 1 ? "item" : "items")} switched off).";
-        if (record.Changes.Count == 0)
+        if (cancelled) StatusText = $"Cancelled, but not everything of {a.Name} could be switched on again. Wake up tries it once more.";
+        else if (record.Changes.Count == 0)
             Dialogs.Info($"Nothing of {a.Name} could be switched off." + (Admin.IsElevated ? "" : " Its entries probably need administrator rights - restart Purgia as administrator."));
         else if (CloseNow && stillRunning.Count > 0 && Dialogs.Confirm(
                      $"{a.Name} is asleep. Some of its processes have no window and keep running until the next restart:\n\n{string.Join(", ", stillRunning.Select(i => i.Name).Distinct(StringComparer.OrdinalIgnoreCase))}\n\n" +

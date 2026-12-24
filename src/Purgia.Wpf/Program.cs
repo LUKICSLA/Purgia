@@ -1,4 +1,5 @@
 using Purgia.Core.SystemTools;
+using Purgia.Core.Util;
 using Velopack;
 
 namespace Purgia.Wpf;
@@ -14,6 +15,8 @@ public static class Program
 
         if (Services.SelfTest.IsRequested(args)) Services.SelfTest.Prepare(args); // before anything reads the settings
 
+        AppFolders.MoveOldData(); // before the first line of the log, and also before an uninstall by Setup.exe deletes the old folder
+
         // Velopack must run before WPF
         bool installing = Services.AllUsersInstall.IsRequested(args);
         VelopackApp.Build()
@@ -24,6 +27,7 @@ public static class Program
             .Run();
 
         if (installing) return Services.AllUsersInstall.Run(args);
+        if (args.Contains(Purgia.Core.Defrag.ScheduledDefrag.RestoreArgument)) return Purgia.Core.Defrag.ScheduledDefrag.Restore();
 
         // the disks answer while WPF starts; the window then uses the same answer (a sleeping hard disk needs seconds)
         Task.Run(() => Purgia.Core.Util.LocalDrives.Get());
@@ -42,9 +46,15 @@ public static class Program
         return app.Run();
     }
 
-    /// <summary>Uninstall: remove integrations</summary>
+    /// <summary>Uninstall: remove integrations. Runs also when a newer .msi replaces this version</summary>
     private static void CleanupBeforeUninstall()
     {
+        try
+        {
+            RemovedTasks.Remember(cleanup: AutoClean.TaskState(Environment.ProcessPath ?? "") is AutoCleanTaskState.Ok or AutoCleanTaskState.OtherProgram,
+                defrag: Purgia.Core.Defrag.ScheduledDefrag.Exists());
+        }
+        catch { }
         try { ExplorerIntegration.Uninstall(); } catch { }
         try { UninstallMenu.Uninstall(); } catch { }
         try { EraseMenu.Uninstall(); } catch { }

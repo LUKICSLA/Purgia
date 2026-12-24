@@ -24,6 +24,20 @@ public static class RecoveryTarget
     }
 
     /// <summary>Folder for the file inside the chosen one</summary>
+    /// <summary>Saving would write to the disk that is being searched</summary>
+    /// <param name="source">"D:" or a lost partition "\\.\PhysicalDrive1@1048576"; an image never is</param>
+    /// <param name="target">Real path of the chosen folder, links followed</param>
+    /// <param name="targetDisks">Numbers of the disks the target lies on; null = Windows does not say it</param>
+    public static bool IsOnSource(string source, string target, IReadOnlyList<int>? targetDisks)
+    {
+        const string disk = @"\\.\PhysicalDrive";
+        var path = RecoveryVolume.ParseSource(source).Path;
+        if (path.Length == 2 && path[1] == ':') return target.StartsWith(path, StringComparison.OrdinalIgnoreCase);
+        if (!path.StartsWith(disk, StringComparison.OrdinalIgnoreCase) || !int.TryParse(path.AsSpan(disk.Length), out int number)) return false;
+        if (targetDisks is not null) return targetDisks.Contains(number);
+        return !target.StartsWith(@"\\", StringComparison.Ordinal); // rather one warning too many, but not for a network folder
+    }
+
     public static string FolderFor(string target, string originalFolder)
     {
         var folder = originalFolder.Split('\\', StringSplitOptions.RemoveEmptyEntries).Select(SafeName).Aggregate(target, Path.Combine);

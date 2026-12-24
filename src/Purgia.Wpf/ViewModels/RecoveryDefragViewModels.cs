@@ -480,6 +480,7 @@ public sealed class RecoveryViewModel : PageViewModel
         View.Refresh();
         var rows = View.Cast<RecoveryRowVm>().Where(r => r.CanRecover && r.Size is > 0 and <= ContentSearch.MaxBytes).ToList();
         var hits = new HashSet<RecoveryRowVm>();
+        long bytes = rows.Sum(r => r.Size), read = 0;
         await RunBusyAsync($"Searching the content of {rows.Count:N0} files…", async ct =>
         {
             await Task.Run(() =>
@@ -494,11 +495,12 @@ public sealed class RecoveryViewModel : PageViewModel
                         if (ContentSearch.Contains(vol.ReadContent(r.File, (int)r.Size), query)) hits.Add(r);
                     }
                     catch (Exception ex) when (ex is IOException or InvalidDataException) { }
+                    read += r.Size;
                 }
             }, ct);
             StatusText = $"“{query}” found in {hits.Count:N0} of {rows.Count:N0} files.";
             LiveLog.Done(StatusText);
-        }, () => _contentStatus);
+        }, () => _contentStatus, () => Share(read, bytes));
         _contentHits = hits;
         Refilter();
     }
@@ -536,26 +538,34 @@ public sealed class RecoveryViewModel : PageViewModel
             return;
         }
         var found = new List<(FoundPartition Partition, string Disk)>();
+        double searched = 0, toSearch = 0;
         await RunBusyAsync("Searching for lost partitions…", async ct =>
         {
-            var targets = new List<(string Path, string Name)>();
-            if (image) targets.Add((imagePath, System.IO.Path.GetFileName(imagePath)));
-            else foreach (var d in await PartitionFinder.ListDisksAsync(ct)) targets.Add((d.Path, $"Disk {d.Number} ({d.Name})"));
-            foreach (var (path, name) in targets)
+            var targets = new List<(string Path, string Name, long Size)>();
+            if (image) targets.Add((imagePath, System.IO.Path.GetFileName(imagePath), new FileInfo(imagePath).Length));
+            else foreach (var d in await PartitionFinder.ListDisksAsync(ct)) targets.Add((d.Path, $"Disk {d.Number} ({d.Name})", d.Size));
+            toSearch = targets.Sum(t => (double)t.Size);
+            double before = 0;
+            foreach (var (path, name, size) in targets)
             {
                 ct.ThrowIfCancellationRequested();
                 try
                 {
-                    var parts = await Task.Run(() => PartitionFinder.Scan(path, new PctProgress(p => _partitionStatus = $"{name} · {p:P0}"), ct), ct);
+                    var parts = await Task.Run(() => PartitionFinder.Scan(path, new PctProgress(p =>
+                    {
+                        _partitionStatus = $"{name} · {p:P0}";
+                        searched = before + p * size;
+                    }), ct), ct);
                     found.AddRange(parts.Select(p => (p, name)));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
                 {
                     LiveLog.Warn($"{name}: {ex.Message}");
                 }
+                searched = before += size;
             }
             StatusText = $"Partitions found: {found.Count}, lost: {found.Count(f => !f.Partition.InTable)}";
-        }, () => _partitionStatus);
+        }, () => _partitionStatus, () => Share(searched, toSearch));
 
         var lost = found.Where(f => !f.Partition.InTable).ToList();
         foreach (var (p, disk) in lost)
@@ -575,6 +585,8 @@ public sealed class RecoveryViewModel : PageViewModel
                      "\n\nThey were added to the source list – the first one is selected. Run “Search for deleted files” to see its files; recover them to another disk.");
         Drive = lost[0].Partition.Source;
     }
+
+    private static double? Share(double done, double total) => total > 0 ? Math.Min(1, done / total) : null;
 
     private sealed class PctProgress(Action<double> report) : IProgress<double>
     {
@@ -617,7 +629,7 @@ public sealed class RecoveryViewModel : PageViewModel
             Rows.RemoveAll(Rows.Where(r => r.File.IsCarved).ToHashSet());
         }
         _progress.RecordsDone = 0; _progress.RecordsTotal = 0; _progress.Found = 0;
-        _deepProgress.ClustersDone = 0; _deepProgress.ClustersTotal = 0; _deepProgress.Found = 0;
+        _deepProgress.ClustersDone = 0; _deepProgress.ClustersTotal = 0; _deepProgress.Found = 0; _deepProgress.Files.Clear();
 
         await RunBusyAsync(deep ? $"Deep scan of {label}…" : $"Searching for deleted files on {label}…", async ct =>
         {
@@ -635,13 +647,22 @@ public sealed class RecoveryViewModel : PageViewModel
                     StatusText = "Use the deep scan.";
                     return;
                 }
-                var files = await Task.Run(() =>
+                List<DeletedFile> files;
+                try
                 {
-                    var list = vol.Scan(_progress, ct);
-                    int renamed = vol.ApplyRecycleBinNames(list);
-                    if (renamed > 0) LiveLog.Done($"Recycle Bin: original names restored for {renamed:N0} files");
-                    return list;
-                }, ct);
+                    files = await Task.Run(() =>
+                    {
+                        var list = vol.Scan(_progress, ct);
+                        int renamed = vol.ApplyRecycleBinNames(list);
+                        if (renamed > 0) LiveLog.Done($"Recycle Bin: original names restored for {renamed:N0} files");
+                        return list;
+                    }, ct);
+                }
+                catch
+                {
+                    vol.Dispose(); // an open drive cannot be ejected
+                    throw;
+                }
                 _volume = vol;
                 _scannedSource = source;
                 _sourceIsImage = isImage;
@@ -654,7 +675,16 @@ public sealed class RecoveryViewModel : PageViewModel
             {
                 _phase = "deep";
                 var known = _mftFiles;
-                var carved = await Task.Run(() => v.DeepScan(_deepProgress, ct, known), ct);
+                List<DeletedFile> carved;
+                try { carved = await Task.Run(() => v.DeepScan(_deepProgress, ct, known), ct); }
+                catch (Exception) when (_deepProgress.Files.Count > 0)
+                {
+                    // cancelled or the drive went away: what hours of searching found stays in the list
+                    Rows.AddRange(_deepProgress.Files.Select(f => new RecoveryRowVm(f, UpdateSelection)));
+                    Summary = $"The deep scan did not finish. It found {_deepProgress.Files.Count:N0} files until then, they are in the list and can be recovered.";
+                    Refilter();
+                    throw;
+                }
                 carvedCount = carved.Count;
                 Rows.AddRange(carved.Select(f => new RecoveryRowVm(f, UpdateSelection)));
             }
@@ -698,17 +728,17 @@ public sealed class RecoveryViewModel : PageViewModel
             Dialogs.Error($"The image must be saved to another drive than {drive} – it is as large as the whole drive and would overwrite the deleted files.");
             return;
         }
-        if (System.IO.File.Exists(target)) System.IO.File.Delete(target);
-
         _phase = "image";
         bool done = false;
         await RunBusyAsync($"Saving an image of {drive}…", async ct =>
         {
             using var vol = await Task.Run(() => RecoveryVolume.Open(drive), ct);
             long size = vol.ImageLength;
-            long free = new DriveInfo(targetRoot).AvailableFreeSpace;
+            var old = new FileInfo(target);
+            long free = new DriveInfo(targetRoot).AvailableFreeSpace + (old.Exists ? old.Length : 0);
             if (free < size)
                 throw new IOException($"Not enough space on {targetRoot}: the image needs {ByteSize.Format(size)}, free is {ByteSize.Format(free)}.");
+            if (old.Exists) old.Delete(); // only now: the drive could be opened and there is room, an older image may be the only copy
             try { await Task.Run(() => vol.CreateImage(target, _imageProgress, ct), ct); }
             catch { try { System.IO.File.Delete(target); } catch { } throw; }
             done = true;
@@ -737,25 +767,27 @@ public sealed class RecoveryViewModel : PageViewModel
         var target = Dialogs.PickFolder(null, "Where to save recovered files (preferably another drive!)");
         if (target is null) return;
 
-        var targetRoot = System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(target)) ?? "";
-        bool sameDrive = !_sourceIsImage && targetRoot.StartsWith(_scannedSource, StringComparison.OrdinalIgnoreCase);
+        var realTarget = Purgia.Core.IO.PathSafety.FinalPath(target) ?? System.IO.Path.GetFullPath(target);
+        bool sameDrive = RecoveryTarget.IsOnSource(_scannedSource, realTarget, IsDrive(_scannedSource) ? null : Purgia.Core.DiskTest.DiskInventory.DisksOf(realTarget));
+        string sourceName = IsDrive(_scannedSource) ? _scannedSource : "the disk with the lost partition";
         long total = rows.Sum(r => r.Size);
         // same drive: buffer everything first so files can't overwrite each other
         long memoryBudget = Math.Min(2L << 30, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 3);
         bool buffered = sameDrive && total <= memoryBudget && rows.All(r => r.Size < int.MaxValue);
         if (sameDrive)
         {
-            var msg = $"The target folder is on the same drive ({_scannedSource}) you are recovering from.\n\n" +
+            var msg = $"The target folder is on the same drive ({sourceName}) you are recovering from.\n\n" +
                       "Every recovered file is written into free space of this drive, so it can permanently overwrite other deleted files " +
                       "you may still want. Recovering to another drive or a USB stick is always safer.\n\n" +
                       (buffered
                           ? "Purgia will first read all selected files into memory and only then write them, so they cannot damage each other."
                           : $"The selection ({ByteSize.Format(total)}) is too large to buffer in memory – later files may be damaged by earlier ones. Consider recovering in smaller batches.") +
-                      $"\n\nRecover to {_scannedSource} anyway?";
+                      $"\n\nRecover to {sourceName} anyway?";
             if (!Dialogs.Confirm(msg, "Purgia – recover to the same drive?")) return;
         }
 
         int ok = 0, fail = 0, repaired = 0, incomplete = 0;
+        long processed = 0;
         var errors = new List<string>();
         var vol = _volume;
         bool keepFolders = KeepFolders, repair = RepairDamaged;
@@ -771,6 +803,7 @@ public sealed class RecoveryViewModel : PageViewModel
                         ct.ThrowIfCancellationRequested();
                         try { buffers[r] = vol.ReadContent(r.File, (int)r.Size); }
                         catch (Exception ex) when (ex is not OperationCanceledException) { LiveLog.Warn($"Could not read · {r.Name}: {ex.Message}"); }
+                        processed += r.Size;
                     }
                     LiveLog.Info($"Read {buffers.Count:N0} files ({ByteSize.Format(buffers.Values.Sum(b => (long)b.Length))}) into memory – writing");
                 }
@@ -823,10 +856,11 @@ public sealed class RecoveryViewModel : PageViewModel
                         errors.Add($"{r.Name}: {ex.Message}");
                         LiveLog.Warn($"Could not recover · {r.Name}: {ex.Message}");
                     }
+                    processed += r.Size;
                 }
             }, ct);
             StatusText = $"Recovered: {ok}" + (incomplete > 0 ? $", incomplete: {incomplete}" : "") + (fail > 0 ? $", failed: {fail}" : "");
-        });
+        }, progressProbe: () => Share(processed, buffered ? 2 * total : total)); // buffered: read, then written
 
         var report = $"Recovered files: {ok}\nSaved to: {target}";
         if (incomplete > 0)
@@ -891,7 +925,7 @@ public sealed class RecoveryViewModel : PageViewModel
                              "Only clusters that are still free are overwritten; existing files are not touched." + ssd + skipped, "Purgia – secure overwrite"))
             return;
         int ok = 0;
-        long clusters = 0;
+        long clusters = 0, bytes = rows.Sum(r => r.Size), processed = 0;
         var errors = new List<string>();
         await RunBusyAsync("Securely overwriting…", async ct =>
         {
@@ -901,10 +935,11 @@ public sealed class RecoveryViewModel : PageViewModel
                 ct.ThrowIfCancellationRequested();
                 try { clusters += await Task.Run(() => vol.Wipe(r.File, ct), ct); ok++; }
                 catch (Exception ex) when (ex is not OperationCanceledException) { errors.Add($"{r.Name}: {ex.Message}"); LiveLog.Warn($"Not overwritten · {r.Name}: {ex.Message}"); }
+                processed += r.Size;
                 r.Refresh();
             }
             StatusText = $"Overwritten: {ok}" + (errors.Count > 0 ? $", failed: {errors.Count}" : "");
-        });
+        }, progressProbe: () => Share(processed, bytes));
         Dialogs.Info($"Securely overwritten: {ok} of {rows.Count} files ({ByteSize.Format(clusters * vol.ClusterSize)})." +
                      (errors.Count > 0 ? "\n\nFailed:\n" + string.Join("\n", errors.Take(10)) + $"\n\nDetails are in the log: {Log.LogDirectory}" : ""));
         UpdateSelection();
@@ -1054,8 +1089,8 @@ public sealed class DefragViewModel : PageViewModel
             Dialogs.Info("This is an SSD. Defragmentation does not help it and only wears it out – use “Optimize drive” (TRIM) instead.");
             return;
         }
-        if (_isSsd is null && _removable &&
-            !Dialogs.Confirm("This looks like a USB flash drive or a memory card. Flash memory is not slowed down by fragmentation and every rewrite wears it.\n\nDefragment anyway (e.g. it is an external hard drive)?", "Defragment drive"))
+        if (_isSsd is null &&
+            !Dialogs.Confirm((_removable ? "This looks like a USB flash drive or a memory card." : "Purgia could not find out whether this is a hard drive or an SSD.") + " Flash memory is not slowed down by fragmentation and every rewrite wears it.\n\nDefragment anyway (e.g. it is a hard drive)?", "Defragment drive"))
             return;
         if (!EnsureAdmin("Drive defragmentation")) return;
         var what = mode switch

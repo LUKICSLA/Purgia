@@ -470,7 +470,7 @@ public static class RegistryCleaner
         {
             ct.ThrowIfCancellationRequested();
             progress?.Invoke(c.Name);
-            LiveLog.Section($"Registre: {c.Name}");
+            LiveLog.Section($"Registry: {c.Name}");
             int before = all.Count;
             foreach (var issue in c.Scan(ct))
             {
@@ -517,7 +517,7 @@ public static class RegistryCleaner
 
             if (exports.Count > 0)
             {
-                result.BackupFile = NewBackupFile("purgia_registre");
+                result.BackupFile = NewBackupFile("purgia_registry");
                 File.WriteAllText(result.BackupFile, MergeRegExports(exports), Encoding.Unicode);
                 Log.Write($"REGBACKUP {result.BackupFile}");
             }

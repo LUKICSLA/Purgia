@@ -9,6 +9,10 @@ public static class PowerShellRunner
     public static async Task<(int Code, string Out, string Err)> RunAsync(string script, CancellationToken ct, Action<string>? onLine = null)
     {
         var full = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$ProgressPreference = 'SilentlyContinue'\n" + script;
+        // PowerShell looks for modules in Documents first, and any program of the user can put one there;
+        // with administrator rights only the folders of Windows and Program Files count
+        if (Admin.IsElevated)
+            full = "$env:PSModulePath = \"$env:ProgramFiles\\WindowsPowerShell\\Modules;$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\Modules\"\n" + full;
         var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(full));
         var psi = new ProcessStartInfo(Util.SystemExe.Find("powershell.exe"), $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}")
         {

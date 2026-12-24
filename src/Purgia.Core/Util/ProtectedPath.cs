@@ -70,8 +70,32 @@ public static class ProtectedPath
         catch (Exception ex) when (IsExpected(ex)) { return false; }
     }
 
+    /// <summary>Creates a folder that everybody can read and only administrators can change; one that is there already must be like that</summary>
+    public static void CreateFolder(string folder)
+    {
+        if (!Directory.Exists(folder))
+        {
+            var security = AdministratorsOnly();
+            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), FileSystemRights.ReadAndExecute,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            new DirectoryInfo(folder).Create(security);
+        }
+        if (!IsProtectedFolder(folder, out var weak))
+            throw new IOException($"Programs that are not administrators can change “{weak}”, so a program would not be safe in “{folder}”. Nothing was changed.");
+    }
+
     /// <summary>A new empty folder only administrators can open (needs administrator rights)</summary>
     public static string CreateTemp()
+    {
+        var security = AdministratorsOnly();
+        var dir = new DirectoryInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp", "purgia_" + Guid.NewGuid().ToString("N")));
+        dir.Create(security);
+        // somebody else's folder of that name would keep its own rights
+        if (!IsSafe(dir, Change)) throw new IOException("The temporary folder is not protected.");
+        return dir.FullName;
+    }
+
+    private static DirectorySecurity AdministratorsOnly()
     {
         var security = new DirectorySecurity();
         security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
@@ -79,11 +103,7 @@ public static class ProtectedPath
             security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid, null), FileSystemRights.FullControl,
                 InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
         security.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
-        var dir = new DirectoryInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp", "purgia_" + Guid.NewGuid().ToString("N")));
-        dir.Create(security);
-        // somebody else's folder of that name would keep its own rights
-        if (!IsSafe(dir, Change)) throw new IOException("The temporary folder is not protected.");
-        return dir.FullName;
+        return security;
     }
 
     private static bool IsSafe(FileSystemInfo item, int forbidden)

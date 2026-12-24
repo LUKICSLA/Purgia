@@ -160,7 +160,7 @@ public static class SettingsStore
     public static string FilePath => Path.Combine(Folder, "settings.json");
 
     public static AppSettings Load() => Load(FilePath);
-    public static void Save(AppSettings settings) => Save(settings, FilePath);
+    public static bool Save(AppSettings settings) => Save(settings, FilePath);
 
     /// <summary>Settings hold the exclusions, so a damaged file must not quietly turn into defaults: the previous version is used
     /// and the damaged file is kept next to it</summary>
@@ -207,14 +207,17 @@ public static class SettingsStore
 
     /// <summary>Writes only what this process has changed since <paramref name="loaded"/>, so another window or the monitor
     /// does not lose its own changes. Returns the settings as they were written.</summary>
-    public static AppSettings SaveChanges(AppSettings loaded, AppSettings mine, string? file = null)
+    public static AppSettings SaveChanges(AppSettings loaded, AppSettings mine, string? file = null) => SaveChanges(loaded, mine, out _, file);
+
+    /// <param name="saved">False = the file could not be written, the old settings are still in it</param>
+    public static AppSettings SaveChanges(AppSettings loaded, AppSettings mine, out bool saved, string? file = null)
     {
         file ??= FilePath;
         lock (Gate)
         {
             using var one = FileLock.Take(file + ".lock");
             var merged = Merge(loaded, mine, TryLoad(file) ?? loaded);
-            Save(merged, file);
+            saved = Save(merged, file);
             return merged;
         }
     }
@@ -284,7 +287,7 @@ public static class SettingsStore
         return s;
     }
 
-    public static void Save(AppSettings settings, string file)
+    public static bool Save(AppSettings settings, string file)
     {
         lock (Gate)
         {
@@ -302,11 +305,13 @@ public static class SettingsStore
                 try { keep = File.Exists(file) && Read(file) is not null; } catch { }
                 if (keep) File.Replace(tmp, file, Backup(file), ignoreMetadataErrors: true);
                 else File.Move(tmp, file, overwrite: true);
+                return true;
             }
             catch (Exception ex)
             {
                 Log.Write("ERROR settings not saved: " + ex.Message);
                 try { File.Delete(tmp); } catch { }
+                return false;
             }
         }
     }

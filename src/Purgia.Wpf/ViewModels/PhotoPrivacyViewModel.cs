@@ -145,7 +145,7 @@ public sealed class PhotoPrivacyViewModel : PageViewModel
     {
         var rows = Rows.Where(r => r.IsChecked).ToList();
         var what = all
-            ? "remove ALL metadata (location, camera, date taken, author, comments)"
+            ? "remove ALL metadata (location, camera, date taken, author, comments). Pictures and videos attached inside the photo file (HDR data, depth, motion photo) carry their own metadata and are removed too"
             : "remove the location (GPS)";
         if (!Dialogs.Confirm($"{(all ? "Remove all metadata from" : "Remove location from")} {rows.Count:N0} photos?\n\nPurgia will {what}. " +
                              "The picture itself is not re-encoded, so the quality stays exactly the same; orientation and color profile are kept. " +
@@ -154,6 +154,7 @@ public sealed class PhotoPrivacyViewModel : PageViewModel
             return;
         int ok = 0;
         var errors = new List<string>();
+        int done = 0;
         await RunBusyAsync("Editing photos…", async ct =>
         {
             foreach (var r in rows)
@@ -173,11 +174,12 @@ public sealed class PhotoPrivacyViewModel : PageViewModel
                     r.Status = "Error: " + ex.Message;
                     errors.Add($"{r.Name}: {ex.Message}");
                 }
+                done++;
             }
             UpdateSummary();
             StatusText = $"Edited {ok:N0} of {rows.Count:N0} photos.";
             LiveLog.Done(StatusText);
-        }, () => _live);
+        }, () => _live, () => (double)done / rows.Count);
         if (errors.Count > 0) Dialogs.Info("Could not edit (read-only or in use):\n\n" + string.Join("\n", errors.Take(10)));
     }
 
@@ -233,6 +235,7 @@ public sealed class PhotoPrivacyViewModel : PageViewModel
             return;
         int ok = 0;
         var errors = new List<string>();
+        int done = 0;
         await RunBusyAsync("Cleaning documents…", async ct =>
         {
             foreach (var r in rows)
@@ -247,16 +250,17 @@ public sealed class PhotoPrivacyViewModel : PageViewModel
                     r.IsChecked = false;
                     if (changed) ok++;
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)
                 {
                     r.Status = "Error: " + ex.Message;
                     errors.Add($"{r.Name}: {ex.Message}");
                 }
+                done++;
             }
             UpdateDocSummary();
             StatusText = $"Cleaned {ok:N0} of {rows.Count:N0} files.";
             LiveLog.Done(StatusText);
-        }, () => _live);
+        }, () => _live, () => (double)done / rows.Count);
         OnPropertyChanged(nameof(SelectedDoc));
         if (errors.Count > 0) Dialogs.Info("Could not edit (read-only, open in another program or damaged):\n\n" + string.Join("\n", errors.Take(10)));
     }

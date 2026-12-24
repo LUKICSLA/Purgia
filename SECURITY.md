@@ -28,7 +28,7 @@ or download the latest one from [Releases](https://github.com/LUKICSLA/Purgia/re
 Only you and the maintainer can see the report. Please keep the details private until a fixed version is released.
 There is no guaranteed response time.
 
-Before you attach logs from `%LocalAppData%\Purgia\logs`, remove anything private: they contain the names and paths of deleted files.
+Before you attach logs from `%LocalAppData%\PurgiaData\logs`, remove anything private: they contain the names and paths of deleted files.
 
 ## What counts as a security problem
 

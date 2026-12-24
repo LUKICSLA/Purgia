@@ -1,4 +1,4 @@
-# Installation test: the released version (Setup.exe) -> update to this one -> move to Program Files -> weekly task as SYSTEM -> update in Program Files -> uninstall
+# Installation test: the released version (Setup.exe) -> update to this one -> move to Program Files -> weekly task as SYSTEM -> update in Program Files -> newer .msi -> uninstall -> Setup.exe twice
 #   Installs and uninstalls Purgia for real, so it runs only in Windows Sandbox or in GitHub Actions, never on somebody's PC
 #   -Old   Setup.exe of the released version
 #   -New   vpk output of the tested version (Purgia-win.msi, full nupkg, releases.win.json)
@@ -33,9 +33,11 @@ function Stop-Purgia { Get-Process Purgia -ErrorAction SilentlyContinue | Stop-P
 function Get-Tool([string]$Command) { cmd /c "$Command 2>&1" | Out-String }
 
 $user = "$env:LOCALAPPDATA\Purgia"
+$data = "$env:LOCALAPPDATA\PurgiaData"
 $all = "$env:ProgramFiles\Purgia"
 $exe = "$all\current\Purgia.exe"
 $weekly = "Purgia\Scheduled defragmentation"
+$cleanup = "Purgia\Automatic cleanup ($([Security.Principal.WindowsIdentity]::GetCurrent().User.Value))"
 $newVersion = ((Get-ChildItem $New -Filter "*-full.nupkg" | Select-Object -First 1).Name -replace '^Purgia-|-full\.nupkg$', '')
 $nextVersion = ((Get-ChildItem $Next -Filter "*-full.nupkg" | Select-Object -First 1).Name -replace '^Purgia-|-full\.nupkg$', '')
 
@@ -66,11 +68,11 @@ try {
     explorer.exe $exe
     Check (Wait-Until { -not (Test-Path "$user\current") }) "the first start removed the program in the user's folder"
     Start-Sleep 3
-    Check ((Test-Path "$user\logs\mine.log") -and (Test-Path "$user\registry-backups\mine.reg")) "logs and backups stayed"
+    Check ((Test-Path "$data\logs\mine.log") -and (Test-Path "$data\registry-backups\mine.reg")) "logs and backups are out of the program folder"
     Check ((Get-Content "$env:APPDATA\Purgia\settings.json" -Raw) -match '"Daily"') "settings stayed"
     Check (-not (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Purgia")) "only one entry in installed apps"
     Check (Test-Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MSI:Purgia") "the entry of the new installation"
-    Check ((Get-Tool "schtasks /Query /XML /TN `"Purgia\Automatic cleanup`"") -match [regex]::Escape($exe)) "the daily cleanup starts Purgia in Program Files"
+    Check ((Get-Tool "schtasks /Query /XML /TN `"$cleanup`"") -match [regex]::Escape($exe)) "the daily cleanup starts Purgia in Program Files"
     $links = @(Get-ChildItem ([Environment]::GetFolderPath("Desktop")), ([Environment]::GetFolderPath("Programs")), ([Environment]::GetFolderPath("CommonDesktopDirectory")), ([Environment]::GetFolderPath("CommonPrograms")) -Filter "Purgia*.lnk")
     $targets = @($links | ForEach-Object { (New-Object -ComObject WScript.Shell).CreateShortcut($_.FullName).TargetPath })
     Check ($targets.Count -ge 1 -and -not ($targets | Where-Object { -not $_.StartsWith($all) })) "shortcuts: $($targets -join ', ')"
@@ -104,6 +106,19 @@ try {
     Get-Tool "schtasks /Run /TN `"$weekly`"" | Out-Null
     Check (Wait-Until { Test-Path "$all\last-defrag.txt" } 90) "the weekly task still works, the updated files are protected"
 
+    Say "== a newer .msi over the installed one"
+    Stop-Purgia
+    $msi = (Get-ChildItem $Next -Filter "*.msi" | Select-Object -First 1).FullName
+    Check ((Invoke-Wait "msiexec.exe" @("/i", "`"$msi`"", "/qn", "/norestart")) -in 0, 3010) "installed over the old one"
+    Check ((Get-Version $all) -eq $nextVersion) "Program Files has $(Get-Version $all)"
+    $note = "$env:APPDATA\Purgia\removed-tasks.txt"
+    Check ((Test-Path $note) -and (Get-Content $note -Raw) -match "cleanup" -and (Get-Content $note -Raw) -match "defragmentation") "the removed tasks are noted"
+    explorer.exe $exe
+    Check (Wait-Until { (Get-Tool "schtasks /Query /XML /TN `"$cleanup`"") -match [regex]::Escape($exe) }) "the first start created the automatic cleanup again"
+    Check (Test-Path "$data\registry-backups\mine.reg") "backups stayed"
+    Stop-Purgia
+    Get-Tool "schtasks /Create /F /TN `"$weekly`" /XML `"$now`"" | Out-Null # Purgia asks first, here nobody answers
+
     Say "== somebody opens the program to all users"
     Stop-Purgia
     icacls "$all\current\Purgia.dll" /grant "*S-1-5-32-545:(M)" | Out-Null
@@ -118,6 +133,15 @@ try {
     Check ((Invoke-Wait "msiexec.exe" @("/x", $code, "/qn")) -eq 0) "uninstalled"
     Check (-not (Test-Path $exe)) "Program Files is clean"
     Check (Test-Path "$env:APPDATA\Purgia\settings.json") "settings stay"
+    Check (Test-Path "$data\registry-backups\mine.reg") "backups stay"
+
+    Say "== Setup.exe twice, then uninstall"
+    $setup = (Get-ChildItem $New -Filter "*Setup.exe" | Select-Object -First 1).FullName
+    Check ((Invoke-Wait $setup @("--silent")) -eq 0) "Setup.exe"
+    Check ((Invoke-Wait $setup @("--silent")) -eq 0) "Setup.exe over the installed copy"
+    Check (Test-Path "$data\registry-backups\mine.reg") "backups stay"
+    Check ((Invoke-Wait "$user\Update.exe" @("--silent", "uninstall")) -eq 0) "uninstalled"
+    Check (Test-Path "$data\registry-backups\mine.reg") "backups stay after the uninstall"
 }
 catch { $script:failed++; Say "  FAIL $($_.Exception.Message) $($_.ScriptStackTrace)" }
 finally { [Environment]::SetEnvironmentVariable("PURGIA_TEST_FEED", $null, "Machine") }

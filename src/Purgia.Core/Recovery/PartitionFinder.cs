@@ -21,6 +21,8 @@ public sealed record FoundPartition(long Offset, long Size, string FileSystem, b
 /// <summary>Finds deleted and lost partitions by their boot sectors - also after the partition table was wiped or re-created</summary>
 public static class PartitionFinder
 {
+    private const long MaxSectors = 1L << 50; // a damaged sector can claim any number
+
     /// <summary>File system and size in bytes of a boot sector, or null</summary>
     public static (string FileSystem, long Bytes, long MftLcn, int ClusterSize)? ParseBoot(byte[] b)
     {
@@ -32,14 +34,15 @@ public static class PartitionFinder
             int spc = b[13] > 0x80 ? 1 << (256 - b[13]) : b[13];
             long sectors = BinaryPrimitives.ReadInt64LittleEndian(b.AsSpan(40));
             long mft = BinaryPrimitives.ReadInt64LittleEndian(b.AsSpan(48));
-            if (bps is not (512 or 1024 or 2048 or 4096) || spc <= 0 || (spc & (spc - 1)) != 0 || sectors <= 0 || mft <= 0) return null;
+            if (bps is not (512 or 1024 or 2048 or 4096) || spc <= 0 || spc > 4096 || (spc & (spc - 1)) != 0
+                || sectors is <= 0 or > MaxSectors || mft <= 0 || mft > sectors / spc) return null;
             return ("NTFS", sectors * bps, mft, bps * spc);
         }
         if (oem == "EXFAT   ")
         {
             int shift = b[108];
             long sectors = BinaryPrimitives.ReadInt64LittleEndian(b.AsSpan(72));
-            if (shift is < 9 or > 12 || sectors <= 0) return null;
+            if (shift is < 9 or > 12 || sectors is <= 0 or > MaxSectors) return null;
             return ("exFAT", sectors << shift, 0, 0);
         }
         if (FatVolume.LooksLikeFat(b))
@@ -53,8 +56,9 @@ public static class PartitionFinder
         return null;
     }
 
-    /// <summary>Partitions listed in the MBR or GPT: start offsets in bytes</summary>
-    public static HashSet<long> TableOffsets(Func<long, int, byte[]> read)
+    /// <summary>Partitions listed in the MBR or GPT, also logical ones: start offsets in bytes</summary>
+    /// <param name="sector">Size of the sectors the table counts in; a GPT tells it by its place</param>
+    public static HashSet<long> TableOffsets(Func<long, int, byte[]> read, int sector = 512)
     {
         var set = new HashSet<long>();
         var mbr = read(0, 512);
@@ -66,24 +70,47 @@ public static class PartitionFinder
             byte type = mbr[e + 4];
             long lba = BinaryPrimitives.ReadUInt32LittleEndian(mbr.AsSpan(e + 8));
             if (type == 0xEE) gpt = true;
-            else if (type != 0 && lba > 0) set.Add(lba * 512);
+            else if (type is 0x05 or 0x0F or 0x85) AddLogical(read, lba, sector, set);
+            else if (type != 0 && lba > 0) set.Add(lba * sector);
         }
         if (!gpt) return set;
-        var header = read(512, 512);
-        if (header.Length < 92 || Encoding.ASCII.GetString(header, 0, 8) != "EFI PART") return set;
+        static bool IsGpt(byte[] h) => h.Length >= 92 && Encoding.ASCII.GetString(h, 0, 8) == "EFI PART";
+        var header = read(sector, 512);
+        if (!IsGpt(header)) header = read(sector = sector == 512 ? 4096 : 512, 512); // an image does not say it
+        if (!IsGpt(header)) return set;
         long entriesLba = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(72));
         int count = (int)Math.Min(BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(80)), 256);
         int size = (int)BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(84));
-        if (size is < 128 or > 1024) return set;
-        var entries = read(entriesLba * 512, count * size);
+        if (size is < 128 or > 1024 || entriesLba is <= 0 or > MaxSectors) return set;
+        var entries = read(entriesLba * sector, count * size);
         for (int i = 0; i + 1 <= count && (i + 1) * size <= entries.Length; i++)
         {
             var e = entries.AsSpan(i * size);
             if (e[..16].IndexOfAnyExcept((byte)0) < 0) continue; // unused entry
-            set.Add(BinaryPrimitives.ReadInt64LittleEndian(e[32..]) * 512);
+            if (BinaryPrimitives.ReadInt64LittleEndian(e[32..]) is > 0 and <= MaxSectors and var lba) set.Add(lba * sector);
         }
         return set;
     }
+
+    /// <summary>Logical partitions: a chain of small tables inside the extended partition, each names one partition and the next table</summary>
+    private static void AddLogical(Func<long, int, byte[]> read, long extended, int sector, HashSet<long> set)
+    {
+        long table = extended;
+        var seen = new HashSet<long>();
+        while (table > 0 && seen.Count < 128 && seen.Add(table))
+        {
+            var b = read(table * sector, 512);
+            if (b.Length < 512 || b[510] != 0x55 || b[511] != 0xAA) return;
+            long first = BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(446 + 8)), next = BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(462 + 8));
+            if (b[446 + 4] != 0 && first > 0) set.Add((table + first) * sector);
+            table = b[462 + 4] is 0x05 or 0x0F or 0x85 && next > 0 ? extended + next : 0;
+        }
+    }
+
+    /// <summary>Sector size of a physical disk; an image does not tell it</summary>
+    private static int SectorSize(SafeFileHandle h) =>
+        OperatingSystem.IsWindows() && DiskTest.DiskTestNative.Query(h, DiskTest.DiskTestNative.IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, initial: 256) is { Length: >= 24 } g
+        && BinaryPrimitives.ReadInt32LittleEndian(g.AsSpan(20)) == 4096 ? 4096 : 512;
 
     /// <summary>Scans the boot sector positions partitions use (sector 0, 63, every 1 MiB) and the table entries</summary>
     public static List<FoundPartition> Scan(string diskOrImage, IProgress<double>? progress, CancellationToken ct)
@@ -92,6 +119,7 @@ public static class PartitionFinder
         long length = Length(h);
         byte[] Read(long offset, int count)
         {
+            if (offset < 0 || offset >= length) return Array.Empty<byte>(); // damaged structures can point anywhere
             // 4 KB reads also work on 4K-native disks
             long start = offset / 4096 * 4096;
             int pre = (int)(offset - start), len = (pre + count + 4095) / 4096 * 4096;
@@ -111,7 +139,7 @@ public static class PartitionFinder
             return buf.AsSpan(pre, count).ToArray();
         }
 
-        var table = TableOffsets(Read);
+        var table = TableOffsets(Read, SectorSize(h));
         var positions = new SortedSet<long>(table) { 0, 63 * 512 };
         for (long off = 1 << 20; off < length; off += 1 << 20) positions.Add(off);
 

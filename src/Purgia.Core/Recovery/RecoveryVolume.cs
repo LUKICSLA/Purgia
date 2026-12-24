@@ -155,7 +155,8 @@ public abstract partial class RecoveryVolume : IDisposable
     private const int ReadRetries = 3;
 
     /// <summary>One read; transient device errors (media changed after a USB reset, not ready...) are retried, the handle reopened if needed</summary>
-    private int ReadWithRetry(Span<byte> buffer, long position)
+    /// <param name="imaging">A bad sector is not waited for here: ImageRescue tries it again itself, and there can be thousands</param>
+    private int ReadWithRetry(Span<byte> buffer, long position, bool imaging = false)
     {
         for (int attempt = 0; ; attempt++)
         {
@@ -163,7 +164,7 @@ public abstract partial class RecoveryVolume : IDisposable
             {
                 return RandomAccess.Read(Handle, buffer, position);
             }
-            catch (IOException ex) when (attempt < ReadRetries && IsTransientDeviceError(ex))
+            catch (IOException ex) when (attempt < ReadRetries && IsTransientDeviceError(ex) && !(imaging && Win32Error(ex) == ErrorIoDevice))
             {
                 LiveLog.Warn($"Read at {position:N0} failed ({ex.Message.Trim()}) – retry {attempt + 1}/{ReadRetries}");
                 Thread.Sleep(300 * (attempt + 1));
@@ -173,7 +174,7 @@ public abstract partial class RecoveryVolume : IDisposable
         }
     }
 
-    private const int ErrorNotReady = 21, ErrorMediaChanged = 1110, ErrorIoDevice = 1117, ErrorDeviceNotConnected = 1167, ErrorNoMediaInDrive = 1112;
+    private const int ErrorNotReady = 21, ErrorMediaChanged = 1110, ErrorIoDevice = 1117, ErrorDeviceNotConnected = 1167, ErrorNoMediaInDrive = 1112, ErrorDeviceGone = 55, ErrorNoSuchDevice = 433;
 
     protected static int Win32Error(Exception ex) => (ex.HResult & 0xFFFF0000) == 0x80070000 ? ex.HResult & 0xFFFF : 0;
 
@@ -370,6 +371,7 @@ public abstract partial class RecoveryVolume : IDisposable
     /// <summary>Why wiping is unavailable, or null</summary>
     public string? WipeUnavailableReason =>
         IsImageFile ? "This is a disk image – secure overwrite works only on a live drive."
+        : ParseSource(Source).Path.Length > 3 ? "This is a lost partition – Windows has no drive for it, so it cannot place data on it safely."
         : this is RawVolume ? "The drive has no readable file system (RAW) – Windows cannot place data on it safely."
         : !OperatingSystem.IsWindows() ? "Secure overwrite needs Windows."
         : null;

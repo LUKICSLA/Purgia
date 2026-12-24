@@ -138,16 +138,17 @@ public static class SoftwareUpdates
         return code;
     }
 
-    /// <summary>Installs Microsoft.WinGet.Client for the user</summary>
+    /// <summary>Installs Microsoft.WinGet.Client for the user; as administrator for everybody, because modules in the user's folder are not loaded then</summary>
     public static async Task<(bool Ok, string Message)> InstallModuleAsync(CancellationToken ct)
     {
         LiveLog.Section("Installing PowerShell module Microsoft.WinGet.Client");
-        const string script = """
+        var scope = Admin.IsElevated ? "AllUsers" : "CurrentUser";
+        var script = $$"""
             $ErrorActionPreference = 'Stop'
             if (-not (Get-PackageProvider -ListAvailable -Name NuGet -ErrorAction SilentlyContinue)) {
-              Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser | Out-Null
+              Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope {{scope}} | Out-Null
             }
-            Install-Module -Name Microsoft.WinGet.Client -Scope CurrentUser -Force -AllowClobber -Repository PSGallery
+            Install-Module -Name Microsoft.WinGet.Client -Scope {{scope}} -Force -AllowClobber -Repository PSGallery
             'OK'
             """;
         var (code, output, err) = await PowerShellRunner.RunAsync(script, ct, l => { if (!string.IsNullOrWhiteSpace(l)) LiveLog.Info(l.Trim()); });

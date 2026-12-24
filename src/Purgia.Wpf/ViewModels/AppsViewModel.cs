@@ -348,8 +348,9 @@ public sealed class AppsViewModel : PageViewModel
     private async Task ScanExtensionsAsync()
     {
         Extensions.Clear();
-        List<BrowserExtension> list = new();
+        List<BrowserExtension>? list = null;
         await RunBusyAsync("Reading browser extensions...", async ct => list = await Task.Run(() => BrowserExtensions.List(ct), ct));
+        if (list is null) { ExtensionSummary = "The search did not finish."; return; }
         foreach (var e in list) Extensions.Add(new BrowserExtensionRowVm(e));
         int risky = Extensions.Count(e => e.Suspicious), off = Extensions.Count(e => e.State == "Off");
         ExtensionSummary = list.Count == 0 ? "No browser extensions found." :

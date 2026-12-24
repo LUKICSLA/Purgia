@@ -288,9 +288,8 @@ public sealed class SurfaceScanViewModel : PageViewModel
         SpeedText = speeds.Length == 0 && p.CurrentMBps <= 0 ? "" :
             $"now {p.CurrentMBps:N0} MB/s · average {avg:N0} · max {max:N0} · min {(speeds.Length > 0 ? speeds.Min() : 0):N0} MB/s";
 
-        var remaining = p.Remaining;
         ProgressText = $"{p.Fraction:P1} · {ByteSize.Format(p.BytesDone)} of {ByteSize.Format(p.RangeLength)} · elapsed {Format(p.Clock.Elapsed)}" +
-                       (remaining is { } r && p.Clock.IsRunning ? $" · about {Format(r)} left" : "") +
+                       (TimeLeftText.Length > 0 ? $" · {TimeLeftText}" : "") +
                        (p.BadSectorBytes > 0 ? $" · bad {ByteSize.Format(p.BadSectorBytes)}" : "");
         if (p.Clock.IsRunning) _live = p.Phase;
     }

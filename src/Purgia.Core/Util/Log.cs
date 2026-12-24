@@ -2,7 +2,7 @@ using System.Text;
 
 namespace Purgia.Core.Util;
 
-/// <summary>File log in %LocalAppData%\Purgia\logs</summary>
+/// <summary>File log in %LocalAppData%\PurgiaData\logs</summary>
 public static class Log
 {
     private static readonly object Gate = new();
@@ -26,7 +26,7 @@ public static class Log
                 if (_writer is null)
                 {
                     Directory.CreateDirectory(LogDirectory);
-                    CurrentFile = Path.Combine(LogDirectory, $"purgia_{DateTime.Now:yyyy-MM-dd_HHmmss}.log");
+                    CurrentFile = Path.Combine(LogDirectory, $"purgia_{DateTime.Now:yyyy-MM-dd_HHmmss}_{Environment.ProcessId}.log");
                     _writer = new StreamWriter(CurrentFile, append: true, new UTF8Encoding(false)) { AutoFlush = false };
                 }
                 _writer.Write(DateTime.Now.ToString("HH:mm:ss "));
@@ -49,7 +49,7 @@ public static class Log
         else if (line.StartsWith("BIN ")) LiveLog.Add(LiveKind.Delete, "To Recycle Bin  " + Rest(line, 4));
         else if (line.StartsWith("REGBACKUP")) LiveLog.Add(LiveKind.Info, "Registry backup  " + Rest(line, 9));
         else if (line.StartsWith("REGRESTORE")) LiveLog.Add(LiveKind.Info, "Registry restore  " + Rest(line, 10));
-        else if (line.StartsWith("REG ")) LiveLog.Add(LiveKind.Delete, "Register  " + Rest(line, 4));
+        else if (line.StartsWith("REG ")) LiveLog.Add(LiveKind.Delete, "Registry  " + Rest(line, 4));
         else if (line.StartsWith("TOOL ")) LiveLog.Add(LiveKind.Section, "Starting  " + Rest(line, 5));
         else if (line.StartsWith("=== ")) LiveLog.Add(LiveKind.Section, Rest(line, 4));
         else if (line.StartsWith("--- ")) LiveLog.Add(LiveKind.Done, Rest(line, 4));

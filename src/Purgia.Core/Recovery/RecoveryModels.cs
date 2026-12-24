@@ -65,6 +65,9 @@ public sealed class DeepScanProgress
     public long ClustersTotal;
     public long ClustersDone;
     public long Found;
+
+    /// <summary>What was found so far; stays here when the scan is cancelled or the drive stops responding</summary>
+    public List<DeletedFile> Files { get; internal set; } = new();
 }
 
 public sealed class ImageProgress

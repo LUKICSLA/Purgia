@@ -282,6 +282,25 @@ public static class DiskInventory
         }
     }
 
+    /// <summary>Numbers of the physical disks a folder lies on; null when Windows does not say it (a network folder)</summary>
+    public static IReadOnlyList<int>? DisksOf(string folder)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var path = folder.TrimEnd('\\') + "\\";
+        string? volume = null;
+        int longest = 0; // a volume can be mounted in a folder of another one
+        foreach (var v in SafeVolumeNames())
+            foreach (var at in DiskTestNative.VolumePaths(v))
+                if (at.Length > longest && path.StartsWith(at, StringComparison.OrdinalIgnoreCase)) (volume, longest) = (v, at.Length);
+        if (volume is null) return null;
+        using var h = DiskTestNative.Open(volume.TrimEnd('\\'), 0);
+        if (h.IsInvalid || DiskTestNative.Query(h, DiskTestNative.IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, initial: 256) is not { Length: >= 32 } ext) return null;
+        var disks = new List<int>();
+        for (int i = 0; i < BinaryPrimitives.ReadInt32LittleEndian(ext) && 8 + (i + 1) * 24 <= ext.Length; i++)
+            disks.Add(BinaryPrimitives.ReadInt32LittleEndian(ext.AsSpan(8 + i * 24)));
+        return disks;
+    }
+
     private static List<string> SafeVolumeNames()
     {
         try { return DiskTestNative.VolumeNames(); }

@@ -62,7 +62,7 @@ public static class Installation
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return null; }
     }
 
-    /// <summary>Root of the copy Setup.exe installed for this user, or null. The same folder also holds the logs, backups and history</summary>
+    /// <summary>Root of the copy Setup.exe installed for this user, or null. Versions up to 1.0.15 kept their logs, backups and history in the same folder</summary>
     public static string? UserCopy()
     {
         if (!OperatingSystem.IsWindows()) return null;
@@ -99,6 +99,7 @@ public static class Installation
     {
         if (Kind != InstallKind.AllUsers || Admin.IsElevatedByUac || UserCopy() is not { } root) return false;
         // the daily task first: it must never point to a program that is gone
+        AutoClean.MigrateLegacy(rules, exe);
         if (AutoClean.TaskState(exe) is not (AutoCleanTaskState.Missing or AutoCleanTaskState.Disabled)) AutoClean.Schedule(rules, exe);
         stopOld();
         bool removed = false;

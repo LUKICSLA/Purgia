@@ -62,7 +62,7 @@
     "sec.wipe": "Disk s Windows sa vybrať nedá; oddiel aj disk potvrdíš ich napísaním",
     "sec.uac.t": "Bez admin práv",
     "sec.uac": "Štartuje bez UAC - administrátorské práva len keď ich nástroj potrebuje",
-    "sec.note": "Každý zmazaný súbor sa zapíše do logu v <code>%LocalAppData%\\Purgia\\logs</code>.",
+    "sec.note": "Každý zmazaný súbor sa zapíše do logu v <code>%LocalAppData%\\PurgiaData\\logs</code>.",
     "know.title": "Dobré vedieť",
     "know.admin.t": "Niektoré nástroje chcú admina",
     "know.admin": "Kategórie Windows, obnova súborov, defragmentácia a služby potrebujú administrátorské práva. Použi <em>Run as administrator</em> vľavo dole v okne.",

@@ -78,7 +78,10 @@ public sealed class UnsavedWorkViewModel : PageViewModel
         {
             var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Purgia unsaved work");
             var copy = UnsavedWork.Restore(r.Item, folder);
-            Process.Start(new ProcessStartInfo(copy) { UseShellExecute = true })?.Dispose();
+            var open = r.Item.IsText
+                ? new ProcessStartInfo(SystemExe.Find("notepad.exe")) { ArgumentList = { copy } } // a script would run, not open
+                : new ProcessStartInfo(copy) { UseShellExecute = true };
+            Process.Start(open)?.Dispose();
             r.Status = "Opened a copy";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)

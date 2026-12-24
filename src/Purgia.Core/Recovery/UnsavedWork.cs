@@ -5,7 +5,11 @@ using Purgia.Core.Util;
 namespace Purgia.Core.Recovery;
 
 /// <summary>An automatic backup an application keeps of unsaved or crashed work</summary>
-public sealed record UnsavedItem(string App, string Kind, string Path, long Size, DateTime LastWriteUtc, string SuggestedName, bool IsNotepadTab);
+public sealed record UnsavedItem(string App, string Kind, string Path, long Size, DateTime LastWriteUtc, string SuggestedName, bool IsNotepadTab)
+{
+    /// <summary>From a text editor: a copy is shown as text, because opening a backup of "build.bat" would run it</summary>
+    public bool IsText => App is "Notepad" or "Notepad++" or "VS Code" or "Cursor" or "Visual Studio";
+}
 
 /// <summary>Finds work that was never saved: Office AutoRecover and unsaved files, Notepad tabs, Notepad++, VS Code, LibreOffice and Photoshop backups</summary>
 public static class UnsavedWork
@@ -85,7 +89,7 @@ public static class UnsavedWork
                 var header = r.ReadLine() ?? "";
                 // "file:///c%3A/Users/me/notes.md {...}" or "untitled:Untitled-1 {...}"
                 var uri = header.Split(' ')[0];
-                var last = Uri.UnescapeDataString(uri.Split('/', ':').LastOrDefault() ?? "");
+                var last = Uri.UnescapeDataString(uri).Split('/', '\\', ':').LastOrDefault() ?? "";
                 if (last.Length > 0) return last.Contains('.') ? last : last + ".txt";
             }
             catch (IOException) { }
@@ -151,7 +155,7 @@ public static class UnsavedWork
     public static string Restore(UnsavedItem item, string targetFolder)
     {
         Directory.CreateDirectory(targetFolder);
-        var name = item.SuggestedName;
+        var name = RecoveryTarget.SafeName(item.SuggestedName); // it comes from inside the backup
         var target = Path.Combine(targetFolder, name);
         for (int i = 2; File.Exists(target); i++)
             target = Path.Combine(targetFolder, $"{Path.GetFileNameWithoutExtension(name)} ({i}){Path.GetExtension(name)}");

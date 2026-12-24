@@ -16,7 +16,7 @@ public sealed class BackgroundApp
     public required string Name { get; init; }
     public List<BackgroundItem> Items { get; } = new();
     /// <summary>Security software and hardware drivers - sleeping them could leave the PC unprotected or a device without its helper</summary>
-    public bool Protected { get; init; }
+    public bool Protected { get; set; }
     public bool Sleeping { get; set; }
 
     public int Startup => Items.Count(i => i.Kind == BackgroundKind.Startup && i.Active);
@@ -170,9 +170,10 @@ public static class AppSleep
             {
                 apps[key] = app = new BackgroundApp
                 {
-                    Key = key, Name = NameOf(key), Protected = IsProtected(key + " " + item.Exe + " " + item.Name), Sleeping = asleep.Contains(key),
+                    Key = key, Name = NameOf(key), Sleeping = asleep.Contains(key),
                 };
             }
+            app.Protected |= IsProtected(key + " " + item.Exe + " " + item.Name); // one protected service is enough
             app.Items.Add(item);
         }
         return apps.Values.Where(a => a.HasWork || a.Sleeping)
@@ -206,7 +207,8 @@ public static class AppSleep
         var startup = StartupManager.List();
         foreach (var item in app.Items.Where(i => i.Active))
         {
-            ct.ThrowIfCancellationRequested();
+            // stopped only between two items and without an exception: what is already off must stay in the record, or Wake up could not bring it back
+            if (ct.IsCancellationRequested) break;
             try
             {
                 switch (item.Kind)
@@ -221,18 +223,18 @@ public static class AppSleep
                         break;
                     case BackgroundKind.Task:
                         var (path, name) = SplitTask(item.Id);
-                        var (ok, err) = await StartupTasks.SetEnabledAsync(new StartupTask { Name = name, Path = path }, false, ct);
+                        var (ok, err) = await StartupTasks.SetEnabledAsync(new StartupTask { Name = name, Path = path }, false, CancellationToken.None);
                         if (ok) { Add(record, item, "enabled"); off++; onLine?.Invoke($"Scheduled task off: {name}"); }
                         else onLine?.Invoke($"Task {name}: {(err.Length > 0 ? err : "could not be disabled")}");
                         break;
                     case BackgroundKind.Service when record.IncludeServices:
                         var previous = IsDelayed(item.Id) ? "delayed-auto" : "auto";
-                        if (await Sc($"config \"{item.Id}\" start= demand", ct) == 0)
+                        if (await Sc($"config \"{item.Id}\" start= demand", CancellationToken.None) == 0)
                         {
                             Add(record, item, previous);
                             off++;
                             onLine?.Invoke($"Service set to start on demand: {item.Name}");
-                            if (stopServices) await Sc($"stop \"{item.Id}\"", ct);
+                            if (stopServices) await Sc($"stop \"{item.Id}\"", CancellationToken.None);
                         }
                         else onLine?.Invoke($"Service {item.Name}: needs administrator rights");
                         break;
