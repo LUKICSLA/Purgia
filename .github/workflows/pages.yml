@@ -1,6 +1,8 @@
 name: Deploy website
 
 # Publishes the web/ folder to GitHub Pages (Settings > Pages > Source: GitHub Actions)
+#   Runs also once a day, to refresh the numbers of the download badges in README.md (downloads-stable.json, downloads-nightly.json)
+#   shields.io can count one file name or all files of a release, not the .msi + Setup.exe + portable zip together
 
 on:
   push:
@@ -8,6 +10,8 @@ on:
     paths:
       - "web/**"
       - ".github/workflows/pages.yml"
+  schedule:
+    - cron: "47 4 * * *" # 04:47 UTC every day
   workflow_dispatch:
 
 permissions:
@@ -25,6 +29,22 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: Count downloads # over all releases; update packages (.nupkg, releases.*.json) are left out
+        shell: bash # with pipefail: when GitHub does not answer, the published numbers stay
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api --paginate "repos/$REPO/releases?per_page=100" | jq -s 'add' > "$RUNNER_TEMP/releases.json"
+          badge() { # channel in the file names, badge label, color
+            jq --arg c "$1" --arg text "$2" --arg color "$3" '
+              ["Purgia-\($c).msi", "Purgia-\($c)-Setup.exe", "Purgia-\($c)-Portable.zip"] as $names
+              | [.[].assets[] | select(.name | IN($names[])) | .download_count] | add // 0
+              | {schemaVersion: 1, label: $text, message: tostring, color: $color}' "$RUNNER_TEMP/releases.json"
+          }
+          badge win "stable downloads" brightgreen | tee web/downloads-stable.json
+          badge nightly "nightly downloads" orange | tee web/downloads-nightly.json
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
