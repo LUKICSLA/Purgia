@@ -12,6 +12,10 @@ public sealed class DeleteResult
     public long FilesFailed;
     public long DirsDeleted;
     public long BytesFreed;
+    /// <summary>Those of <see cref="FilesDeleted"/> that were emptied from the Recycle Bin</summary>
+    public long BinItems;
+    /// <summary>Files for the statistics: what lay in the Recycle Bin was deleted (and counted) when it was moved there</summary>
+    public long NewlyDeleted => FilesDeleted - BinItems;
     public List<string> Errors { get; } = new();
     /// <summary>Files skipped because another program had them open</summary>
     public List<string> LockedPaths { get; } = new();
@@ -38,6 +42,7 @@ public sealed class DeleteResult
         FilesFailed += other.FilesFailed;
         DirsDeleted += other.DirsDeleted;
         BytesFreed += other.BytesFreed;
+        BinItems += other.BinItems;
         foreach (var e in other.Errors) AddError(e);
         foreach (var p in other.LockedPaths) AddLocked(p);
     }
@@ -139,6 +144,7 @@ public static class Deleter
         if (olderThanUtc is { } limit && lastWriteUtc > limit) return;
         try
         {
+            if (olderThanUtc is { } since && Directory.GetCreationTimeUtc(dir) > since) return;
             if (Directory.EnumerateFileSystemEntries(dir).Any()) return;
             Directory.Delete(dir, recursive: false);
             result.DirsDeleted++;
@@ -195,6 +201,17 @@ public static class Deleter
     private static bool LinkOrFolder(ref System.IO.Enumeration.FileSystemEntry e) => e.IsDirectory || SafeWalker.IsReparsePoint(e.Attributes);
 
     // ---------------------------------------------------------------- Recycle Bin
+
+    /// <summary>An item given to <see cref="SendToRecycleBin"/> still takes up its space until the bin is emptied.
+    /// Not with secure deletion, and not on memory cards, USB sticks and network drives, which have no Recycle Bin.</summary>
+    public static bool StaysInRecycleBin(string path)
+    {
+        if (SecureMethod is not null) return false;
+        try { return Path.GetPathRoot(Path.GetFullPath(path)) is { Length: > 0 } root && new DriveInfo(root).DriveType == DriveType.Fixed; }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { return false; } // \\server\share
+    }
+
+    public const string CancelledText = "The operation was cancelled.";
 
     /// <summary>Moves files/folders to the Recycle Bin (Windows)</summary>
     public static bool SendToRecycleBin(IReadOnlyList<string> paths, out string? error)
@@ -263,7 +280,8 @@ public static class Deleter
             int rc = NativeMethods.SHFileOperation(ref op);
             if (rc != 0 || op.fAnyOperationsAborted)
             {
-                error = op.fAnyOperationsAborted ? "The operation was cancelled." : $"SHFileOperation error 0x{rc:X}";
+                error = rc is 0x4C7 or 0x75 ? CancelledText // the user said no to deleting for good
+                    : rc == 0 ? "in use or access denied" : $"SHFileOperation error 0x{rc:X}";
                 return false;
             }
             foreach (var p in chunk) Log.Write($"BIN  {p}");

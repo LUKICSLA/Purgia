@@ -201,7 +201,7 @@ public sealed class DriversViewModel : PageViewModel
         if (reboot)
         {
             if (Dialogs.Confirm(msg + "\n\nWindows needs a restart to finish installing the drivers. Restart now?", "Restart needed"))
-                Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 5") { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
+                Process.Start(new ProcessStartInfo(SystemExe.Find("shutdown.exe"), "/r /t 5") { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
         }
         else Dialogs.Info(msg);
     }
@@ -216,6 +216,8 @@ public sealed class DriversViewModel : PageViewModel
                              "The previous driver stays in the Driver Store, so Device Manager can roll it back.", "Download driver"))
             return;
         string? file = null;
+        bool verified = false; // also false when it is cancelled during the check
+        FileStream? hold = null; // nobody can exchange the installer between the signature check and its start
         await RunBusyAsync("Downloading the driver from NVIDIA…", async ct =>
         {
             row.Status = "Downloading…";
@@ -226,19 +228,23 @@ public sealed class DriversViewModel : PageViewModel
                 Application.Current?.Dispatcher.BeginInvoke(() => row.Status = text);
             }, ct);
             row.Status = "Checking signature…";
+            hold = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
             var (ok, signer) = await VendorDrivers.VerifySignatureAsync(file, "NVIDIA Corporation", ct);
             if (!ok)
             {
+                hold.Dispose();
                 try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
                 row.Status = "Signature not valid - deleted";
                 file = null;
                 StatusText = "The downloaded file is not signed by NVIDIA, so it was deleted." + (signer.Length > 0 ? " Signer: " + signer : "");
                 return;
             }
+            verified = true;
             row.Status = "Installer started";
             StatusText = "NVIDIA installer started.";
         }, () => _live);
-        if (file is null) { if (StatusText.Contains("not signed")) Dialogs.Error(StatusText); return; }
+        using var held = hold;
+        if (!verified || file is null) { if (StatusText.Contains("not signed")) Dialogs.Error(StatusText); return; }
         try { Process.Start(new ProcessStartInfo(file) { UseShellExecute = true })?.Dispose(); }
         catch (Exception ex) { Dialogs.Error("The installer could not be started: " + ex.Message); }
     }

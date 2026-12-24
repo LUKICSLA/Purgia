@@ -39,6 +39,8 @@ public static class CustomRules
             return "This folder is protected (a drive root, Windows, user profiles…) and cannot be cleaned.";
         if (PathSafety.IsInSystemArea(rule.Folder))
             return "Folders in system areas (Windows, Program Files, ProgramData…) cannot be used.";
+        if ((PathSafety.FinalPath(rule.Folder) ?? PathSafety.RealPath(rule.Folder)) is { } real && (PathSafety.IsProtectedDirectory(real) || PathSafety.IsInSystemArea(real)))
+            return "This folder is a link to a protected or system folder and cannot be cleaned.";
         var masks = rule.MaskList;
         if (masks.Length == 0) return "Enter at least one file mask, e.g. *.tmp";
         foreach (var m in masks)

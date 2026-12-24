@@ -80,6 +80,9 @@ public static class SafeWalker
         ActivityStore.Checked(files);
     }
 
+    /// <summary>Since when a file is here: a file unpacked or copied today keeps its old date of change, but is not old</summary>
+    public static DateTime Since(DateTime created, DateTime written) => created > written ? created : written;
+
     public static bool IsReparsePoint(FileAttributes a) => (a & FileAttributes.ReparsePoint) != 0;
 
     /// <summary>Files matching the mask (optionally recursive)</summary>
@@ -159,7 +162,7 @@ public static class SafeWalker
         bool Count(ref FileSystemEntry e)
         {
             var written = e.LastWriteTimeUtc.UtcDateTime;
-            if (written > notNewerThanUtc) return false;
+            if (Since(e.CreationTimeUtc.UtcDateTime, written) > notNewerThanUtc) return false;
             bytes += e.Length;
             files++;
             if (written > newest) newest = written;

@@ -236,7 +236,7 @@ public sealed class RegistryViewModel : PageViewModel
             var full = (issue.Hive == Microsoft.Win32.RegistryHive.LocalMachine ? "HKEY_LOCAL_MACHINE" : "HKEY_CURRENT_USER") + "\\" + issue.KeyPath;
             using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Applets\Regedit"))
                 k.SetValue("LastKey", "Computer\\" + full);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("regedit.exe", "/m") { UseShellExecute = true });
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Purgia.Core.Util.SystemExe.Find("regedit.exe"), "/m") { UseShellExecute = true });
         }
         catch (Exception ex)
         {

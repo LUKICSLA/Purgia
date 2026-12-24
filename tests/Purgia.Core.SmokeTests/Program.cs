@@ -9,6 +9,13 @@ using Purgia.Core.DiskTest;
 using Purgia.Core.Memory;
 using Purgia.Core.Util;
 
+// for tools/test-install.ps1: writes the weekly task of a Purgia.exe as the app would create it
+if (args is ["--defrag-task", var taskExe, var taskFile])
+{
+    File.WriteAllText(taskFile, ScheduledDefrag.PurgiaTaskXml(taskExe), System.Text.Encoding.Unicode);
+    return 0;
+}
+
 int failed = 0, passed = 0;
 void Check(bool cond, string name)
 {
@@ -26,7 +33,7 @@ void Mk(string path, int bytes = 10, DateTime? mtime = null, byte fill = 1)
     var data = new byte[bytes];
     Array.Fill(data, fill);
     File.WriteAllBytes(path, data);
-    if (mtime is { } t) File.SetLastWriteTimeUtc(path, t);
+    if (mtime is { } t) { File.SetLastWriteTimeUtc(path, t); File.SetCreationTimeUtc(path, t); } // the later of the two is the age of a file
 }
 var old = DateTime.UtcNow.AddDays(-5);
 
@@ -484,6 +491,7 @@ try
     var oldLog = Path.Combine(ruleDir, "old.tmp");
     File.WriteAllText(oldLog, "1234567");
     File.SetLastWriteTimeUtc(oldLog, DateTime.UtcNow.AddDays(-40));
+    File.SetCreationTimeUtc(oldLog, DateTime.UtcNow.AddDays(-40));
     var rule = new Purgia.Core.Cleaning.CustomCleanRule { Folder = ruleDir, Masks = "*.log; *.tmp" };
     Check(Purgia.Core.Cleaning.CustomRules.Validate(rule) is null, "a valid rule is accepted");
     var ruleScan = CleanEngine.Scan(Purgia.Core.Cleaning.CustomRules.ToCategory(rule), new CleanOptions());
@@ -649,6 +657,24 @@ try
         Check(Directory.Exists(P("ct", "keep", "empty")) && File.Exists(P("ct", "keep", "c.txt")) && !Directory.Exists(P("ct", "gone")) && !File.Exists(P("ct", "a.txt")),
               "empty folders inside an excluded folder stay");
 
+        // the analysis is older than the cleanup
+        foreach (var n in new[] { "gone", "excluded", "again", "junk" }) Mk(P("late", n + ".tmp"), 10, old);
+        var late = Full(CtCat(new CleanTarget { Directory = P("late") }));
+        File.Delete(P("late", "gone.tmp"));
+        File.WriteAllText(P("late", "again.tmp"), "in use again");
+        var lateResult = CleanEngine.Clean(late, new CleanOptions { Exclusions = new[] { P("late", "excluded.tmp") } });
+        Check(late.FileCount == 4 && lateResult is { FilesDeleted: 1, BytesFreed: 10 } && File.Exists(P("late", "excluded.tmp")) && File.Exists(P("late", "again.tmp")),
+              "cleanup: a new exclusion and a file changed after the analysis are kept");
+        Check(SafeWalker.Since(DateTime.UtcNow, old) > DateTime.UtcNow.AddHours(-1) && SafeWalker.Since(old, old) == old, "a file unpacked today with an old date is not old");
+
+        var counted = new DeleteResult { FilesDeleted = 3, BytesFreed = 30 };
+        counted.Merge(new DeleteResult { FilesDeleted = 5, BinItems = 5, BytesFreed = 500 });
+        Check(counted is { FilesDeleted: 8, NewlyDeleted: 3, BytesFreed: 530 }, "emptying the Recycle Bin counts its size, not its files again");
+        var secureBefore = Deleter.SecureMethod;
+        Deleter.SecureMethod = WipeMethods.Get("nist");
+        Check(!Deleter.StaysInRecycleBin(P("ct")), "overwritten files do not wait in the Recycle Bin");
+        Deleter.SecureMethod = secureBefore;
+
         var kept = new PathFilter(new[] { P("wk", "photos", "best") });
         Check(kept.WhyKept(P("wk", "photos", "best", "x.jpg"), false) is not null && kept.WhyKept(P("wk", "photos"), true) is not null
               && kept.WhyKept(P("wk", "photos", "best"), true) is not null && kept.WhyKept(P("wk", "photos", "bestof"), true) is null
@@ -678,9 +704,29 @@ try
         File.Delete(file);
         Check(SettingsStore.Load(file).Exclusions.Count == 0, "settings: deleting the file resets them");
 
-        var mine = new AppSettings { StatsRuns = 1, Theme = "dark" };
-        mine.TakeCounters(new AppSettings { StatsRuns = 5, StatsBytesFreed = 7, Theme = "light" });
-        Check(mine is { StatsRuns: 5, StatsBytesFreed: 7, Theme: "dark" }, "settings: only counters are taken over");
+        // two windows and the monitor, each with its own copy
+        var atStart = new AppSettings { StatsRuns = 1, StatsBytesFreed = 100, Exclusions = { "one", "old" }, CategorySelection = { ["a"] = true, ["b"] = true } };
+        SettingsStore.Save(atStart, file);
+        var other = SettingsStore.Clone(atStart);
+        other.Exclusions.Add("two");
+        other.CategorySelection["b"] = false;
+        other.AddStats(50, 2);
+        SettingsStore.SaveChanges(atStart, other, file);
+        var mine = SettingsStore.Clone(atStart);
+        mine.Theme = "dark";
+        mine.Exclusions.Remove("old");
+        mine.Exclusions.Add("three");
+        mine.CategorySelection["a"] = false;
+        mine.AddStats(7, 1);
+        var both = SettingsStore.SaveChanges(atStart, mine, file);
+        Check(both.Exclusions.SequenceEqual(new[] { "one", "two", "three" }) && both is { Theme: "dark", StatsRuns: 3, StatsBytesFreed: 157, StatsFilesDeleted: 3 }
+              && both.CategorySelection.Values.All(v => !v) && SettingsStore.Load(file).Exclusions.Count == 3, "settings: two windows keep each other's changes");
+        File.Delete(file);
+        Check(SettingsStore.SaveChanges(atStart, SettingsStore.Clone(atStart), file).Exclusions.Count == 2, "settings: a missing file does not empty the exclusions in memory");
+        var moverA = new AppSettings { MovedFolders = { new() { Original = "A", Target = "X" } } };
+        Check(SettingsStore.Merge(new(), moverA, new AppSettings { MovedFolders = { new() { Original = "B", Target = "Y" } } }).MovedFolders.Count == 2, "settings: folders moved by two windows are both remembered");
+        using (var held = FileLock.Take(P("cfg", "x.lock")))
+            Check(held is not null && FileLock.Take(P("cfg", "x.lock"), 60) is null, "file lock: one at a time");
 
         Check(RunningProcesses.Any(System.Diagnostics.Process.GetCurrentProcess().ProcessName) && !RunningProcesses.Any("purgia-no-such-process"), "running processes");
         Check(LocalDrives.Get().All(d => d.Type is DriveType.Fixed or DriveType.Removable) && ReferenceEquals(LocalDrives.Get(), LocalDrives.Get()), "local drives are read once");
@@ -1230,6 +1276,25 @@ try
           && new FileInfo(Path.Combine(game, "data", "level1.pak")).Length == 120_000 && !Directory.Exists(Path.Combine(store, "Game")),
           "folder moved back, the link replaced by the real folder");
 
+    // a program writes into the folder while it is being copied
+    File.WriteAllText(Path.Combine(game, "save.dat"), "old");
+    string? moveError = null;
+    try
+    {
+        Purgia.Core.IO.FolderMover.Move(game, store, null, l => { if (l.StartsWith("Checking")) File.WriteAllText(Path.Combine(game, "save.dat"), "new"); }, default, allowSameDrive: true);
+    }
+    catch (IOException ex) { moveError = ex.Message; }
+    Check(moveError?.Contains("save.dat") == true && File.ReadAllText(Path.Combine(game, "save.dat")) == "new" && new DirectoryInfo(game).LinkTarget is null
+          && !Directory.Exists(Path.Combine(store, "Game")) && !Directory.Exists(game + ".purgia-moving"), "a file changed during the move is not lost, the folder stays where it was");
+    var movedAgain = Purgia.Core.IO.FolderMover.Move(game, store, null, null, default, allowSameDrive: true);
+    moveError = null;
+    try { Purgia.Core.IO.FolderMover.MoveBack(movedAgain, new Instantly(p => { if (p.Done == p.Total) File.WriteAllText(Path.Combine(store, "Game", "save.dat"), "NEW"); }), default); }
+    catch (IOException ex) { moveError = ex.Message; }
+    Check(moveError?.Contains("save.dat") == true && File.ReadAllText(Path.Combine(game, "save.dat")) == "NEW" && new DirectoryInfo(game).LinkTarget is not null
+          && !Directory.Exists(game + ".purgia-returning"), "a file changed while moving back is not lost, the link still works");
+    Purgia.Core.IO.FolderMover.MoveBack(movedAgain, null, default);
+    Check(new DirectoryInfo(game).LinkTarget is null && File.ReadAllText(Path.Combine(game, "save.dat")) == "NEW" && !Directory.EnumerateFileSystemEntries(store).Any(), "the next try moves it back");
+
     var cf = P("compress");
     File.WriteAllText(Path.Combine(Directory.CreateDirectory(cf).FullName, "log.txt"), string.Concat(Enumerable.Repeat("2026-12-06 INFO everything is fine\n", 4000)));
     Mk(Path.Combine(cf, "photo.jpg"), 100_000);
@@ -1290,6 +1355,23 @@ try
     Check(tidy.Count == 4 && Why("DiscordSetup.exe") == "InstallerOfInstalledApp" && Why("photos.zip") == "AlreadyExtracted"
           && Why("report (1).pdf") == "DownloadedTwice" && Why("movie.mp4.crdownload") == "UnfinishedDownload",
           $"downloads tidy: installer, extracted archive, downloaded twice, unfinished (got {string.Join(", ", tidy.Select(t => Path.GetFileName(t.Path) + "=" + t.Reason))})");
+
+    Mk(Path.Combine(dl, "Tool", "Discord.exe"), 3000, dlOld);
+    Mk(Path.Combine(dl, "Tool", "tool.dll"), 100, dlOld);
+    Mk(Path.Combine(dl, "Tool", "DiscordSetup.exe"), 3000, dlOld);
+    Check(Purgia.Core.Analysis.DownloadsTidy.Find(dl, new[] { "Discord" }, default).Count(t => t.Reason == Purgia.Core.Analysis.TidyReason.InstallerOfInstalledApp) == 2,
+          "downloads tidy: a portable program in its own folder is not an installer");
+    var bigZip = P("bigzip", "many.zip");
+    Directory.CreateDirectory(P("bigzip", "many"));
+    using (var za = System.IO.Compression.ZipFile.Open(bigZip, System.IO.Compression.ZipArchiveMode.Create))
+        for (int n = 0; n < 5010; n++)
+        {
+            za.CreateEntry($"{n}.txt");
+            if (n != 5005) File.WriteAllBytes(P("bigzip", "many", $"{n}.txt"), []);
+        }
+    var half = Purgia.Core.Analysis.DownloadsTidy.ExtractedTo(bigZip);
+    File.WriteAllBytes(P("bigzip", "many", "5005.txt"), []);
+    Check(half is null && Purgia.Core.Analysis.DownloadsTidy.ExtractedTo(bigZip) is not null, "downloads tidy: every file of a big archive is checked");
 
     static byte[] Le16b(int v) => new[] { (byte)v, (byte)(v >> 8) };
     byte[] Ifd(int tag, int type, int count, int value) => Cat(Le16b(tag), Le16b(type), Le32(count), Le32(value));
@@ -1508,6 +1590,24 @@ try
         var sf = Purgia.Core.SystemTools.Leftovers.FindFolders(shared, roots, new[] { Path.Combine(pf, "Shared Suite", "bin", "y.exe") });
         Check(sf.Count == 0, "uninstall: never a root folder or a folder holding another program");
 
+        foreach (var d in new[] { "Mine", Path.Combine("Above", "saves"), "Gone" })
+        {
+            Directory.CreateDirectory(Path.Combine(ur, "excl", d));
+            File.WriteAllText(Path.Combine(ur, "excl", d, "f.txt"), "x");
+        }
+        File.WriteAllText(Path.Combine(ur, "excl", "Mine", "app.lnk"), "x");
+        Purgia.Core.SystemTools.Leftover Lo(Purgia.Core.SystemTools.LeftoverKind k, params string[] p) =>
+            new() { Kind = k, Path = Path.Combine([ur, "excl", .. p]), Confidence = Purgia.Core.SystemTools.LeftoverConfidence.High };
+        var keepThese = new PathFilter(new[] { Path.Combine(ur, "excl", "Mine"), Path.Combine(ur, "excl", "Above", "saves") });
+        var rem = await Purgia.Core.SystemTools.Leftovers.RemoveAsync(new[]
+        {
+            Lo(Purgia.Core.SystemTools.LeftoverKind.Folder, "Mine"), Lo(Purgia.Core.SystemTools.LeftoverKind.File, "Mine", "app.lnk"),
+            Lo(Purgia.Core.SystemTools.LeftoverKind.Folder, "Above"), Lo(Purgia.Core.SystemTools.LeftoverKind.Folder, "Gone"),
+        }, keepThese, null, CancellationToken.None, WipeMethods.Get("nist"));
+        Check(rem is { Removed: 1, Failed: 3 } && File.Exists(Path.Combine(ur, "excl", "Mine", "app.lnk")) && File.Exists(Path.Combine(ur, "excl", "Mine", "f.txt"))
+              && File.Exists(Path.Combine(ur, "excl", "Above", "saves", "f.txt")) && !Directory.Exists(Path.Combine(ur, "excl", "Gone")),
+            $"uninstall: excluded folders and the folders above them are kept ({rem.Removed} removed, {rem.Failed} kept)");
+
         // .lnk with LinkInfo (local base path + suffix)
         var target = @"C:\Apps\Tool\tool.exe";
         var li = new List<byte>();
@@ -1529,6 +1629,10 @@ try
         after.Values.Add(@"HKCU\Run|AppTray"); after.Services.Add("AppSvc"); after.Tasks.Add(@"\AppUpdate");
         after.UninstallKeys.Add(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\App");
         var tr = Purgia.Core.SystemTools.InstallTracer.Diff(before, after, "App", "setup.exe");
+        var painter = new Purgia.Core.SystemTools.LeftoverTarget { Name = "Painter 5", Publisher = "Brushworks s.r.o." };
+        bool Sure(string path, string? value = null) => Purgia.Core.SystemTools.Leftovers.TraceConfidence(painter, path, value) == Purgia.Core.SystemTools.LeftoverConfidence.High;
+        Check(Sure(@"C:\PF\Brushworks\Core") && Sure(@"C:\Desk\Painter.lnk") && Sure(@"HKCU\Software\Run", "PainterTray") && !Sure(@"C:\PF\Vivaldi") && !Sure(@"\VivaldiUpdate"),
+            "uninstall: what another program added during a tracked install is not ticked");
         Check(tr.Count(Purgia.Core.SystemTools.LeftoverKind.Folder) == 2 && tr.Items.Any(x => x.Path == @"C:\PF\Vendor\App")
               && tr.Count(Purgia.Core.SystemTools.LeftoverKind.File) == 1 && tr.Count(Purgia.Core.SystemTools.LeftoverKind.RegistryKey) == 1
               && tr.Items.Any(x => x.Kind == Purgia.Core.SystemTools.LeftoverKind.RegistryValue && x.ValueName == "AppTray")
@@ -1683,6 +1787,43 @@ try
         Purgia.Core.IO.Deleter.SecureMethod = null;
         Check(autoOk && !File.Exists(wAuto) && dres.FilesDeleted == 1, "secure erase: everything Purgia deletes can be overwritten automatically");
 
+        // hard links: another name shares the data
+        foreach (var way in new[] { "wipe", "delete", "folder" })
+        {
+            Directory.CreateDirectory(Path.Combine(root, "hl", way));
+            var one = Path.Combine(root, "hl", way, "one.txt"); var two = Path.Combine(root, "hl", way + "-two.txt");
+            File.WriteAllText(one, "shared data");
+            Purgia.Core.IO.HardLinks.Create(two, one);
+            int elsewhere = 1;
+            if (way == "wipe") Purgia.Core.IO.Wiper.WipeFile(one, nist, null, CancellationToken.None, out _, checkSafety: false);
+            else if (way == "folder") elsewhere = Purgia.Core.IO.Wiper.WipeFolder(Path.GetDirectoryName(one)!, nist, null, CancellationToken.None, checkSafety: false).KeptElsewhere;
+            else Purgia.Core.IO.SecureDelete.OverwriteAndDelete(one, 1, CancellationToken.None, out _);
+            Check(!File.Exists(one) && File.ReadAllText(two) == "shared data" && elsewhere == 1, $"secure erase: the other name of a hard link keeps its data ({way})");
+        }
+        var pair = Path.Combine(root, "hl", "pair"); Directory.CreateDirectory(pair);
+        File.WriteAllText(Path.Combine(pair, "1"), "x"); Purgia.Core.IO.HardLinks.Create(Path.Combine(pair, "2"), Path.Combine(pair, "1"));
+        var pairResult = Purgia.Core.IO.Wiper.WipeFolder(pair, nist, null, CancellationToken.None, checkSafety: false);
+        Check(pairResult is { Files: 2, KeptElsewhere: 0 } && !Directory.Exists(pair), "secure erase: with all its names selected the data is overwritten");
+
+        // read-back from the drive, sizes around the sector and the buffer
+        foreach (var size in new[] { 0, 1, 4095, 4096, 5000, (1 << 20) + 7, (3 << 20) + 4097 })
+        {
+            var f = Path.Combine(root, "raw.bin"); File.WriteAllBytes(f, Enumerable.Repeat((byte)7, size).ToArray());
+            foreach (var id in new[] { "dod-e", "headtail" })
+            {
+                if (!File.Exists(f)) File.WriteAllBytes(f, new byte[size]);
+                var method = Purgia.Core.IO.WipeMethods.Get(id) with { Verify = true };
+                bool erased = Purgia.Core.IO.Wiper.WipeFile(f, method, null, CancellationToken.None, out var why, checkSafety: false);
+                Check(erased && why is null && !File.Exists(f), $"secure erase: {size} B verified with {id}");
+            }
+        }
+
+        // duplicates are compared again before one is deleted
+        string Dup(string n, string text) { var f = Path.Combine(root, "dup-" + n); File.WriteAllText(f, text); return f; }
+        var d1 = Dup("1", "same"); var d2 = Dup("2", "same"); var d3 = Dup("3", "diff");
+        Check(Purgia.Core.IO.HardLinks.HasOtherCopy(d1, new[] { d3, d2 }) && !Purgia.Core.IO.HardLinks.HasOtherCopy(d1, new[] { d3 })
+              && !Purgia.Core.IO.HardLinks.HasOtherCopy(d1, new[] { d1, Path.Combine(root, "missing") }), "duplicates: the last copy is not deleted");
+
         var wDisks = Purgia.Core.IO.Wiper.ParseDisks("""
             [{"Number":0,"Name":"Samsung 990","Size":1000204886016,"Bus":"NVMe","IsSystem":true,"IsBoot":true,"Media":"SSD","Letters":["C"]},
              {"Number":2,"Name":"USB Stick","Size":32000000000,"Bus":"USB","IsSystem":false,"IsBoot":false,"Media":"Unspecified","Letters":"E"}]
@@ -1690,6 +1831,9 @@ try
         Check(wDisks.Count == 2 && Purgia.Core.IO.Wiper.DiskRefusal(wDisks[0]) is not null && wDisks[0].IsSsd && wDisks[1].Letters.Single() == "E"
               && wDisks[1].Display.Contains("USB Stick") && !wDisks[1].IsSsd,
             "secure erase: disks listed, the Windows disk refused");
+        var stick = wDisks[1];
+        Check(stick.IsSameAs(stick with { Letters = new() { "E" } }) && !stick.IsSameAs(stick with { Name = "Backup disk" }) && !stick.IsSameAs(stick with { Serial = "123" })
+              && !stick.IsSameAs(stick with { Letters = new() { "F" } }), "secure erase: another disk with the same number is recognized");
 
         var refs = new List<(string Path, Purgia.Core.SystemTools.LeftoverConfidence Confidence)> { (@"C:\Program Files\Tool\", Purgia.Core.SystemTools.LeftoverConfidence.High), (@"C:\Users\u\AppData\Roaming\Tool\", Purgia.Core.SystemTools.LeftoverConfidence.Medium) };
         Check(Purgia.Core.SystemTools.Leftovers.References("\"C:\\Program Files\\Tool\\tool.exe\" --open \"%1\"", refs) == Purgia.Core.SystemTools.LeftoverConfidence.High
@@ -1977,6 +2121,10 @@ try
             "PC deep scan: app cache emptied, cache folder and settings kept");
     }
 
+    // ------------------------------------------------------------ safeguards (Safeguards.cs)
+    Console.WriteLine("Safeguards:");
+    Safeguards.Run(P("safeguard"), Check, CreateDirectoryLink);
+
     // ------------------------------------------------------------ memory cleaner (pure logic)
     Console.WriteLine("Memory cleaner:");
     Check(ProcessCategories.Of("chrome") == "Browsers" && ProcessCategories.Of("Discord") == "Communication", "browser and chat categories");
@@ -2129,4 +2277,10 @@ static string? CreateDirectoryLink(string link, string target)
         return Directory.Exists(link) ? "junction" : null;
     }
     catch { return null; }
+}
+
+/// <summary>Reports at once, unlike Progress</summary>
+sealed class Instantly(Action<(long Done, long Total)> report) : IProgress<(long Done, long Total)>
+{
+    public void Report((long Done, long Total) value) => report(value);
 }

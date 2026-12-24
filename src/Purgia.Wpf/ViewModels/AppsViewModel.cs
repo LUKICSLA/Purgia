@@ -110,6 +110,7 @@ public sealed class AppsViewModel : PageViewModel
     private string _extensionSummary = "Click Scan to list the extensions of Chrome, Edge, Brave, Vivaldi, Opera and Firefox.";
     private volatile string _live = "";
     private readonly List<InstallTrace> _tracesToForget = new();
+    private int _keptLeftovers;
 
     public AppsViewModel()
     {
@@ -259,6 +260,7 @@ public sealed class AppsViewModel : PageViewModel
         }
         if (done.Count == 0) { Load(); return; }
 
+        bool searched = false;
         await RunBusyAsync("Looking for leftovers...", async ct =>
         {
             var installed = InstalledApps.List();
@@ -267,9 +269,11 @@ public sealed class AppsViewModel : PageViewModel
                 var others = Core.SystemTools.Leftovers.OtherAppPaths(installed, row.App);
                 var target = LeftoverTarget.FromApp(row.App, row.Trace);
                 found.AddRange(await Core.SystemTools.Leftovers.ScanAsync(target, others, l => _live = l, ct, Depth));
-                if (row.Trace is not null) _tracesToForget.Add(row.Trace);
             }
+            searched = true;
         }, () => _live);
+        if (!searched) { SearchStopped(); return; }
+        RememberTraces(done.Select(r => r.Trace));
         ShowLeftovers(done.Count == 1 ? $"Leftovers of {done[0].Name}" : $"Leftovers of {done.Count} programs", found);
     }
 
@@ -283,13 +287,16 @@ public sealed class AppsViewModel : PageViewModel
             return;
         if (!await RestorePointAsync($"Purgia - before removing {row.Name}")) return;
         var found = new List<Leftover>();
+        bool searched = false;
         await RunBusyAsync($"Looking for everything that belongs to {row.Name}...", async ct =>
         {
             await Task.Run(() => CloseProcessesIn(row.App.InstallLocation, ct), ct);
             var others = Core.SystemTools.Leftovers.OtherAppPaths(InstalledApps.List(), row.App);
             found = await Core.SystemTools.Leftovers.ScanAsync(LeftoverTarget.FromApp(row.App, row.Trace), others, l => _live = l, ct, Depth);
-            if (row.Trace is not null) _tracesToForget.Add(row.Trace);
+            searched = true;
         }, () => _live);
+        if (!searched) { SearchStopped(); return; }
+        RememberTraces([row.Trace]);
         ShowLeftovers($"Everything found for {row.Name}", found);
     }
 
@@ -328,9 +335,11 @@ public sealed class AppsViewModel : PageViewModel
                              "Purgia looks for program and data folders no installed program uses (data folders only when unused for half a year), " +
                              "settings that point only to deleted folders and broken shortcuts. Nothing is deleted before you confirm the list.", "Find old leftovers"))
             return;
-        var found = new List<Leftover>();
+        List<Leftover>? found = null;
         await RunBusyAsync("Looking for leftovers of uninstalled programs...", async ct =>
             found = await Core.SystemTools.Leftovers.FindOldAsync(InstalledApps.List(), l => _live = l, ct), () => _live);
+        if (found is null) return;
+        RememberTraces([]);
         ShowLeftovers("Leftovers of programs uninstalled earlier", found);
     }
 
@@ -443,14 +452,15 @@ public sealed class AppsViewModel : PageViewModel
         else if (!Dialogs.Confirm($"Remove everything the installation of {t.Name} added?\n\nThe list is shown before anything is deleted." + AdminTip, "Remove tracked install"))
             return;
 
-        var found = new List<Leftover>();
+        List<Leftover>? found = null;
         await RunBusyAsync($"Looking for what {t.Name} added...", async ct =>
         {
             var installed = InstalledApps.List();
             var target = t.App is not null ? LeftoverTarget.FromApp(t.App, t.Trace) : new LeftoverTarget { Name = t.Name, Trace = t.Trace };
             found = await Core.SystemTools.Leftovers.ScanAsync(target, Core.SystemTools.Leftovers.OtherAppPaths(installed, t.App), l => _live = l, ct, Depth);
         }, () => _live);
-        _tracesToForget.Add(t.Trace);
+        if (found is null) return;
+        RememberTraces([t.Trace]);
         ShowLeftovers($"What the installation of {t.Name} added", found);
     }
 
@@ -467,6 +477,15 @@ public sealed class AppsViewModel : PageViewModel
     private void ShowLeftovers(string title, List<Leftover> found)
     {
         Leftovers.Clear();
+        var exclusions = new PathFilter(App.Settings.Exclusions);
+        _keptLeftovers = found.RemoveAll(l => Core.SystemTools.Leftovers.WhyKept(l, exclusions) is not null);
+        if (found.Count == 0 && _keptLeftovers > 0)
+        {
+            CloseLeftovers(); // the record of a tracked install stays, the exclusion may be removed later
+            StatusText = "Only leftovers excluded in Settings were found.";
+            Dialogs.Info($"{title}: only files and folders excluded in Settings are left. Purgia keeps them.");
+            return;
+        }
         if (found.Count == 0)
         {
             ForgetTraces();
@@ -488,7 +507,8 @@ public sealed class AppsViewModel : PageViewModel
         var marked = Leftovers.Where(l => l.IsChecked).ToList();
         int needAdmin = marked.Count(l => l.Item.RequiresAdmin);
         LeftoverSummary = $"{Leftovers.Count} found, {marked.Count} selected ({ByteSize.Format(marked.Sum(l => l.Size))})" +
-                          (needAdmin > 0 && !Admin.IsElevated ? $" · {needAdmin} need administrator rights" : "");
+                          (needAdmin > 0 && !Admin.IsElevated ? $" · {needAdmin} need administrator rights" : "") +
+                          (_keptLeftovers > 0 ? $" · {_keptLeftovers} kept, excluded in Settings" : "");
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -500,12 +520,15 @@ public sealed class AppsViewModel : PageViewModel
                              (secure is null ? "Files and folders go to the Recycle Bin" : $"Files and folders are overwritten ({secure.Display}) and cannot be recovered") +
                              ", registry entries are backed up first (Registry > Backups restores them).", "Remove leftovers"))
             return;
+        App.ReloadSettings(); // another window may have added an exclusion
         Core.SystemTools.Leftovers.Removal? r = null;
         await RunBusyAsync("Removing leftovers...", async ct =>
         {
-            r = await Core.SystemTools.Leftovers.RemoveAsync(marked, l => { _live = l; LiveLog.Info(l); }, ct, secure);
+            r = await Core.SystemTools.Leftovers.RemoveAsync(marked, new PathFilter(App.Settings.Exclusions), l => { _live = l; LiveLog.Info(l); }, ct, secure);
             LiveLog.Done($"Removed {r.Removed} leftovers");
         }, () => _live);
+        var gone = marked.Where(l => l.Kind is LeftoverKind.Folder or LeftoverKind.File && !File.Exists(l.Path) && !Directory.Exists(l.Path)).ToList();
+        App.AddStats(gone.Where(l => secure is not null || !Purgia.Core.IO.Deleter.StaysInRecycleBin(l.Path)).Sum(l => l.Size), gone.Count); // also after a cancel
         if (r is null) return;
         StatusText = $"Removed {r.Removed} leftovers ({ByteSize.Format(r.Bytes)})" + (r.Failed > 0 ? $", {r.Failed} could not be removed." : ".");
         if (r.Failed > 0)
@@ -513,6 +536,21 @@ public sealed class AppsViewModel : PageViewModel
                          (Admin.IsElevated ? "\n\nSome items are in use - close the programs or restart and try again." : "\n\nRun Purgia as administrator and use Force removal to remove the rest."));
         if (r.Failed == 0) ForgetTraces();
         CloseLeftovers();
+    }
+
+    /// <summary>Records of tracked installs that are no longer needed once these leftovers are removed</summary>
+    private void RememberTraces(IEnumerable<InstallTrace?> traces)
+    {
+        _tracesToForget.Clear();
+        _tracesToForget.AddRange(traces.OfType<InstallTrace>());
+    }
+
+    /// <summary>A cancelled search says nothing about what was left behind</summary>
+    private void SearchStopped()
+    {
+        var status = StatusText;
+        Load();
+        StatusText = status + " The search for leftovers did not finish - Find old leftovers looks for them again.";
     }
 
     private void ForgetTraces()

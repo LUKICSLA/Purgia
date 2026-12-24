@@ -83,7 +83,7 @@ public sealed class StartupViewModel : PageViewModel
         OpenStartupFolderCommand = new RelayCommand(() => Dialogs.OpenFolder(Environment.GetFolderPath(Environment.SpecialFolder.Startup)));
         OpenTaskManagerCommand = new RelayCommand(() =>
         {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("taskmgr.exe", "/0 /startup") { UseShellExecute = true }); }
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Purgia.Core.Util.SystemExe.Find("taskmgr.exe"), "/0 /startup") { UseShellExecute = true }); }
             catch (Exception ex) { Dialogs.Error(ex.Message); }
         });
     }

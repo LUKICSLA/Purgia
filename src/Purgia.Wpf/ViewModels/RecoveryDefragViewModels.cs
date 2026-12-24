@@ -755,7 +755,7 @@ public sealed class RecoveryViewModel : PageViewModel
             if (!Dialogs.Confirm(msg, "Purgia – recover to the same drive?")) return;
         }
 
-        int ok = 0, fail = 0, repaired = 0;
+        int ok = 0, fail = 0, repaired = 0, incomplete = 0;
         var errors = new List<string>();
         var vol = _volume;
         bool keepFolders = KeepFolders, repair = RepairDamaged;
@@ -781,17 +781,24 @@ public sealed class RecoveryViewModel : PageViewModel
                     try
                     {
                         var folder = keepFolders
-                            ? System.IO.Path.Combine(target, string.Join('\\', r.Folder.Split('\\', StringSplitOptions.RemoveEmptyEntries).Select(Sanitize)))
+                            ? RecoveryTarget.FolderFor(target, r.Folder)
                             : target;
                         Directory.CreateDirectory(folder);
-                        var path = UniquePath(System.IO.Path.Combine(folder, Sanitize(r.Name)));
+                        var path = UniquePath(System.IO.Path.Combine(folder, RecoveryTarget.SafeName(r.Name)));
+                        long missing;
                         if (buffered)
                         {
                             if (!buffers.TryGetValue(r, out var data)) throw new IOException("the file could not be read");
-                            using var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
-                            fs.Write(data);
+                            if (data.Length == 0 && r.Size > 0) throw new IOException("nothing of the content can be read");
+                            using (var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write)) fs.Write(data);
+                            missing = r.Size - data.Length;
                         }
-                        else vol.Recover(r.File, path, ct);
+                        else missing = vol.Recover(r.File, path, ct);
+                        if (missing > 0)
+                        {
+                            incomplete++;
+                            LiveLog.Warn($"Incomplete · {r.Name}: the last {ByteSize.Format(missing)} could not be found");
+                        }
                         if (r.File.ModifiedUtc > DateTime.MinValue.AddDays(1))
                             try { System.IO.File.SetLastWriteTimeUtc(path, r.File.ModifiedUtc); } catch { }
                         LiveLog.Done($"Recovered · {r.File.FullPath} → {path}");
@@ -818,10 +825,12 @@ public sealed class RecoveryViewModel : PageViewModel
                     }
                 }
             }, ct);
-            StatusText = $"Recovered: {ok}" + (fail > 0 ? $", failed: {fail}" : "");
+            StatusText = $"Recovered: {ok}" + (incomplete > 0 ? $", incomplete: {incomplete}" : "") + (fail > 0 ? $", failed: {fail}" : "");
         });
 
         var report = $"Recovered files: {ok}\nSaved to: {target}";
+        if (incomplete > 0)
+            report += $"\n\n{incomplete} {(incomplete == 1 ? "file is" : "files are")} incomplete – the end of the content could not be found on the disk. The live log names them.";
         if (repaired > 0)
             report += $"\n\n{repaired} damaged {(repaired == 1 ? "file was" : "files were")} repaired – the repaired copy is saved next to the original as “… (repaired)”.";
         if (rows.Any(r => r.File.Chance == RecoveryChance.Partial))
@@ -919,12 +928,6 @@ public sealed class RecoveryViewModel : PageViewModel
         catch (Exception ex) { Dialogs.Error($"Export failed: {ex.Message}"); }
     }
 
-    private static string Sanitize(string name)
-    {
-        foreach (var c in System.IO.Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
-        return name.Length == 0 ? "_" : name;
-    }
-
     private static string UniquePath(string path)
     {
         if (!System.IO.File.Exists(path)) return path;
@@ -982,7 +985,7 @@ public sealed class DefragViewModel : PageViewModel
         OptimizeDriveCommand = new AsyncCommand(() => RunDefragExeAsync("/O /U /V", "Drive optimization"), () => IsIdle && _format != "exFAT");
         AnalyzeDriveCommand = new AsyncCommand(() => RunDefragExeAsync("/A /U /V", "Drive analysis (Windows)"), () => IsIdle && _format != "exFAT");
         DefragDriveCommand = new AsyncCommand(DefragDriveAsync, () => IsIdle);
-        LastScheduledText = App.Settings.LastDefragText is { } t ? "Last run: " + t : "";
+        LastScheduledText = (ScheduledDefrag.LastResult() ?? App.Settings.LastDefragText) is { } t ? "Last run by Purgia: " + t : "";
     }
 
     private bool _opened;
@@ -1012,14 +1015,12 @@ public sealed class DefragViewModel : PageViewModel
             if (!EnsureAdmin("Scheduled defragmentation")) { OnPropertyChanged(); return; }
             try
             {
-                if (value)
-                {
-                    var exe = Environment.ProcessPath ?? throw new InvalidOperationException("The application path is unknown.");
-                    ScheduledDefrag.Schedule(exe);
-                }
+                if (value) ScheduledDefrag.Schedule();
                 else ScheduledDefrag.Remove();
                 SetProperty(ref _scheduleEnabled, value);
-                StatusText = value ? "Weekly defragmentation of hard drives scheduled (runs only while the PC is idle)." : "Scheduled defragmentation removed.";
+                StatusText = value ? ScheduledDefrag.RunsPurgia
+                        ? "Weekly defragmentation of hard drives by Purgia scheduled (runs only while the PC is idle)."
+                        : "Weekly defragmentation scheduled with the Windows optimizer. Purgia does it itself once it is installed in Program Files (Settings)." : "Scheduled defragmentation removed.";
             }
             catch (Exception ex)
             {
@@ -1031,7 +1032,15 @@ public sealed class DefragViewModel : PageViewModel
 
     private async Task LoadScheduleAsync()
     {
-        bool exists = await Task.Run(ScheduledDefrag.Exists);
+        bool outdated = false;
+        bool exists = await Task.Run(() =>
+        {
+            try { ScheduledDefrag.Renew(); }
+            catch (Exception ex) { Log.Write("ERROR scheduled defrag not renewed: " + ex.Message); }
+            outdated = ScheduledDefrag.IsOutdated();
+            return ScheduledDefrag.Exists();
+        });
+        if (outdated) StatusText = "The weekly defragmentation was scheduled by another version of Purgia. Open this page once as administrator to renew it.";
         _scheduleEnabled = exists;
         _scheduleLoading = false;
         OnPropertyChanged(nameof(ScheduleEnabled));

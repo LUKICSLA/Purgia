@@ -29,6 +29,9 @@ public sealed class WipeResult
     public long Bytes { get; set; }
     public bool VerifyFailed { get; set; }
     public List<string> Errors { get; } = new();
+    /// <summary>Files whose content stays on the drive under another name (hard link)</summary>
+    public int KeptElsewhere => Shared.Count;
+    internal HashSet<(uint, ulong)> Shared { get; init; } = new();
 }
 
 /// <summary>Irreversible overwrite of files, folders, free space, partitions and whole disks</summary>
@@ -102,22 +105,91 @@ public static class Wiper
         finally { last?.Dispose(); }
     }
 
-    private static bool OverwriteStream(FileStream fs, List<(long, long)> regions, WipeMethod m, WipeProgress? p, CancellationToken ct) =>
-        Overwrite(
-            (pos, b, n) => { fs.Position = pos; fs.Write(b, 0, n); },
-            (pos, b, n) => { fs.Position = pos; int total = 0; while (total < n) { int r = fs.Read(b, total, n - total); if (r == 0) break; total += r; } return total; },
-            () => fs.Flush(flushToDisk: true), regions, m, p, ct);
+    private static FileStream OpenForOverwrite(string path) => new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.WriteThrough);
+
+    /// <summary>Overwrites parts of a file; the read-back comes from the drive, not from the Windows file cache</summary>
+    /// <param name="fs">Closed while reading back</param>
+    private static bool OverwriteFile(ref FileStream fs, List<(long, long)> regions, WipeMethod m, WipeProgress? p, CancellationToken ct)
+    {
+        var file = fs;
+        var path = fs.Name;
+        UncachedReader? raw = null;
+        bool ok;
+        try
+        {
+            ok = Overwrite(
+                (pos, b, n) => { file.Position = pos; file.Write(b, 0, n); },
+                (pos, b, n) =>
+                {
+                    if (raw is null) { file.Dispose(); raw = new UncachedReader(path); }
+                    return raw.Read(pos, b, n);
+                },
+                () => file.Flush(flushToDisk: true), regions, m, p, ct);
+        }
+        finally { raw?.Dispose(); }
+        if (raw is not null) fs = OpenForOverwrite(path);
+        return ok;
+    }
+
+    /// <summary>Reads around the file cache; that needs whole sectors and an aligned buffer</summary>
+    private sealed unsafe class UncachedReader : IDisposable
+    {
+        private const int Align = 4096, Size = Buf + 2 * Align;
+        private const FileOptions NoBuffering = (FileOptions)0x20000000;
+        private readonly SafeFileHandle _handle;
+        private readonly void* _buffer = NativeMemory.AlignedAlloc(Size, Align);
+
+        public UncachedReader(string path)
+        {
+            try { _handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.None, OperatingSystem.IsWindows() ? NoBuffering : FileOptions.None); }
+            catch { NativeMemory.AlignedFree(_buffer); throw; }
+        }
+
+        public int Read(long pos, byte[] target, int count)
+        {
+            long start = pos / Align * Align;
+            int skip = (int)(pos - start), want = (skip + count + Align - 1) / Align * Align, got = 0;
+            while (got < want)
+            {
+                int n = RandomAccess.Read(_handle, new Span<byte>((byte*)_buffer + got, want - got), start + got);
+                got += n;
+                if (n == 0 || n % Align != 0) break; // end of the file
+            }
+            int usable = Math.Clamp(got - skip, 0, count);
+            new ReadOnlySpan<byte>((byte*)_buffer + skip, usable).CopyTo(target);
+            return usable;
+        }
+
+        public void Dispose()
+        {
+            _handle.Dispose();
+            NativeMemory.AlignedFree(_buffer);
+        }
+    }
 
     // ------------------------------------------------------------------ files and folders
 
-    /// <summary>Overwrites a file (also its alternate streams and the slack of its last cluster), renames it several times, then deletes it</summary>
-    public static bool WipeFile(string path, WipeMethod m, WipeProgress? p, CancellationToken ct, out string? error, bool checkSafety = true, int renames = 3)
+    /// <summary>Overwrites a file (also its alternate streams and the slack of its last cluster), renames it several times, then deletes it.
+    /// Of a file with more names (hard links) only this name is removed; the data is overwritten with the last one.</summary>
+    public static bool WipeFile(string path, WipeMethod m, WipeProgress? p, CancellationToken ct, out string? error, bool checkSafety = true, int renames = 3) =>
+        WipeFile(path, m, p, ct, out error, checkSafety, renames, null);
+
+    private static bool WipeFile(string path, WipeMethod m, WipeProgress? p, CancellationToken ct, out string? error, bool checkSafety, int renames, HashSet<(uint, ulong)>? shared)
     {
         error = null;
         try
         {
             if (checkSafety && !PathSafety.CanUserDelete(path, false, out var reason)) { error = $"{path}: {reason}"; return false; }
             var attr = File.GetAttributes(path);
+            var id = HardLinks.FileId(path);
+            if ((attr & FileAttributes.ReparsePoint) == 0 && id is { Links: > 1 } other)
+            {
+                if ((attr & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, attr & ~FileAttributes.ReadOnly);
+                File.Delete(path);
+                shared?.Add((other.Volume, other.Index));
+                Log.Write($"DEL  {path} (hard link, the other name keeps the data)");
+                return true;
+            }
             if ((attr & (FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System)) != 0)
                 File.SetAttributes(path, attr & ~(FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System));
             if ((attr & FileAttributes.ReparsePoint) != 0) { File.Delete(path); return true; } // a link: its target is not ours
@@ -131,6 +203,7 @@ public static class Wiper
                 foreach (var stream in Native.AlternateStreams(path)) ok &= WipeStream(path + stream, m, p, ct, slack: false);
             }
             ok &= WipeStream(path, m, p, ct, slack: true);
+            if (id is { } last) shared?.Remove((last.Volume, last.Index));
 
             // hide the name: rename to random names of the same length, old timestamps
             var dir = Path.GetDirectoryName(path)!;
@@ -161,21 +234,25 @@ public static class Wiper
 
     private static bool WipeStream(string path, WipeMethod m, WipeProgress? p, CancellationToken ct, bool slack)
     {
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.WriteThrough);
-        long length = fs.Length;
-        var regions = Regions(length, m);
-        // slack of the last cluster (only for files that are surely outside the MFT record)
-        long cluster = OperatingSystem.IsWindows() ? Native.ClusterSize(path) : 4096;
-        if (slack && !m.HeadAndTailOnly && length > cluster && length % cluster != 0)
+        var fs = OpenForOverwrite(path);
+        try
         {
-            long rounded = (length + cluster - 1) / cluster * cluster;
-            fs.SetLength(rounded);
-            regions = new() { (0, rounded) };
+            long length = fs.Length;
+            var regions = Regions(length, m);
+            // slack of the last cluster (only for files that are surely outside the MFT record)
+            long cluster = OperatingSystem.IsWindows() ? Native.ClusterSize(path) : 4096;
+            if (slack && !m.HeadAndTailOnly && length > cluster && length % cluster != 0)
+            {
+                long rounded = (length + cluster - 1) / cluster * cluster;
+                fs.SetLength(rounded);
+                regions = new() { (0, rounded) };
+            }
+            bool ok = OverwriteFile(ref fs, regions, m, p, ct);
+            fs.SetLength(0);
+            fs.Flush(flushToDisk: true);
+            return ok;
         }
-        bool ok = OverwriteStream(fs, regions, m, p, ct);
-        fs.SetLength(0);
-        fs.Flush(flushToDisk: true);
-        return ok;
+        finally { fs.Dispose(); }
     }
 
     private static string RandomName(int length)
@@ -186,16 +263,19 @@ public static class Wiper
     }
 
     /// <summary>Erases every file of a folder tree, then removes the folders under random names; links are unlinked, never followed</summary>
-    public static WipeResult WipeFolder(string dir, WipeMethod m, WipeProgress? p, CancellationToken ct, bool checkSafety = true)
+    public static WipeResult WipeFolder(string dir, WipeMethod m, WipeProgress? p, CancellationToken ct, bool checkSafety = true) =>
+        WipeFolder(dir, m, p, ct, checkSafety, new());
+
+    private static WipeResult WipeFolder(string dir, WipeMethod m, WipeProgress? p, CancellationToken ct, bool checkSafety, HashSet<(uint, ulong)> shared)
     {
-        var r = new WipeResult();
+        var r = new WipeResult { Shared = shared };
         if (checkSafety && !PathSafety.CanUserDelete(dir, true, out var reason)) { r.Failed++; r.Errors.Add($"{dir}: {reason}"); return r; }
         if (!Directory.Exists(dir)) return r;
         if (SafeWalker.IsReparseDirectory(dir)) { try { Directory.Delete(dir, false); } catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { r.Errors.Add(ex.Message); } return r; }
 
         foreach (var f in SafeWalker.EnumerateFiles(dir, "*", true, ct))
         {
-            if (WipeFile(f.Path, m, p, ct, out var err, checkSafety: false)) { r.Files++; r.Bytes += f.Length; }
+            if (WipeFile(f.Path, m, p, ct, out var err, false, 3, shared)) { r.Files++; r.Bytes += f.Length; }
             else { r.Failed++; if (err is not null) r.Errors.Add(err); }
             if (err is not null && err.Contains("read-back")) { r.VerifyFailed = true; r.Errors.Add(err); }
         }
@@ -241,13 +321,13 @@ public static class Wiper
             ct.ThrowIfCancellationRequested();
             if (Directory.Exists(path))
             {
-                var fr = WipeFolder(path, m, p, ct);
+                var fr = WipeFolder(path, m, p, ct, true, r.Shared);
                 r.Files += fr.Files; r.Failed += fr.Failed; r.Bytes += fr.Bytes; r.VerifyFailed |= fr.VerifyFailed; r.Errors.AddRange(fr.Errors);
             }
             else if (File.Exists(path))
             {
                 long len = new FileInfo(path).Length;
-                if (WipeFile(path, m, p, ct, out var err)) { r.Files++; r.Bytes += len; }
+                if (WipeFile(path, m, p, ct, out var err, true, 3, r.Shared)) { r.Files++; r.Bytes += len; }
                 else r.Failed++;
                 if (err is not null) { r.Errors.Add(err); if (err.Contains("read-back")) r.VerifyFailed = true; }
             }
@@ -323,13 +403,11 @@ public static class Wiper
                 var rest = new WipeMethod(m.Id, m.Name, m.Passes.Skip(1).ToList(), m.Verify, m.Note);
                 foreach (var (path, length) in files)
                 {
-                    using var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.WriteThrough);
-                    if (rest.Passes.Count == 0)
-                    {
-                        // a single verified pass: read back what the first pass wrote is not possible for random - rewrite and verify
-                        if (!OverwriteStream(fs, new() { (0, length) }, new WipeMethod(m.Id, m.Name, new[] { first }, true, m.Note), p, ct)) r.VerifyFailed = true;
-                    }
-                    else if (!OverwriteStream(fs, new() { (0, length) }, rest, p, ct)) r.VerifyFailed = true;
+                    // a single verified pass: read back what the first pass wrote is not possible for random - rewrite and verify
+                    var again = rest.Passes.Count == 0 ? new WipeMethod(m.Id, m.Name, new[] { first }, true, m.Note) : rest;
+                    var fs = OpenForOverwrite(path);
+                    try { if (!OverwriteFile(ref fs, new() { (0, length) }, again, p, ct)) r.VerifyFailed = true; }
+                    finally { fs.Dispose(); }
                 }
             }
             r.Bytes = files.Sum(f => f.Length);
@@ -358,11 +436,23 @@ public static class Wiper
         return null;
     }
 
+    /// <summary>Tells one volume from another that got the same letter; empty = cannot be read</summary>
+    public static string VolumeId(char letter)
+    {
+        var root = $"{char.ToUpperInvariant(letter)}:\\";
+        if (!OperatingSystem.IsWindows() || !Native.GetVolumeInformation(root, null, 0, out uint serial, out _, out _, null, 0)) return "";
+        try { var d = new DriveInfo(root); return $"{serial:X8} {d.DriveFormat} {d.TotalSize}"; }
+        catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { return ""; }
+    }
+
     /// <summary>Overwrites a whole partition; it is left without a file system (format it afterwards)</summary>
-    public static bool WipeVolume(char letter, WipeMethod m, WipeProgress? p, CancellationToken ct)
+    /// <param name="id">What <see cref="VolumeId"/> said when the user chose the partition</param>
+    public static bool WipeVolume(char letter, string id, WipeMethod m, WipeProgress? p, CancellationToken ct)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         if (VolumeRefusal(letter) is { } why) throw new InvalidOperationException(why);
+        if (id.Length == 0 || VolumeId(letter) != id)
+            throw new InvalidOperationException($"{letter}: is not the partition you chose any more - drives were changed in the meantime. Nothing was erased, choose the partition again.");
         using var h = Native.OpenDevice($@"\\.\{char.ToUpperInvariant(letter)}:");
         if (!Native.Fsctl(h, Native.FSCTL_LOCK_VOLUME))
             throw new IOException("The drive is in use - close every program and window that uses it, then try again.");
@@ -390,8 +480,12 @@ public static class Wiper
             () => Native.FlushFileBuffers(h), regions, m, p, ct);
     }
 
-    public sealed record DiskInfo(int Number, string Name, long Size, string Bus, bool IsSystem, bool IsBoot, string Media, List<string> Letters)
+    public sealed record DiskInfo(int Number, string Name, long Size, string Bus, bool IsSystem, bool IsBoot, string Media, List<string> Letters, string Serial = "")
     {
+        /// <summary>The same physical disk with the same drive letters; Windows gives the number of a removed disk to another one</summary>
+        public bool IsSameAs(DiskInfo o) => Number == o.Number && Name == o.Name && Size == o.Size && Bus == o.Bus && Serial == o.Serial
+                                            && Letters.Order().SequenceEqual(o.Letters.Order());
+
         public string Display => $"Disk {Number}: {Name} ({ByteSize.Format(Size)}{(Media.Length > 0 && Media != "Unspecified" ? ", " + Media : "")}{(Bus.Length > 0 ? ", " + Bus : "")})" +
                                  (Letters.Count > 0 ? " - " + string.Join(", ", Letters.Select(l => l + ":")) : "");
         public bool IsSsd => Media.Equals("SSD", StringComparison.OrdinalIgnoreCase) || Bus.Equals("NVMe", StringComparison.OrdinalIgnoreCase);
@@ -406,6 +500,7 @@ public static class Wiper
           [pscustomobject]@{
             Number = [int]$d.Number; Name = [string]$d.FriendlyName; Size = [int64]$d.Size; Bus = [string]$d.BusType
             IsSystem = [bool]$d.IsSystem; IsBoot = [bool]$d.IsBoot; Media = [string]$pd.MediaType
+            Serial = "$($d.SerialNumber) $($d.UniqueId)".Trim()
             Letters = @(Get-Partition -DiskNumber $d.Number | Where-Object { $_.DriveLetter } | ForEach-Object { [string]$_.DriveLetter })
           }
         }
@@ -441,7 +536,7 @@ public static class Wiper
                     if (ls.ValueKind == JsonValueKind.Array) letters.AddRange(ls.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!));
                     else if (ls.ValueKind == JsonValueKind.String) letters.Add(ls.GetString()!);
                 }
-                list.Add(new DiskInfo((int)L("Number"), S("Name"), L("Size"), S("Bus"), B("IsSystem"), B("IsBoot"), S("Media"), letters));
+                list.Add(new DiskInfo((int)L("Number"), S("Name"), L("Size"), S("Bus"), B("IsSystem"), B("IsBoot"), S("Media"), letters, S("Serial")));
             }
         }
         catch (JsonException) { }
@@ -461,7 +556,12 @@ public static class Wiper
     public static async Task<bool> WipeDiskAsync(DiskInfo d, WipeMethod m, WipeProgress? p, Action<string>? onLine, CancellationToken ct)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        if (DiskRefusal(d) is { } why) throw new InvalidOperationException(why);
+        // the list may be old: a disk plugged in since then can have this number
+        onLine?.Invoke($"Checking disk {d.Number}");
+        var now = (await ListDisksAsync(ct)).FirstOrDefault(x => x.Number == d.Number);
+        if (now is null || !now.IsSameAs(d))
+            throw new InvalidOperationException($"Disk {d.Number} is not the disk you chose any more - drives were changed in the meantime. Nothing was erased, choose the disk again.");
+        if (DiskRefusal(now) is { } why) throw new InvalidOperationException(why);
         onLine?.Invoke($"Removing the partitions of disk {d.Number}");
         // a disk that was never initialized has nothing to remove - that error is fine
         await PowerShellRunner.RunAsync($"Clear-Disk -Number {d.Number} -RemoveData -RemoveOEM -Confirm:$false -ErrorAction SilentlyContinue", ct);
@@ -584,6 +684,8 @@ public static class Wiper
         public static extern bool FlushFileBuffers(SafeFileHandle h);
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "GetDiskFreeSpaceW")]
         private static extern bool GetDiskFreeSpace(string root, out uint sectorsPerCluster, out uint bytesPerSector, out uint freeClusters, out uint totalClusters);
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "GetVolumeInformationW")]
+        public static extern bool GetVolumeInformation(string root, char[]? label, int labelSize, out uint serial, out uint maxName, out uint flags, char[]? format, int formatSize);
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern IntPtr FindFirstStreamW(string fileName, int infoLevel, out WIN32_FIND_STREAM_DATA data, int flags);
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]

@@ -14,4 +14,7 @@
     <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Purgia.Core.SmokeTests" />
+  </ItemGroup>
 </Project>

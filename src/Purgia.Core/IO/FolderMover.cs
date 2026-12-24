@@ -31,7 +31,8 @@ public static class FolderMover
             return "System and profile folders (Windows, Users, Documents...) cannot be moved this way.";
         if (!allowSameDrive && string.Equals(Path.GetPathRoot(src), Path.GetPathRoot(dst), StringComparison.OrdinalIgnoreCase))
             return "Choose a different drive than the one the folder is on.";
-        if (PathSafety.IsSameOrUnder(dst, src)) return "The target cannot be inside the folder.";
+        if (PathSafety.FinalPath(dst) is { } real && PathSafety.FinalPath(src) is { } from && PathSafety.IsSameOrUnder(real, from)
+            || PathSafety.IsSameOrUnder(dst, src)) return "The target cannot be inside the folder.";
         if (Directory.Exists(Path.Combine(dst, Path.GetFileName(src))) || File.Exists(Path.Combine(dst, Path.GetFileName(src))))
             return $"“{Path.Combine(dst, Path.GetFileName(src))}” already exists.";
         return null;
@@ -60,6 +61,32 @@ public static class FolderMover
         return (size, files);
     }
 
+    /// <summary>Size and date of everything that was copied, by its path inside the folder</summary>
+    private sealed class Copied : Dictionary<string, (long Length, DateTime Written)>
+    {
+        public Copied() : base(StringComparer.Ordinal) { }
+
+        /// <summary>The first thing that was changed, added or deleted since it was copied, or null</summary>
+        public string? ChangedIn(string folder, CancellationToken ct)
+        {
+            int seen = 0;
+            foreach (var e in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false }))
+            {
+                ct.ThrowIfCancellationRequested();
+                var name = Path.GetRelativePath(folder, e.FullName);
+                e.Refresh(); // the folder listing can be behind
+                if (!TryGetValue(name, out var c) || c != State(e)) return name;
+                seen++;
+            }
+            return seen == Count ? null : "a deleted file";
+        }
+
+        public static (long, DateTime) State(FileSystemInfo e) => e is FileInfo f ? (f.Length, f.LastWriteTimeUtc) : (-1, default);
+    }
+
+    private static IOException Changed(string name) =>
+        new($"The folder changed while it was being copied ({name}) - close the programs that use it and try again. Nothing was changed.");
+
     /// <summary>Copy, verify, swap the original for a junction, delete the original; any failure before the swap leaves everything as it was</summary>
     public static MovedFolder Move(string source, string targetParent, IProgress<(long Done, long Total)>? progress, Action<string>? onLine, CancellationToken ct,
         bool allowSameDrive = false)
@@ -78,7 +105,8 @@ public static class FolderMover
         {
             onLine?.Invoke("Copying…");
             long done = 0;
-            CopyTree(source, target, ref done, size, progress, ct);
+            var copied = new Copied();
+            CopyTree(source, target, "", copied, ref done, size, progress, ct);
             onLine?.Invoke("Checking the copy…");
             var (copiedSize, copiedFiles) = Measure(target, ct);
             if (copiedSize != size || copiedFiles != files)
@@ -87,10 +115,19 @@ public static class FolderMover
             // swap: the rename fails if a program has files of the folder open
             try { Directory.Move(source, parked); }
             catch (IOException ex) { throw new IOException("The folder is in use - close the programs that use it and try again. Nothing was changed. (" + ex.Message + ")"); }
-            try { CreateJunction(source, target); }
+            try
+            {
+                // nobody can write to it any more: what changed since it was copied would be lost with the original
+                if (copied.ChangedIn(parked, ct) is { } name) throw Changed(name);
+                CreateJunction(source, target);
+            }
             catch
             {
-                Directory.Move(parked, source);
+                try { Directory.Move(parked, source); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    throw new IOException($"The folder could not be put back ({ex.Message}). Nothing is lost - rename “{parked}” to “{source}”.");
+                }
                 throw;
             }
             swapped = true;
@@ -124,25 +161,52 @@ public static class FolderMover
         if (free < size + (512L << 20)) throw new IOException($"Not enough space to move it back: needs {ByteSize.Format(size)}, free {ByteSize.Format(free)}.");
 
         var temp = m.Original + ".purgia-returning";
+        var parked = m.Target + ".purgia-moving";
         long done = 0;
         try
         {
-            CopyTree(m.Target, temp, ref done, size, progress, ct);
+            var copied = new Copied();
+            CopyTree(m.Target, temp, "", copied, ref done, size, progress, ct);
             var (s2, f2) = Measure(temp, ct);
             if (s2 != size || f2 != files) throw new IOException("The copy does not match - nothing was changed.");
-            Directory.Delete(m.Original, false); // removes only the junction
-            Directory.Move(temp, m.Original);
+            // the rename fails if a program has files of the folder open
+            try { Directory.Move(m.Target, parked); }
+            catch (IOException ex) { throw new IOException("The folder is in use - close the programs that use it and try again. Nothing was changed. (" + ex.Message + ")"); }
+            try
+            {
+                if (copied.ChangedIn(parked, ct) is { } name) throw Changed(name);
+                RemoveLink(m.Original);
+                try { Directory.Move(temp, m.Original); }
+                catch
+                {
+                    CreateJunction(m.Original, m.Target);
+                    throw;
+                }
+            }
+            catch
+            {
+                Directory.Move(parked, m.Target);
+                throw;
+            }
         }
         catch
         {
-            if (Directory.Exists(temp) && Directory.Exists(m.Original)) TryDeleteTree(temp);
+            TryDeleteTree(temp); // the data is still in the target
             throw;
         }
-        TryDeleteTree(m.Target);
+        TryDeleteTree(parked);
+        if (Directory.Exists(parked)) LiveLog.Warn($"The copy on the other drive could not be removed completely - delete “{parked}” later.");
         Log.Write($"MOVED BACK {m.Target} -> {m.Original}");
     }
 
-    private static void CopyTree(string from, string to, ref long done, long total, IProgress<(long, long)>? progress, CancellationToken ct)
+    /// <summary>Removes only the junction, which points nowhere at that moment</summary>
+    private static void RemoveLink(string link)
+    {
+        if (OperatingSystem.IsWindows()) Directory.Delete(link, false);
+        else File.Delete(link);
+    }
+
+    private static void CopyTree(string from, string to, string inside, Copied copied, ref long done, long total, IProgress<(long, long)>? progress, CancellationToken ct)
     {
         var dir = Directory.CreateDirectory(to);
         var src = new DirectoryInfo(from);
@@ -150,6 +214,8 @@ public static class FolderMover
         {
             ct.ThrowIfCancellationRequested();
             var dest = Path.Combine(to, f.Name);
+            f.Refresh(); // before the copy: a later change has to be noticed
+            copied[Path.Combine(inside, f.Name)] = Copied.State(f);
             f.CopyTo(dest, false);
             File.SetLastWriteTimeUtc(dest, f.LastWriteTimeUtc);
             File.SetCreationTimeUtc(dest, f.CreationTimeUtc);
@@ -161,7 +227,8 @@ public static class FolderMover
         {
             if ((d.Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new IOException($"“{d.FullName}” is a link - folders with links inside cannot be moved safely.");
-            CopyTree(d.FullName, Path.Combine(to, d.Name), ref done, total, progress, ct);
+            copied[Path.Combine(inside, d.Name)] = Copied.State(d);
+            CopyTree(d.FullName, Path.Combine(to, d.Name), Path.Combine(inside, d.Name), copied, ref done, total, progress, ct);
         }
         dir.LastWriteTimeUtc = src.LastWriteTimeUtc;
     }

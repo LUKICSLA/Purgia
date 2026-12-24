@@ -11,7 +11,7 @@ public sealed class PathFilter
         foreach (var f in folders)
         {
             if (string.IsNullOrWhiteSpace(f)) continue;
-            try { _folders.Add(PathSafety.Normalize(f)); } catch { }
+            try { _folders.Add(PathSafety.Comparable(f)); } catch { }
         }
     }
 
@@ -22,7 +22,7 @@ public sealed class PathFilter
     {
         if (_folders.Count == 0) return false;
         string p;
-        try { p = PathSafety.Normalize(path); } catch { return false; }
+        try { p = PathSafety.Comparable(path); } catch { return false; }
         foreach (var f in _folders)
             if (PathSafety.IsSameOrUnderNormalized(p, f)) return true;
         return false;
@@ -33,15 +33,23 @@ public sealed class PathFilter
     {
         if (_folders.Count == 0) return false;
         string p;
-        try { p = PathSafety.Normalize(path); } catch { return false; }
+        try { p = PathSafety.Comparable(path); } catch { return false; }
         foreach (var f in _folders)
             if (PathSafety.IsSameOrUnderNormalized(f, p)) return true;
         return false;
     }
 
     /// <summary>Why an item chosen in a tool may not be deleted because of the exclusions; null = it may</summary>
-    public string? WhyKept(string path, bool isDirectory) =>
-        Contains(path) ? "excluded in Settings"
-        : isDirectory && HasInside(path) ? "contains a folder excluded in Settings"
-        : null;
+    public string? WhyKept(string path, bool isDirectory)
+    {
+        if (_folders.Count == 0) return null;
+        // the same place can be reached through a link, on either side
+        var places = _folders.Select(PathSafety.FinalPath).OfType<string>().ToList();
+        if (Inside(path) || PathSafety.RealPath(path) is { } real && Inside(real)) return "excluded in Settings";
+        if (isDirectory && (Above(path) || PathSafety.RealPath(path) is { } dir && Above(dir))) return "contains a folder excluded in Settings";
+        return null;
+
+        bool Inside(string p) => Contains(p) || places.Any(f => PathSafety.IsSameOrUnder(p, f));
+        bool Above(string p) => HasInside(p) || places.Any(f => PathSafety.IsSameOrUnder(f, p));
+    }
 }

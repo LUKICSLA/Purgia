@@ -130,7 +130,7 @@ public static class FolderCompression
 
     private static async Task<int> RunCompact(string folder, string args, Action<string>? onLine, CancellationToken ct)
     {
-        var psi = new ProcessStartInfo("compact.exe", args)
+        var psi = new ProcessStartInfo(SystemExe.Find("compact.exe"), args)
         {
             WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true,

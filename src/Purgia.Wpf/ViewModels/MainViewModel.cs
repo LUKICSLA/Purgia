@@ -68,7 +68,7 @@ public sealed class MainViewModel : ObservableObject
 
         RestartAsAdminCommand = new RelayCommand(RestartAsAdmin, () => !IsAdmin);
         InstallAppUpdateCommand = new AsyncCommand(InstallAppUpdateAsync, () => !_updating);
-        DismissAppUpdateCommand = new RelayCommand(() => AppUpdateVersion = null);
+        DismissAppUpdateCommand = new RelayCommand(DismissBanner);
         OpenSettingsCommand = new RelayCommand(OpenSettings);
         WhatsNewCommand = new RelayCommand(App.ShowReleaseNotes);
         TourCommand = new RelayCommand(() => { GuideOpen = false; (Application.Current.MainWindow as MainWindow)?.StartTour(); });
@@ -149,36 +149,85 @@ public sealed class MainViewModel : ObservableObject
         private set
         {
             if (!SetProperty(ref _appUpdateVersion, value)) return;
-            OnPropertyChanged(nameof(HasAppUpdate));
-            AppUpdateText = UpdateBannerText();
+            RefreshBanner();
         }
     }
 
-    private string UpdateBannerText() => AppUpdateVersion is not { } v ? ""
+    private void RefreshBanner()
+    {
+        OnPropertyChanged(nameof(HasAppUpdate));
+        OnPropertyChanged(nameof(HasBanner));
+        OnPropertyChanged(nameof(BannerButton));
+        AppUpdateText = UpdateBannerText();
+    }
+
+    private string UpdateBannerText() => AppUpdateVersion is not { } v
+        ? OffersMove ? "Move Purgia to Program Files, where other programs cannot change it? Settings and history stay. Windows asks for permission now and before every later update." : ""
         : UpdateService.AvailableIsDowngrade
             ? $"Purgia {v} from the {UpdateService.Channel} channel is available (you have {App.Version}). Switching installs it."
             : $"A new Purgia version {v} is available (you have {App.Version}).";
 
     public bool HasAppUpdate => AppUpdateVersion is not null;
+
+    /// <summary>Move to Program Files offered once in the same bar; later it is in Settings. An update comes first</summary>
+    private bool OffersMove { get; set; }
+    public bool HasBanner => HasAppUpdate || OffersMove;
+    public string BannerButton => HasAppUpdate ? "Update and restart" : "Move and restart";
+
+    private void DismissBanner()
+    {
+        if (HasAppUpdate) AppUpdateVersion = null;
+        else if (OffersMove)
+        {
+            OffersMove = false;
+            App.Settings.MoveOffered = true;
+            App.SaveSettings();
+            RefreshBanner();
+        }
+    }
+
+    /// <summary>Installs Purgia into Program Files and starts it there</summary>
+    public async Task MoveToProgramFilesAsync()
+    {
+        if (_updating) return;
+        if (Pages.Any(p => p.IsBusy) && !Dialogs.Confirm("An operation is in progress. The move will interrupt it and restart Purgia. Continue?"))
+            return;
+        _updating = true;
+        OffersMove = true;
+        RefreshBanner();
+        AppUpdateText = "Installing Purgia into Program Files… It restarts by itself, this can take a few minutes.";
+        try
+        {
+            if (await AllUsersInstall.MoveAsync()) { Application.Current.Shutdown(); return; }
+        }
+        catch (Exception ex) { Dialogs.Error("The move failed: " + ex.Message); }
+        finally { _updating = false; }
+        AppUpdateText = UpdateBannerText();
+    }
     public string AppUpdateText { get => _appUpdateText; private set => SetProperty(ref _appUpdateText, value); }
 
     /// <summary>Delayed startup check</summary>
     public async Task CheckAppUpdateAsync(bool force = false)
     {
-        if (!force && !App.Settings.CheckForAppUpdates) return;
         if (!force) await Task.Delay(TimeSpan.FromSeconds(4));
-        AppUpdateVersion = await UpdateService.CheckAsync();
+        if (force || App.Settings.CheckForAppUpdates) AppUpdateVersion = await UpdateService.CheckAsync();
+        if (HasAppUpdate || OffersMove || App.Settings.MoveOffered || !AllUsersInstall.CanMove) return;
+        OffersMove = true;
+        RefreshBanner();
     }
 
     private async Task InstallAppUpdateAsync()
     {
+        if (!HasAppUpdate) { await MoveToProgramFilesAsync(); return; }
         if (Pages.Any(p => p.IsBusy) && !Dialogs.Confirm("An operation is in progress. The update will interrupt it and restart Purgia. Continue?"))
             return;
         _updating = true;
         try
         {
-            await UpdateService.DownloadAndRestartAsync(p => Application.Current.Dispatcher.InvokeAsync(() =>
+            if (AllUsersInstall.InProgramFiles) AppUpdateText = $"Installing Purgia {AppUpdateVersion}… It restarts by itself.";
+            bool done = await UpdateService.DownloadAndRestartAsync(p => Application.Current.Dispatcher.InvokeAsync(() =>
                 AppUpdateText = $"Downloading Purgia {AppUpdateVersion}… {p} %"));
+            if (!done) AppUpdateText = UpdateBannerText(); // declined in UAC
         }
         catch (Exception ex)
         {

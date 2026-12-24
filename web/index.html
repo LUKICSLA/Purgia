@@ -277,7 +277,7 @@
     <div class="get get-grid">
       <div>
         <h2 data-i18n="dl.title">Get Purgia</h2>
-        <p data-i18n="dl.sub">Windows 10 (1607+) or 11, 64-bit. Installs without admin rights, needs no .NET and updates itself.</p>
+        <p data-i18n="dl.sub">Windows 10 (1607+) or 11, 64-bit. Installs into Program Files, needs no .NET and updates itself. Setup.exe, which needs no admin rights, is among all releases.</p>
         <a class="btn btn-primary btn-lg" href="https://github.com/LUKICSLA/Purgia/releases/latest" data-dl><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg><span><span data-i18n="dl.btn">Download Purgia</span> <small id="size"></small></span></a>
         <p class="alt">
           <a href="https://github.com/LUKICSLA/Purgia/releases/latest" data-zip data-i18n="dl.zip">Portable zip</a>
@@ -286,7 +286,7 @@
       </div>
       <ol class="steps">
         <li><b data-i18n="dl.s1.t">Run the installer</b><p data-i18n="dl.s1">Or extract the portable zip anywhere and start Purgia.exe.</p></li>
-        <li><b data-i18n="dl.s2.t">Get past SmartScreen</b><p data-i18n="dl.ss">The .exe isn't code-signed, so Windows may warn you. Click <em>More info</em> and then <em>Run anyway</em>.</p></li>
+        <li><b data-i18n="dl.s2.t">Get past SmartScreen</b><p data-i18n="dl.ss">The installer isn't code-signed, so Windows may warn you. Click <em>More info</em> and then <em>Run anyway</em>.</p></li>
         <li><b data-i18n="dl.s3.t">Let it check your PC</b><p data-i18n="dl.s3">The check changes nothing. It ends with at most three recommended steps.</p></li>
       </ol>
     </div>
@@ -301,7 +301,7 @@
       <div><dt data-i18n="know.admin.t">Some tools need admin</dt><dd data-i18n="know.admin">Windows cleanup categories, file recovery, defragmentation and services need administrator rights. Use <em>Run as administrator</em> at the bottom left of the window.</dd></div>
       <div><dt data-i18n="know.backup.t">Back up before big changes</dt><dd data-i18n="know.backup">Purgia creates restore points and registry backups, but for defragmentation, drivers and services a backup of your own is still a good idea.</dd></div>
       <div><dt data-i18n="dl.verify.t">Verify the file</dt><dd><span data-i18n="dl.verify">Compare the SHA-256 with the one in the release:</span>
-        <div class="code"><code id="hashcmd">Get-FileHash .\Purgia-win-Setup.exe -Algorithm SHA256</code><button type="button" class="copy" data-copy="hashcmd" data-i18n="copy">Copy</button></div></dd></div>
+        <div class="code"><code id="hashcmd">Get-FileHash .\Purgia-win.msi -Algorithm SHA256</code><button type="button" class="copy" data-copy="hashcmd" data-i18n="copy">Copy</button></div></dd></div>
       <div><dt data-i18n="know.personal.t">A personal project</dt><dd data-i18n="know.personal">Purgia is made by one developer and comes without warranty. Found a bug? <a href="https://github.com/LUKICSLA/Purgia/issues" target="_blank" rel="noopener">Open an issue on GitHub</a>.</dd></div>
     </dl>
   </section>

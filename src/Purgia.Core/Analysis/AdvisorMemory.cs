@@ -147,18 +147,9 @@ public static class AdvisorStore
     {
         lock (Gate)
         {
-            Mutex? mutex = null;
-            bool owned = false;
+            using var mine = FileLock.Take(FilePath + ".lock");
             try
             {
-                try
-                {
-                    mutex = new Mutex(false, @"Local\Purgia.Advisor");
-                    try { owned = mutex.WaitOne(TimeSpan.FromSeconds(2)); }
-                    catch (AbandonedMutexException) { owned = true; }
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException) { }
-
                 var m = Load();
                 change(m);
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
@@ -171,11 +162,6 @@ public static class AdvisorStore
             {
                 Log.Write("ADVISOR " + ex.Message);
                 return Load();
-            }
-            finally
-            {
-                if (owned) mutex!.ReleaseMutex();
-                mutex?.Dispose();
             }
         }
     }

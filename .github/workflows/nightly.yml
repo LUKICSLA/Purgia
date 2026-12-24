@@ -142,6 +142,9 @@ jobs:
           --icon src/Purgia.Wpf/Assets/purgia.ico
           --releaseNotes release-notes.md
           --channel $env:CHANNEL
+          --msi --instLocation PerMachine
+          --msiDialogBackground installer/dialog.bmp --msiTopBanner installer/banner.bmp
+          --instWelcome installer/welcome.txt --instConclusion installer/finish.txt
           -o Releases
 
       - name: Upload to GitHub Releases (pre-release)

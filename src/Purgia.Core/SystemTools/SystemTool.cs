@@ -22,6 +22,35 @@ public static class Admin
         }
     }
 
+    /// <summary>Administrator only after the UAC prompt: the same user also has processes without these rights.
+    /// False without UAC and for the built-in administrator, where everything runs with full rights</summary>
+    public static bool IsElevatedByUac
+    {
+        get
+        {
+            if (!OperatingSystem.IsWindows()) return false;
+            using var id = WindowsIdentity.GetCurrent();
+            return GetTokenInformation(id.Token, 18 /* TokenElevationType */, out int type, sizeof(int), out _) && type == 2 /* full */;
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(IntPtr token, int what, out int value, int size, out int needed);
+
+    /// <summary>Runs this Purgia as administrator with an argument and waits for it; the exit code, or null when UAC was declined</summary>
+    public static async Task<int?> RunElevatedAsync(string arguments)
+    {
+        if (Environment.ProcessPath is not { } exe) return null;
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(exe, arguments) { UseShellExecute = true, Verb = "runas" });
+            if (p is null) return null;
+            await p.WaitForExitAsync();
+            return p.ExitCode;
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { return null; } // cancelled in UAC
+    }
+
     /// <summary>Restarts elevated; false if UAC declined</summary>
     public static bool RestartElevated()
     {
@@ -203,7 +232,7 @@ public static class SystemToolCatalog
         {
             foreach (var (file, args) in tool.Commands)
             {
-                Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true })?.Dispose();
+                Process.Start(new ProcessStartInfo(Util.SystemExe.Find(file), args) { UseShellExecute = true })?.Dispose();
                 output($"Started: {file} {args}".TrimEnd());
             }
             return 0;
@@ -221,7 +250,7 @@ public static class SystemToolCatalog
             output($"> {file} {args}");
             Log.Write($"TOOL {file} {args}");
 
-            var psi = new ProcessStartInfo(file, args)
+            var psi = new ProcessStartInfo(Util.SystemExe.Find(file), args)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,

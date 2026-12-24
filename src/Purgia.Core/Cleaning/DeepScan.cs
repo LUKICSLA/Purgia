@@ -216,6 +216,8 @@ public static class DeepScan
             if (Classify(f, dir, driveRoot, stale, dayOld) is not { } b) return;
             if (options.IsExcluded(f.Path)) return;
             if (!PathSafety.CanUserDelete(f.Path, false, out _)) return;
+            // copied or unpacked here lately: the date of change is the old one
+            if (b is Bucket.Temp or Bucket.Partial or Bucket.Dump or Bucket.OfficeLock && File.GetCreationTimeUtc(f.Path) > (b is Bucket.Temp or Bucket.Partial ? stale : dayOld)) return;
             lock (gate) buckets[b].Add(f);
         }
 

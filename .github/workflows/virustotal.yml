@@ -1,6 +1,6 @@
 name: VirusTotal
 
-# Checks the published installer and portable zip on VirusTotal after every nightly, release and promotion, or by hand for any tag
+# Checks the published installers (.msi, Setup.exe) and portable zip on VirusTotal after every nightly, release and promotion, or by hand for any tag
 #   Needs the repository secret VT_API_KEY (free key: virustotal.com, your profile > API key). Without it nothing is checked
 #   Fails - and GitHub sends an e-mail - only when Microsoft Defender or several engines report a file (tools/virustotal.ps1)
 #   Runs after publishing on purpose: a false alarm of one engine must not block a release
@@ -27,7 +27,7 @@ jobs:
   scan:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 120 # three files, each up to 25 minutes + upload
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
@@ -57,11 +57,11 @@ jobs:
           Write-Host "Release: $tag"
           "tag=$tag" >> $env:GITHUB_OUTPUT
 
-      - name: Download
+      - name: Download # releases up to 1.0.13 have no .msi, the rest is checked then
         if: steps.pick.outputs.tag
         env:
           TAG: ${{ steps.pick.outputs.tag }}
-        run: gh release download "$TAG" --dir files --pattern "*Setup.exe" --pattern "*Portable.zip"
+        run: gh release download "$TAG" --dir files --pattern "*.msi" --pattern "*Setup.exe" --pattern "*Portable.zip"
 
       - name: Scan
         if: steps.pick.outputs.tag

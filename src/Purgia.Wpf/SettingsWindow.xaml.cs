@@ -10,11 +10,14 @@ namespace Purgia.Wpf;
 public partial class SettingsWindow : Window
 {
     private readonly SettingsViewModel _vm;
+    private readonly Purgia.Core.Util.AppSettings _opened;
 
     public SettingsWindow()
     {
         InitializeComponent();
-        _vm = new SettingsViewModel(App.Settings);
+        App.ReloadSettings();
+        _opened = Purgia.Core.Util.SettingsStore.Clone(App.Settings);
+        _vm = new SettingsViewModel(_opened);
         DataContext = _vm;
     }
 
@@ -24,7 +27,7 @@ public partial class SettingsWindow : Window
         if (Keyboard.FocusedElement is TextBox tb)
             tb.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
 
-        var old = App.Settings;
+        var old = _opened;
         var updated = _vm.ToSettings();
         var exe = Environment.ProcessPath ?? "";
 
@@ -88,9 +91,10 @@ public partial class SettingsWindow : Window
         }
 
         bool rulesChanged = System.Text.Json.JsonSerializer.Serialize(updated.CustomRules) != System.Text.Json.JsonSerializer.Serialize(old.CustomRules);
-        App.ReplaceSettings(updated);
+        bool exclusionsChanged = !updated.Exclusions.SequenceEqual(old.Exclusions);
+        App.ReplaceSettings(old, updated);
         if (updated.Theme != old.Theme) ThemeManager.Apply(ThemeManager.Parse(updated.Theme));
-        if (rulesChanged) App.RaiseCustomRulesChanged();
+        if (rulesChanged || exclusionsChanged) App.RaiseCustomRulesChanged();
 
         // background monitoring
         if (updated.MonitorEnabled != old.MonitorEnabled)
@@ -104,5 +108,12 @@ public partial class SettingsWindow : Window
             && UpdateService.IsInstalled && Owner?.DataContext is MainViewModel mainVm)
             _ = mainVm.CheckAppUpdateAsync(force: true);
         DialogResult = true;
+    }
+
+    private void OnMove(object sender, RoutedEventArgs e)
+    {
+        var main = Owner?.DataContext as MainViewModel;
+        DialogResult = false;
+        _ = main?.MoveToProgramFilesAsync();
     }
 }

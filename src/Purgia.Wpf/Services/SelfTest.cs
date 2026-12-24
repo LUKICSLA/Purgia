@@ -59,6 +59,7 @@ internal static class SelfTest
         catch (Exception ex) { Fail(ex.ToString()); }
         Line($"\n{_passed} OK, {_failed} FAIL, {_warnings} warnings");
         WriteReport();
+        ActivityStore.Enabled = false; // its last save would create the folder again
         try { if (_tempData is not null && Directory.Exists(_tempData)) Directory.Delete(_tempData, true); } catch { }
         Environment.Exit(_failed == 0 ? 0 : 1); // operations of the pages may still be running
     }

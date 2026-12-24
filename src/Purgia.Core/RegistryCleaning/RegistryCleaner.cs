@@ -517,7 +517,7 @@ public static class RegistryCleaner
 
             if (exports.Count > 0)
             {
-                result.BackupFile = Path.Combine(BackupDirectory, $"purgia_registre_{DateTime.Now:yyyy-MM-dd_HHmmss}.reg");
+                result.BackupFile = NewBackupFile("purgia_registre");
                 File.WriteAllText(result.BackupFile, MergeRegExports(exports), Encoding.Unicode);
                 Log.Write($"REGBACKUP {result.BackupFile}");
             }
@@ -622,7 +622,7 @@ public static class RegistryCleaner
             }
             if (exports.Count > 0)
             {
-                backupFile = Path.Combine(BackupDirectory, $"purgia_uninstall_{DateTime.Now:yyyy-MM-dd_HHmmss}.reg");
+                backupFile = NewBackupFile("purgia_uninstall");
                 File.WriteAllText(backupFile, MergeRegExports(exports), Encoding.Unicode);
                 Log.Write($"REGBACKUP {backupFile}");
             }
@@ -632,6 +632,16 @@ public static class RegistryCleaner
             try { Directory.Delete(tmpDir, true); } catch { }
         }
         return saved;
+    }
+
+    /// <summary>Two backups in one second must not replace each other</summary>
+    internal static string NewBackupFile(string prefix, string? folder = null)
+    {
+        folder ??= BackupDirectory;
+        var name = $"{prefix}_{DateTime.Now:yyyy-MM-dd_HHmmss}";
+        var file = Path.Combine(folder, name + ".reg");
+        for (int i = 2; File.Exists(file); i++) file = Path.Combine(folder, $"{name}_{i}.reg");
+        return file;
     }
 
     /// <summary>Merges reg exports (one header)</summary>
@@ -682,7 +692,7 @@ public static class RegistryCleaner
     {
         try
         {
-            var psi = new ProcessStartInfo("reg.exe", args)
+            var psi = new ProcessStartInfo(Util.SystemExe.Find("reg.exe"), args)
             {
                 UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true,

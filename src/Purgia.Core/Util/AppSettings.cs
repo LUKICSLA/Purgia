@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Purgia.Core.Util;
 
@@ -125,6 +126,8 @@ public sealed class AppSettings
     public DateTime? StatsLastRunUtc { get; set; }
     public string? LastAutoCleanText { get; set; }
     public string? LastDefragText { get; set; }
+    /// <summary>The bar offering the move to Program Files was closed</summary>
+    public bool MoveOffered { get; set; }
 
     public void AddStats(long bytes, long files)
     {
@@ -133,18 +136,6 @@ public sealed class AppSettings
         StatsFilesDeleted += Math.Max(0, files);
         StatsRuns++;
         StatsLastRunUtc = DateTime.UtcNow;
-    }
-
-    /// <summary>Takes over what other Purgia processes count (monitor, automatic cleanup); the settings themselves stay</summary>
-    public void TakeCounters(AppSettings stored)
-    {
-        StatsBytesFreed = stored.StatsBytesFreed;
-        StatsFilesDeleted = stored.StatsFilesDeleted;
-        StatsRuns = stored.StatsRuns;
-        StatsLastRunUtc = stored.StatsLastRunUtc;
-        LastAutoCleanText = stored.LastAutoCleanText;
-        LastDefragText = stored.LastDefragText;
-        FreeSpaceHistory = stored.FreeSpaceHistory;
     }
 
     /// <summary>Never-deleted paths</summary>
@@ -198,9 +189,100 @@ public static class SettingsStore
         }
     }
 
+    // ---------------------------------------------------------------- more Purgia processes at once
+
+    public static AppSettings Clone(AppSettings s) => Node(s).Deserialize<AppSettings>(Json)!;
+
+    /// <summary>What is on disk now; null = no file or it cannot be read, then the copy in memory is the better one</summary>
+    public static AppSettings? TryLoad(string? file = null)
+    {
+        file ??= FilePath;
+        for (int attempt = 0; ; attempt++)
+        {
+            try { return Read(file); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 5 && File.Exists(file)) { Thread.Sleep(40); }
+            catch { return null; }
+        }
+    }
+
+    /// <summary>Writes only what this process has changed since <paramref name="loaded"/>, so another window or the monitor
+    /// does not lose its own changes. Returns the settings as they were written.</summary>
+    public static AppSettings SaveChanges(AppSettings loaded, AppSettings mine, string? file = null)
+    {
+        file ??= FilePath;
+        lock (Gate)
+        {
+            using var one = FileLock.Take(file + ".lock");
+            var merged = Merge(loaded, mine, TryLoad(file) ?? loaded);
+            Save(merged, file);
+            return merged;
+        }
+    }
+
+    /// <summary>The stored settings with the changes made here (<paramref name="loaded"/> → <paramref name="mine"/>) applied to them.
+    /// Lists and selections are merged item by item: two windows can each add an exclusion.</summary>
+    public static AppSettings Merge(AppSettings loaded, AppSettings mine, AppSettings stored)
+    {
+        JsonObject b = Node(loaded), m = Node(mine), s = Node(stored), result = new();
+        foreach (var name in m.Select(p => p.Key)) result[name] = MergeValue(name, b[name], m[name], s[name]);
+        return result.Deserialize<AppSettings>(Json)!;
+    }
+
+    private static JsonObject Node(AppSettings s) => JsonSerializer.SerializeToNode(s, Json)!.AsObject();
+
+    private static JsonNode? MergeValue(string name, JsonNode? loaded, JsonNode? mine, JsonNode? stored)
+    {
+        if (JsonNode.DeepEquals(mine, loaded)) return stored?.DeepClone();
+        if (JsonNode.DeepEquals(stored, loaded)) return mine?.DeepClone();
+        // changed by both
+        if (name is nameof(AppSettings.StatsBytesFreed) or nameof(AppSettings.StatsFilesDeleted) or nameof(AppSettings.StatsRuns))
+            return (long)stored! + (long)mine! - (long)loaded!;
+        if (mine is JsonArray && stored is JsonArray)
+            return new JsonArray(MergeItems(Items(loaded), Items(mine), Items(stored)).Select(i => i.Value?.DeepClone()).ToArray());
+        if (mine is JsonObject && stored is JsonObject)
+            return new JsonObject(MergeItems(Items(loaded), Items(mine), Items(stored)).Select(i => KeyValuePair.Create(i.Key, i.Value?.DeepClone())));
+        return mine?.DeepClone();
+    }
+
+    private static IEnumerable<KeyValuePair<string, JsonNode?>> MergeItems(Dictionary<string, JsonNode?> loaded, Dictionary<string, JsonNode?> mine, Dictionary<string, JsonNode?> stored)
+    {
+        bool ChangedHere(string key) => mine.TryGetValue(key, out var m) != loaded.TryGetValue(key, out var b) || !JsonNode.DeepEquals(m, b);
+        foreach (var i in stored)
+            if (!ChangedHere(i.Key)) yield return i;
+            else if (mine.TryGetValue(i.Key, out var m)) yield return KeyValuePair.Create(i.Key, m);
+        foreach (var i in mine)
+            if (!stored.ContainsKey(i.Key) && ChangedHere(i.Key)) yield return i;
+    }
+
+    /// <summary>Items of a list or a dictionary by what identifies them</summary>
+    private static Dictionary<string, JsonNode?> Items(JsonNode? node)
+    {
+        var items = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
+        if (node is JsonObject o) foreach (var p in o) items[p.Key] = p.Value;
+        if (node is JsonArray a)
+            foreach (var v in a)
+                items[(v is JsonObject x ? x["Key"] ?? x["Id"] ?? x["Original"] ?? v : v)?.ToJsonString() ?? ""] = v;
+        return items;
+    }
+
     private static string Backup(string file) => file + ".bak";
 
-    private static AppSettings? Read(string file) => JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(file), Json);
+    private static AppSettings? Read(string file) => Repair(JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(file), Json));
+
+    /// <summary>A "null" where the app counts on a value (a file edited by hand) becomes the default, the rest of the file stays valid</summary>
+    private static AppSettings? Repair(AppSettings? s)
+    {
+        if (s is null) return null;
+        var defaults = new AppSettings();
+        foreach (var p in typeof(AppSettings).GetProperties().Where(p => p.CanRead && p.CanWrite))
+        {
+            if (p.GetValue(s) is null) p.SetValue(s, p.GetValue(defaults));
+            else if (p.GetValue(s) is System.Collections.IList list)
+                for (int i = list.Count - 1; i >= 0; i--)
+                    if (list[i] is null) list.RemoveAt(i);
+        }
+        return s;
+    }
 
     public static void Save(AppSettings settings, string file)
     {

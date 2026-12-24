@@ -99,9 +99,9 @@ public static class Dialogs
         try
         {
             if (File.Exists(path) || Directory.Exists(path))
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(Purgia.Core.Util.SystemExe.Find("explorer.exe"), $"/select,\"{path}\"") { UseShellExecute = true });
             else if (Path.GetDirectoryName(path) is { } dir && Directory.Exists(dir))
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(Purgia.Core.Util.SystemExe.Find("explorer.exe"), $"\"{dir}\"") { UseShellExecute = true });
         }
         catch (Exception ex)
         {
@@ -114,7 +114,7 @@ public static class Dialogs
         try
         {
             Directory.CreateDirectory(path);
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(Purgia.Core.Util.SystemExe.Find("explorer.exe"), $"\"{path}\"") { UseShellExecute = true });
         }
         catch (Exception ex) { Error(ex.Message); }
     }

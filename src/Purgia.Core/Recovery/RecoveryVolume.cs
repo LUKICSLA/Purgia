@@ -108,7 +108,7 @@ public abstract partial class RecoveryVolume : IDisposable
             v.BaseOffset = baseOffset;
             if (!isImage) { v._devicePath = path; v._bootSignature = boot; }
             try { v.Init(); }
-            catch (Exception ex) when (v is not RawVolume && ex is InvalidDataException)
+            catch (Exception ex) when (v is not RawVolume && ex is InvalidDataException or ArgumentException or IndexOutOfRangeException or ArithmeticException)
             {
                 // known boot sector but damaged structures -> RAW
                 LiveLog.Warn($"{v.FileSystem} structures are damaged ({ex.Message}) – only the deep scan is possible.");
@@ -132,6 +132,8 @@ public abstract partial class RecoveryVolume : IDisposable
     /// <summary>Sector-aligned read at an absolute offset</summary>
     protected internal byte[] ReadRaw(long offset, int length)
     {
+        // damaged structures can point anywhere; there is nothing to read then
+        if (offset < 0 || offset > long.MaxValue - BaseOffset - length - (1 << 20)) return new byte[length];
         int sector = Math.Max(512, BytesPerSector);
         long alignedStart = offset / sector * sector;
         int prefix = (int)(offset - alignedStart);
@@ -240,11 +242,11 @@ public abstract partial class RecoveryVolume : IDisposable
         foreach (var (lcn, len) in f.Runs)
         {
             if (lcn < 0) continue;
-            for (long c = 0; c < len; c++)
-            {
-                total++;
-                if (lcn + c >= TotalClusters || IsClusterUsed(lcn + c)) used++;
-            }
+            long inside = Math.Clamp(TotalClusters - lcn, 0, len); // what lies behind the end of the volume is lost
+            total += len;
+            used += len - inside;
+            for (long c = 0; c < inside; c++)
+                if (IsClusterUsed(lcn + c)) used++;
         }
         if (total == 0 && f.Size > 0) { f.OverwrittenShare = 1; f.Chance = RecoveryChance.Overwritten; return; }
         f.OverwrittenShare = total == 0 ? 0 : (double)used / total;
@@ -295,22 +297,44 @@ public abstract partial class RecoveryVolume : IDisposable
         return ReadFileRange(file, 0, (int)Math.Min(maxBytes, file.Size));
     }
 
-    /// <summary>Writes the file to <paramref name="targetPath"/></summary>
-    public void Recover(DeletedFile file, string targetPath, CancellationToken ct)
+    /// <summary>Writes the file to <paramref name="targetPath"/>; a cancelled or failed one is removed again</summary>
+    /// <returns>Bytes missing at the end, because the disk no longer knows where they were</returns>
+    public long Recover(DeletedFile file, string targetPath, CancellationToken ct)
     {
         if (file.Chance == RecoveryChance.Unsupported)
             throw new NotSupportedException("Compressed or encrypted files cannot be recovered.");
 
-        using var output = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20);
-        const int chunk = 1 << 20;
-        for (long pos = 0; pos < file.Size; pos += chunk)
+        long written = 0;
+        using (var output = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20))
         {
-            ct.ThrowIfCancellationRequested();
-            var data = ReadFileRange(file, pos, (int)Math.Min(chunk, file.Size - pos));
-            if (data.Length == 0) break;
-            output.Write(data);
+            bool done = false;
+            try
+            {
+                const int chunk = 1 << 20;
+                while (written < file.Size)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var data = ReadFileRange(file, written, (int)Math.Min(chunk, file.Size - written));
+                    if (data.Length == 0) break;
+                    output.Write(data);
+                    written += data.Length;
+                }
+                if (written == 0 && file.Size > 0) throw new IOException("nothing of the content can be read");
+                output.Flush();
+                done = true;
+            }
+            finally
+            {
+                if (!done)
+                {
+                    output.Dispose();
+                    try { File.Delete(targetPath); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                }
+            }
         }
-        Log.Write($"RECOVER {Source}{file.FullPath} -> {targetPath}");
+        long missing = file.Size - written;
+        Log.Write($"RECOVER {Source}{file.FullPath} -> {targetPath}" + (missing > 0 ? $" (incomplete, {missing} B missing)" : ""));
+        return missing;
     }
 
     /// <summary>Structure check (JPEG, PNG CRC, ZIP...)</summary>

@@ -189,13 +189,25 @@ public static class AutoClean
 
         string user;
         using (var id = WindowsIdentity.GetCurrent()) user = id.Name;
-        var file = Path.Combine(Path.GetTempPath(), $"purgia_task_{Guid.NewGuid():N}.xml");
+        CreateTask(TaskName, TaskXml(rules, user, exePath));
+        Log.Write($"AUTOCLEAN scheduled: {rules.Schedule} {rules.Time}");
+    }
+
+    /// <summary>Creates a task or replaces it. Nobody can exchange the definition between writing it and Windows reading it:
+    /// an administrator writes it where other programs cannot change it, and the file stays open for reading only</summary>
+    internal static void CreateTask(string name, string xml)
+    {
+        var folder = Admin.IsElevated ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp") : Path.GetTempPath();
+        var file = Path.Combine(folder, $"purgia_task_{Guid.NewGuid():N}.xml");
         try
         {
-            File.WriteAllText(file, TaskXml(rules, user, exePath), Encoding.Unicode);
-            var (code, output) = Run($"/Create /F /TN \"{TaskName}\" /XML \"{file}\"");
+            using (var fs = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var w = new StreamWriter(fs, Encoding.Unicode)) w.Write(xml);
+            using var hold = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using (var r = new StreamReader(hold, Encoding.Unicode, true, -1, leaveOpen: true))
+                if (r.ReadToEnd() != xml) throw new InvalidOperationException("The task definition was changed by another program.");
+            var (code, output) = Run($"/Create /F /TN \"{name}\" /XML \"{file}\"");
             if (code != 0) throw new InvalidOperationException($"Task Scheduler returned an error: {output}");
-            Log.Write($"AUTOCLEAN scheduled: {rules.Schedule} {rules.Time}");
         }
         finally
         {
@@ -472,7 +484,7 @@ public static class AutoClean
     {
         try
         {
-            var psi = new ProcessStartInfo("schtasks.exe", args)
+            var psi = new ProcessStartInfo(SystemExe.Find("schtasks.exe"), args)
             {
                 UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true,

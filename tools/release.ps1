@@ -92,13 +92,16 @@ if (-not $ReleaseNotes) {
     $ReleaseNotes = Join-Path $root "artifacts\release-notes.md"
     New-ReleaseNotes -AppName "Purgia" -Version $version -Path $ReleaseNotes
 }
+# Purgia-win.msi installs into Program Files. Setup.exe and the packages keep their names and contents: installed copies update from them
 dotnet vpk pack --packId Purgia --packVersion $version --packDir $publishDir --mainExe Purgia.exe `
     --packTitle Purgia --packAuthors "Lukas Maar" --icon "src\Purgia.Wpf\Assets\purgia.ico" -o $releasesDir `
-    --releaseNotes (Resolve-Path $ReleaseNotes).Path
+    --releaseNotes (Resolve-Path $ReleaseNotes).Path --msi --instLocation PerMachine `
+    --msiDialogBackground installer\dialog.bmp --msiTopBanner installer\banner.bmp `
+    --instWelcome installer\welcome.txt --instConclusion installer\finish.txt
 if ($LASTEXITCODE) { throw "vpk pack failed" }
 
 Write-Host "`nSHA-256:" -ForegroundColor Cyan
-$checksums = @(Get-ChildItem $releasesDir -File | Where-Object { $_.Name -match "Setup\.exe$|Portable\.zip$" } |
+$checksums = @(Get-ChildItem $releasesDir -File | Where-Object { $_.Name -match "\.msi$|Setup\.exe$|Portable\.zip$" } |
     ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name })
 $checksums | Write-Host
 
@@ -120,7 +123,7 @@ if ($Upload) {
     Write-Host "Release v$version published." -ForegroundColor Green
 }
 elseif (-not $env:CI) {
-    $setup = Get-ChildItem $releasesDir -Filter "*Setup.exe" | Select-Object -First 1
+    $setup = Get-ChildItem $releasesDir -Filter "*.msi" | Select-Object -First 1
     if ($setup) {
         Write-Host ("`nDone: {0} ({1:N1} MB)" -f $setup.FullName, ($setup.Length / 1MB)) -ForegroundColor Green
         Start-Process explorer.exe "/select,`"$($setup.FullName)`""

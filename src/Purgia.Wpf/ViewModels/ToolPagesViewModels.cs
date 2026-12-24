@@ -112,7 +112,14 @@ public abstract class FinderPageViewModel<TRow> : PageViewModel where TRow : Che
 
     public override void OnActivated() => OnPropertyChanged(nameof(DeleteButtonText));
 
-    protected IReadOnlyList<string> Exclusions => App.Settings.Exclusions.ToList();
+    protected static IReadOnlyList<string> Exclusions
+    {
+        get
+        {
+            App.ReloadSettings(); // another window may have added one
+            return App.Settings.Exclusions.ToList();
+        }
+    }
 
     protected void UpdateSelection()
     {
@@ -131,7 +138,7 @@ public abstract class FinderPageViewModel<TRow> : PageViewModel where TRow : Che
 
     protected abstract Task<List<TRow>> SearchAsync(string root, CancellationToken ct);
     protected virtual bool ValidateDeletion(List<TRow> rows) => true;
-    protected virtual bool VerifyBeforeDelete(FileOps.Item item) => true;
+    protected virtual bool VerifyBeforeDelete(FileOps.Item item, CancellationToken ct) => true;
     protected virtual void AfterDelete(HashSet<string> deletedPaths) { }
     protected virtual double? ProgressFraction() =>
         Progress.Total > 0 && Progress.Processed > 0 ? (double)Progress.Processed / Progress.Total : null;
@@ -167,6 +174,7 @@ public abstract class FinderPageViewModel<TRow> : PageViewModel where TRow : Che
         var verb = recycle ? "Move to Recycle Bin" : "PERMANENTLY delete";
         if (!Dialogs.Confirm($"{verb} {rows.Count:N0} items ({ByteSize.Format(bytes)})?", "Confirm deletion")) return;
 
+        App.ReloadSettings(); // another window may have added an exclusion
         FileOps.Outcome? outcome = null;
         await RunBusyAsync(recycle ? "Moving to Recycle Bin…" : "Deleting…", async ct =>
         {
@@ -214,21 +222,27 @@ public sealed class LargeFilesViewModel : FinderPageViewModel<CheckRowVm>
         int ok = 0;
         var errors = new List<string>();
         long freed = 0;
+        var exclusions = new PathFilter(Exclusions);
         await RunBusyAsync("Securely deleting…", async ct =>
         {
             LiveLog.Section($"Secure deletion of {rows.Count} files");
             foreach (var r in rows)
             {
                 ct.ThrowIfCancellationRequested();
+                if (exclusions.WhyKept(r.Path, false) is { } kept)
+                {
+                    errors.Add($"{r.Path} ({kept})");
+                    continue;
+                }
                 bool done = await Task.Run(() => Purgia.Core.IO.SecureDelete.OverwriteAndDelete(r.Path, 1, ct, out var err) || Fail(err), ct);
                 if (done) { ok++; freed += r.Size; Rows.Remove(r); LiveLog.Add(LiveKind.Delete, "Overwritten and deleted · " + r.Path); }
                 else errors.Add(r.Path);
             }
-            App.AddStats(freed, ok);
-            UpdateSelection();
             StatusText = $"Securely deleted: {ok}" + (errors.Count > 0 ? $", failed: {errors.Count}" : "");
         });
-        if (errors.Count > 0) Dialogs.Info("Could not delete (file in use or protected):\n\n" + string.Join("\n", errors.Take(10)));
+        App.AddStats(freed, ok); // also what was deleted before a cancel
+        UpdateSelection();
+        if (errors.Count > 0) Dialogs.Info("Could not delete (file in use, protected or excluded):\n\n" + string.Join("\n", errors.Take(10)));
 
         static bool Fail(string? err) { if (err is not null) LiveLog.Warn(err); return false; }
     }
@@ -277,7 +291,7 @@ public sealed class EmptyFoldersViewModel : FinderPageViewModel<CheckRowVm>
             .ToList(), ct);
     }
 
-    protected override bool VerifyBeforeDelete(FileOps.Item item) =>
+    protected override bool VerifyBeforeDelete(FileOps.Item item, CancellationToken ct) =>
         EmptyFolderFinder.IsStillEmpty(item.Path, App.Settings.EmptyFoldersIgnoreJunkFiles);
 
     protected override double? ProgressFraction() => null;
@@ -530,9 +544,25 @@ public sealed class DuplicatesViewModel : FinderPageViewModel<DupRowVm>
         UpdateSelection();
     }
 
+    private Dictionary<string, List<DupRowVm>> _kept = new();
+
+    /// <summary>The search may be hours old: without a copy that is really there the last one would be deleted</summary>
+    protected override bool VerifyBeforeDelete(FileOps.Item item, CancellationToken ct)
+    {
+        if (!_kept.TryGetValue(item.Path, out var kept)) return false;
+        if (!IsSimilarMode) return HardLinks.HasOtherCopy(item.Path, kept.Select(k => k.Path), ct);
+        return kept.Any(k => // similar photos differ in bytes, so it has to be the file that was compared
+        {
+            var f = new FileInfo(k.Path);
+            return f.Exists && f.Length == k.Size && f.LastWriteTimeUtc == k.LastWriteUtc && !HardLinks.IsSamePlace(item.Path, k.Path);
+        });
+    }
+
     /// <summary>Safety net: no group may have all copies checked</summary>
     protected override bool ValidateDeletion(List<DupRowVm> rows)
     {
+        _kept = Rows.GroupBy(r => r.Group).SelectMany(g => g.Where(r => r.IsChecked).Select(r => (r.Path, Kept: g.Where(k => !k.IsChecked).ToList())))
+            .GroupBy(r => r.Path).ToDictionary(g => g.Key, g => g.First().Kept);
         var full = Rows.GroupBy(r => r.Group).Where(g => g.All(r => r.IsChecked)).ToList();
         if (full.Count == 0) return true;
         Dialogs.Error($"In {full.Count} {Plural(full.Count, "group", "groups", "groups")} all copies are checked. " +

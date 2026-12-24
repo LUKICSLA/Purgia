@@ -71,7 +71,7 @@
     "know.personal.t": "Osobný projekt",
     "know.personal": "Purgiu robí jeden vývojár a je bez záruky. Našiel si chybu? <a href=\"https://github.com/LUKICSLA/Purgia/issues\" target=\"_blank\" rel=\"noopener\">Nahlás ju na GitHube</a>.",
     "dl.title": "Stiahni si Purgiu",
-    "dl.sub": "Windows 10 (1607+) alebo 11, 64-bit. Inštaluje sa bez admin práv, nepotrebuje .NET a aktualizuje sa sama.",
+    "dl.sub": "Windows 10 (1607+) alebo 11, 64-bit. Inštaluje sa do Program Files, nepotrebuje .NET a aktualizuje sa sama. Setup.exe pre inštaláciu bez admin práv je medzi všetkými verziami.",
     "dl.btn": "Stiahnuť Purgiu",
     "dl.zip": "Portable zip",
     "dl.all": "Všetky verzie a zmeny",
@@ -363,7 +363,8 @@
         document.getElementById("ver").textContent = rel.tag_name.startsWith("v") ? rel.tag_name : "v" + rel.tag_name;
       }
       const assets = rel.assets || [];
-      const exe = assets.find(a => /-Setup\.exe$/i.test(a.name));
+      // the installer for Program Files; releases before it have only Setup.exe
+      const exe = assets.find(a => /\.msi$/i.test(a.name)) || assets.find(a => /-Setup\.exe$/i.test(a.name));
       const zip = assets.find(a => /-Portable\.zip$/i.test(a.name));
       if (zip) document.querySelectorAll("[data-zip]").forEach(a => { a.href = zip.browser_download_url; });
       if (!exe) return;

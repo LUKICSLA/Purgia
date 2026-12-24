@@ -8,10 +8,15 @@ namespace Purgia.Core.IO;
 /// <summary>Deduplication without deleting: duplicates become hard links to one copy (NTFS) - every path keeps working</summary>
 public static class HardLinks
 {
-    /// <summary>Volume serial + file index (Windows); null elsewhere or on error</summary>
+    /// <summary>Volume serial + file index; null on error</summary>
     public static (uint Volume, ulong Index, uint Links)? FileId(string path)
     {
-        if (!OperatingSystem.IsWindows()) return null;
+        if (!OperatingSystem.IsWindows())
+        {
+            var s = new byte[256];
+            if (Native.statx(-100 /* AT_FDCWD */, path, 0x100 /* do not follow links */, 0x7FF, s) != 0) return null;
+            return (BitConverter.ToUInt32(s, 136) << 20 | BitConverter.ToUInt32(s, 140), BitConverter.ToUInt64(s, 32), BitConverter.ToUInt32(s, 16));
+        }
         using var h = Native.CreateFile(path, 0, 7, IntPtr.Zero, 3, Native.FILE_FLAG_BACKUP_SEMANTICS, IntPtr.Zero);
         if (h.IsInvalid || !Native.GetFileInformationByHandle(h, out var info)) return null;
         return (info.VolumeSerialNumber, ((ulong)info.FileIndexHigh << 32) | info.FileIndexLow, info.NumberOfLinks);
@@ -19,6 +24,26 @@ public static class HardLinks
 
     /// <summary>Both paths point to the same data (already hard-linked)</summary>
     public static bool SameFile(string a, string b) => FileId(a) is { } x && FileId(b) is { } y && x.Volume == y.Volume && x.Index == y.Index;
+
+    /// <summary>The data belongs to other files too - overwriting it would destroy them</summary>
+    public static bool HasOtherNames(string path) => FileId(path) is { Links: > 1 };
+
+    /// <summary>One file reached by two paths (junction, mapped drive) - deleting one deletes both</summary>
+    public static bool IsSamePlace(string a, string b) =>
+        string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase) || SameFile(a, b) && !HasOtherNames(a);
+
+    /// <summary>At least one of the paths still holds the same content as <paramref name="path"/>, so that file may be deleted</summary>
+    public static bool HasOtherCopy(string path, IEnumerable<string> others, CancellationToken ct = default)
+    {
+        foreach (var other in others)
+            try
+            {
+                if (!File.Exists(other) || IsSamePlace(path, other)) continue;
+                if (ContentEquals(path, other, ct)) return true;
+            }
+            catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { }
+        return false;
+    }
 
     public static void Create(string link, string existing)
     {
@@ -142,5 +167,8 @@ public static class HardLinks
 
         [DllImport("libc", SetLastError = true)]
         public static extern int link(string existing, string newPath);
+
+        [DllImport("libc", SetLastError = true)]
+        public static extern int statx(int dir, string path, int flags, uint mask, byte[] result);
     }
 }

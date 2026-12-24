@@ -1,0 +1,3 @@
+Purgi, your guide in the app, shows you around on the first start.
+
+Nothing is deleted until you confirm it.

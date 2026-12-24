@@ -81,7 +81,7 @@ public static class DiskHealth
         if (!OperatingSystem.IsWindows()) return new List<DiskHealthInfo>();
 
         var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(Script));
-        var psi = new ProcessStartInfo("powershell.exe", $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}")
+        var psi = new ProcessStartInfo(Util.SystemExe.Find("powershell.exe"), $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}")
         {
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true,

@@ -57,7 +57,7 @@ public sealed class ActivityViewModel : PageViewModel
         Cards =
         [
             new(ActivityCounter.FilesDeleted, "Files deleted", "\uE74D", "By cleanups and tools, including those moved to the Recycle Bin"),
-            new(ActivityCounter.BytesFreed, "Space freed", "\uEDA2", "Size of what was deleted, compressed or moved to the cloud"),
+            new(ActivityCounter.BytesFreed, "Space freed", "\uEDA2", "Size of what was deleted, compressed or moved to the cloud; the Recycle Bin counts when Purgia empties it"),
             new(ActivityCounter.Cleanups, "Cleanups", "\uEA99", "How many times something was deleted, also by automatic cleanup and the monitor"),
             new(ActivityCounter.FilesChecked, "Files checked", "\uE721", "Files Purgia has looked at in scans; a file is counted in each of them"),
             new(ActivityCounter.RegistryFixed, "Registry entries fixed", "\uE8F1", "On the Registry page, each of them backed up"),

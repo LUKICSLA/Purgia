@@ -37,7 +37,7 @@ which you can turn off in Settings, and - only when you click Check on the Drive
 | **Previous versions** | Deleted and overwritten files from **Windows restore points (shadow copies)** - they come back even when the disk space was already reused and carving cannot help. Searches every shadow copy of the drive, shows deleted files and optionally older versions of changed files, restores to the original place (never overwrites - older versions get a dated name) or to another folder, keeps modification times. |
 | **Deletion history** | What was deleted, from which folder and when - read from the **NTFS change journal**. Shows files deleted directly, moved to the Recycle Bin and emptied from it (with the original name and folder), even after the MFT records were reused. Hides system and app data churn, one click opens File recovery filtered to the name. |
 | **Unsaved work** | Documents lost in a crash or closed without saving, from the automatic backups applications keep: Word, Excel and PowerPoint AutoRecover, never-saved Office files, **Windows 11 Notepad tabs** (the text is extracted), Notepad++, VS Code and Cursor, LibreOffice, Photoshop and Visual Studio. Copies are saved or opened - the backups themselves are never touched. |
-| **Defragmentation** | Works on **NTFS, FAT32 and exFAT** (also external drives - the Windows optimizer does not support exFAT at all). Disk map (usage + fragmented files in red), most fragmented files, **folder defragmentation**, defragmentation of selected files via FSCTL_MOVE_FILE (the same API as the built-in defrag). **Whole-drive defragmentation**: quick (files with 5+ fragments up to 1 GB) or full with **free space consolidation** - files are packed towards the start of the drive so free space forms one large block (files over 1 GB stay in place, the MFT zone is avoided), optionally with **large files moved to the end of the drive** so the fast start of a hard drive stays for files used often. **Scheduled defragmentation**: weekly quick run of hard drives only while the PC is idle, SSDs are skipped. SSD detection, whole-drive optimization (TRIM). |
+| **Defragmentation** | Works on **NTFS, FAT32 and exFAT** (also external drives - the Windows optimizer does not support exFAT at all). Disk map (usage + fragmented files in red), most fragmented files, **folder defragmentation**, defragmentation of selected files via FSCTL_MOVE_FILE (the same API as the built-in defrag). **Whole-drive defragmentation**: quick (files with 5+ fragments up to 1 GB) or full with **free space consolidation** - files are packed towards the start of the drive so free space forms one large block (files over 1 GB stay in place, the MFT zone is avoided), optionally with **large files moved to the end of the drive** so the fast start of a hard drive stays for files used often. **Scheduled defragmentation**: weekly run of hard drives only while the PC is idle, SSDs are skipped (Purgia installed in Program Files does it itself; other copies schedule the optimizer of Windows, because a program in a user folder must not run with administrator rights). SSD detection, whole-drive optimization (TRIM). |
 | **Disk health** | SSD/HDD state according to Windows (Get-PhysicalDisk): health, temperature, power-on hours, errors; **wear and data written read from the drive itself** (NVMe health log, ATA device statistics, SMART). **Warns when a drive gets worse**: daily history of bad, pending and unrepaired sectors, spare cells, cable errors, overheating and power cuts, writes a day and rated life left, slower SATA/PCIe connection than the drive supports, the short self-test of the drive. **Speed test**: uncached sequential read/write and random 4 KB reads with a verdict (HDD / SATA SSD / NVMe / slow USB). |
 | **Surface test** | **Read-only sector scan of a whole physical disk**, one partition or unallocated space - works below the file systems, so it covers **every file system**: NTFS, FAT12/16/32, exFAT, ReFS, ext2/3/4, Btrfs, XFS, F2FS, JFS, ReiserFS, Linux swap, APFS, HFS+, ISO 9660/UDF and encrypted containers (BitLocker, LUKS, LVM, Linux RAID), all recognized by their signatures. **Read** mode (uncached, every sector) or **Verify** mode (IOCTL_DISK_VERIFY - the drive checks sectors itself). Live map colored by response time (< 5 / 20 / 50 / 150 / 500 ms, ≥ 500 ms, unreadable) with counts and a speed graph along the disk. Unreadable blocks are **pinpointed** to single sectors (with a budget to spare a failing drive); the scan stops after many errors in a row. **Affected files**: NTFS via FSCTL_LOOKUP_STREAM_FROM_CLUSTER, FAT/exFAT/ReFS via file extents; free space, page file, file system structures and the partition table are told apart; Linux/Mac partitions get the block number and the command to find the file (e.g. `debugfs icheck`). CSV export. **File system check / repair** with chkdsk (read-only or /r, scheduled at restart for the Windows drive). |
 | **Disk analyzer** | **Fast scan**: as administrator the file table (MFT) of an NTFS drive is read at once instead of folder by folder, with a fallback to the normal way - used by every search of a whole drive (Large files, Duplicates, similar photos, Free up space, Empty folders, Projects, Metadata privacy, the deep scan) and by Defragmentation, which no longer opens every file to count its fragments. Folder tree sorted by size, **squarified treemap**, **changes since the last analysis**, statistics by extension, deleting directly from the tree. |
@@ -71,16 +71,18 @@ Command line: `Purgia.exe --analyze "C:\path"` · `Purgia.exe --uninstall "C:\pa
 - Log of all deleted files in `%LocalAppData%\Purgia\logs`.
 - Registry: changes only for keys that were backed up, and only under the allowed roots of the category. Backups in `%LocalAppData%\Purgia\registry-backups`.
 - File recovery only reads the source drive; a drive image can only be saved to another drive. Secure overwrite touches only clusters that are still free (verified against the live allocation bitmap) and asks for confirmation.
-- Uninstall leftovers: a folder that holds another installed program, a root folder or a protected folder is never offered; items that are only named like the program are listed unselected. Files go to the Recycle Bin (or are overwritten when asked), registry entries are backed up first (`purgia_uninstall_*.reg`, restorable under Registry > Backups), and a restore point can be created before every uninstall.
-- Secure erase: the partition and the disk Windows or Purgia run from, and drives with the page file, cannot be erased. Files and free space need a confirmation tick, a partition or disk must be typed (the drive letter or `ERASE <number>`), and every erase ends with a last confirmation. Links (junctions, symlinks) are unlinked, never followed.
+- Uninstall leftovers: a folder that holds another installed program, a root folder or a protected folder is never offered, nor is one excluded in Settings; items that are only named like the program are listed unselected. Files go to the Recycle Bin (or are overwritten when asked), registry entries are backed up first (`purgia_uninstall_*.reg`, restorable under Registry > Backups), and a restore point can be created before every uninstall.
+- Secure erase: the partition and the disk Windows or Purgia run from, and drives with the page file, cannot be erased. Files and free space need a confirmation tick, a partition or disk must be typed (the drive letter or `ERASE <number>`), and every erase ends with a last confirmation; the drive is checked again right before it. Links (junctions, symlinks) are unlinked, never followed, and data shared by another hard link is not overwritten.
 - The app starts without UAC; administrator rights can be requested with a button.
 
 ## Download
 
 Get the latest release from [Releases](../../releases) - no .NET runtime needed either way:
 
-- `Purgia-win-Setup.exe` - installs per user (no administrator rights) into `%LocalAppData%\Purgia`
-  and updates itself in place.
+- `Purgia-win.msi` - recommended: installs into `Program Files` (Windows asks for permission, also for every update). Other programs
+  cannot change Purgia there, so it can run the weekly defragmentation itself.
+- `Purgia-win-Setup.exe` - installs only for you, without administrator rights, into `%LocalAppData%\Purgia`
+  and updates itself in place. It can move to Program Files at any time: Settings › Purgia updates › **Move to Program Files**.
 - `Purgia-win-Portable.zip` - no installation: extract it anywhere and run `Purgia.exe`. It updates itself as well.
 
 Some tools (Windows cleanup categories, file recovery, defragmentation, secure overwrite) need administrator rights -
@@ -93,7 +95,7 @@ use **Run as administrator** at the bottom left of the window.
 > [!TIP]
 >
 > Verify the download by comparing its SHA-256 checksum with the one published in the release:
-> `Get-FileHash .\Purgia-win-Setup.exe -Algorithm SHA256`
+> `Get-FileHash .\Purgia-win.msi -Algorithm SHA256`
 
 ## Requirements
 
@@ -151,9 +153,9 @@ switching from Nightly back to Stable offers the newest stable version even thou
 
 #### VirusTotal check
 
-After every nightly, release and promotion [VirusTotal](.github/workflows/virustotal.yml) checks the published installer and portable zip and
+After every nightly, release and promotion [VirusTotal](.github/workflows/virustotal.yml) checks the published installers and portable zip and
 lists the engines that report them in the run's summary; Actions › VirusTotal checks any release by hand. It needs the repository secret
-`VT_API_KEY` (free key from virustotal.com). It fails only when Microsoft Defender or at least 4 engines report a file and never blocks a release.
+`VT_API_KEY` (free key from virustotal.com). It fails only when Microsoft Defender or at least 4 engines report a file or a file could not be checked, and never blocks a release.
 
 #### Promote a nightly to stable
 
@@ -167,6 +169,17 @@ The update source is set in `UpdateService.RepoUrl` (`https://github.com/LUKICSL
 Uninstalling removes the context menu, the scheduled task and the monitor autostart; Velopack also deletes
 `%LocalAppData%\Purgia` (logs, registry backups, analyzer snapshots). Settings in `%AppData%\Purgia` stay.
 
+#### Program Files and older versions
+
+Copies installed by `Setup.exe` (all versions up to 1.0.13) update as before, from the same packages. After the update Purgia offers once to move
+to Program Files; declining changes nothing. The move installs the `.msi` of the same version, and the first start from Program Files takes over the scheduled
+cleanup, menus and shortcuts and removes the old program. Settings, logs, backups and history stay.
+
+An update in Program Files is downloaded by a Purgia running as administrator straight into Program Files (`AllUsersInstall.cs`), never taken from a
+user folder, where another program could exchange it. That is also why switching from Nightly to Stable there waits for a newer stable version.
+
+`tools\test-install.ps1` tests the whole way from the released version (Windows Sandbox and GitHub Actions only: it installs and removes Purgia for real).
+
 ## Structure
 
 ```
@@ -175,6 +188,7 @@ src/Purgia.Wpf           - WPF interface (MVVM without libraries)
 tests/…SmokeTests        - core smoke tests
 tests/…Recovery.NtfsTest - recovery integration test on real NTFS, FAT32 and exFAT images
 tools/release.ps1        - Velopack packaging and upload
+installer/               - pictures and texts of the .msi installer; tools/installer-art.ps1 draws the pictures from art.html
 tools/*.ps1              - checks before a push, clean start, status of the channels, self-test
 tools/find-nightly.ps1   - picks and checks the nightly to promote
 web/                     - website (GitHub Pages, deployed by .github/workflows/pages.yml)

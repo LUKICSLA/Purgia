@@ -39,7 +39,8 @@ public sealed class NtfsVolume : RecoveryVolume
         MftLcn = BinaryPrimitives.ReadInt64LittleEndian(boot.AsSpan(0x30));
         sbyte cpr = (sbyte)boot[0x40];
         RecordSize = cpr > 0 ? cpr * ClusterSize : 1 << -cpr;
-        if (BytesPerSector < 512 || ClusterSize <= 0 || RecordSize < 512 || RecordSize > 65536)
+        if (BytesPerSector is < 512 or > 4096 || !int.IsPow2(BytesPerSector) || sectorsPerCluster is <= 0 or > 4096 || !int.IsPow2(sectorsPerCluster)
+            || RecordSize < 512 || RecordSize > 65536 || TotalSectors <= 0 || TotalSectors > long.MaxValue / 2 / BytesPerSector || MftLcn <= 0 || MftLcn >= TotalClusters)
             throw new InvalidDataException("Invalid NTFS boot sector.");
         DataOffset = 0;
 
@@ -120,6 +121,7 @@ public sealed class NtfsVolume : RecoveryVolume
             long length = 0;
             for (int i = 0; i < lenBytes; i++) length |= (long)rec[p + i] << (8 * i);
             p += lenBytes;
+            if (length is <= 0 or > 1L << 40) break; // damaged
             if (offBytes == 0)
             {
                 runs.Add((-1, length));
@@ -130,6 +132,7 @@ public sealed class NtfsVolume : RecoveryVolume
             if ((rec[p + offBytes - 1] & 0x80) != 0) delta -= 1L << (8 * offBytes); // sign
             p += offBytes;
             lcn += delta;
+            if (lcn < 0) break; // damaged
             runs.Add((lcn, length));
         }
         return runs;
@@ -145,10 +148,12 @@ public sealed class NtfsVolume : RecoveryVolume
         var data = FindAttribute(rec, 0x80, true);
         if (data is null) { Bitmap = Array.Empty<byte>(); return; }
         long size = BinaryPrimitives.ReadInt64LittleEndian(rec.AsSpan(data.Value.Offset + 0x30));
-        var ms = new MemoryStream((int)Math.Min(size, int.MaxValue));
+        long needed = TotalClusters / 8 + 1; // a damaged record can claim any size
+        var ms = new MemoryStream((int)Math.Clamp(size, 0, Math.Min(needed, 1 << 30)));
         foreach (var (lcn, len) in DecodeRuns(rec, data.Value.Offset))
         {
-            long bytes = len * ClusterSize;
+            if (len <= 0 || ms.Length >= needed) break;
+            long bytes = Math.Min(len, (needed - ms.Length) / ClusterSize + 1) * ClusterSize;
             if (lcn < 0) ms.Write(new byte[bytes]);
             else
                 for (long done = 0; done < bytes; done += 1 << 20)
@@ -206,8 +211,9 @@ public sealed class NtfsVolume : RecoveryVolume
 
         foreach (var (lcn, len) in _mftRuns)
         {
-            long runBytes = len * ClusterSize;
-            for (long pos = 0; pos < runBytes; pos += (long)chunkRecords * RecordSize)
+            if (len <= 0 || lcn >= TotalClusters) continue; // damaged
+            long runBytes = Math.Min(len, TotalClusters) * ClusterSize;
+            for (long pos = 0; pos < runBytes && recNo < RecordCount; pos += (long)chunkRecords * RecordSize)
             {
                 ct.ThrowIfCancellationRequested();
                 int bytes = (int)Math.Min((long)chunkRecords * RecordSize, runBytes - pos);

@@ -67,7 +67,8 @@ public static class ActivityStore
     public static ActivityData Load()
     {
         Flush();
-        return Locked(Read) ?? new();
+        try { return Read(); } // needs no lock, the file is always replaced at once
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(); }
     }
 
     /// <summary>Adds what was counted to the file</summary>
@@ -116,13 +117,8 @@ public static class ActivityStore
     {
         try
         {
-            using var mutex = new Mutex(false, "Purgia.Activity");
-            bool mine;
-            try { mine = mutex.WaitOne(5000); }
-            catch (AbandonedMutexException) { mine = true; } // another process ended while writing; the file is replaced at once
-            if (!mine) return default;
-            try { return work(); }
-            finally { mutex.ReleaseMutex(); }
+            using var mine = FileLock.Take(FilePath + ".lock", 5000);
+            return mine is null ? default : work();
         }
         catch (Exception ex)
         {

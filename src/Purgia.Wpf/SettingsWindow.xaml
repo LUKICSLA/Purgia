@@ -179,11 +179,16 @@
                             <ComboBox ItemsSource="{Binding UpdateChannelOptions}" SelectedIndex="{Binding UpdateChannelIndex}" Width="420" Margin="8,0,0,0" />
                         </StackPanel>
                         <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,0,0,8" TextWrapping="Wrap"
-                                   Text="Nightly builds are published automatically every night when there are new changes. Switching back to Stable offers the newest stable version, even when it is lower than the nightly one." />
+                                   Text="Nightly builds are published automatically every night when there are new changes. Switching back to Stable offers the newest stable version, even when it is lower than the nightly one. In Program Files Purgia waits until the stable version is newer." />
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Content="Check now" Command="{Binding CheckUpdatesNowCommand}" Padding="10,4" Margin="8,0,0,0" />
                             <Button DockPanel.Dock="Right" Content="What's new" Command="{Binding WhatsNewCommand}" Padding="10,4" Margin="12,0,0,0" />
                             <TextBlock Text="{Binding InstallText}" Style="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <DockPanel Margin="0,10,0,0" Visibility="{Binding CanMove, Converter={StaticResource BoolToVis}}">
+                            <Button DockPanel.Dock="Right" Content="Move to Program Files" Click="OnMove" Padding="10,4" Margin="12,0,0,0" />
+                            <TextBlock Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
+                                       Text="This Purgia is in your user folder. In Program Files other programs cannot change it, and it can run the weekly defragmentation itself. Settings and history stay; changes in this window are not saved." />
                         </DockPanel>
                         <TextBlock Text="{Binding UpdateCheckText}" FontSize="12" Margin="0,6,0,0" FontWeight="SemiBold"
                                    Visibility="{Binding UpdateCheckText, Converter={StaticResource NullToCollapsed}}" />

@@ -191,6 +191,7 @@ public sealed class FreeSpaceViewModel : PageViewModel
         if (Drive is not { } drive) return;
         long goal = GoalGb * GB;
         _goalIsMine = true; // a planned goal stays, also when the free space changes
+        App.ReloadSettings();
         var s = App.Settings;
         var options = new CleanOptions { TempMinAgeHours = s.TempMinAgeHours, Exclusions = s.Exclusions.ToList() };
         var selection = new Dictionary<string, bool>(s.CategorySelection);
@@ -249,6 +250,7 @@ public sealed class FreeSpaceViewModel : PageViewModel
                              "\n\nThe files are deleted permanently.", "Free up space"))
             return;
 
+        App.ReloadSettings(); // another window may have added an exclusion
         var options = new CleanOptions { TempMinAgeHours = App.Settings.TempMinAgeHours, Exclusions = App.Settings.Exclusions.ToList() };
         var total = new DeleteResult();
         var errors = new List<string>();
@@ -268,7 +270,7 @@ public sealed class FreeSpaceViewModel : PageViewModel
                       (GoalShare >= 1 ? " The goal is reached." : Steps.Count > 0 ? " Continue with the remaining steps." : " The pages below can find more.");
             StatusText = "Done.";
         }, () => _progress.CurrentPath);
-        App.AddStats(total.BytesFreed, total.FilesDeleted);
+        App.AddStats(total.BytesFreed, total.NewlyDeleted);
         UpdateSelection();
         if (errors.Count > 0) Dialogs.Info(string.Join("\n", errors));
     }
@@ -282,6 +284,7 @@ public sealed class FreeSpaceViewModel : PageViewModel
             {
                 total.BytesFreed += bytes;
                 total.FilesDeleted += items;
+                total.BinItems += items;
             }
             else errors.Add("Recycle Bin: " + error);
             return;

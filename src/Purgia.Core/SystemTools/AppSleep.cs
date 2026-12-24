@@ -333,7 +333,7 @@ public static class AppSleep
 
     private static async Task<int> Sc(string args, CancellationToken ct)
     {
-        var psi = new System.Diagnostics.ProcessStartInfo("sc.exe", args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new System.Diagnostics.ProcessStartInfo(Util.SystemExe.Find("sc.exe"), args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         using var p = System.Diagnostics.Process.Start(psi) ?? throw new InvalidOperationException("sc.exe could not be started.");
         await p.WaitForExitAsync(ct);
         return p.ExitCode;

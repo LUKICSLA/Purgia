@@ -40,6 +40,45 @@ jobs:
         timeout-minutes: 10
         run: ./tools/self-test.ps1
 
+  install:
+    name: Installation, move to Program Files and updates (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Pack this version and a higher one
+        shell: pwsh
+        run: |
+          dotnet tool restore
+          "## Test" | Set-Content notes.md
+          foreach ($v in "9.0.0", "9.0.1") {
+            dotnet publish src/Purgia.Wpf/Purgia.Wpf.csproj -c Release -r win-x64 --self-contained true -p:Version=$v -p:PublishSingleFile=false -o "publish/$v"
+            if ($LASTEXITCODE) { throw "publish failed" }
+            dotnet vpk pack --packId Purgia --packVersion $v --packDir "publish/$v" --mainExe Purgia.exe --packTitle Purgia --packAuthors "Lukas Maar" `
+              --icon src/Purgia.Wpf/Assets/purgia.ico --releaseNotes notes.md --msi --instLocation PerMachine `
+              --msiDialogBackground installer/dialog.bmp --msiTopBanner installer/banner.bmp `
+              --instWelcome installer/welcome.txt --instConclusion installer/finish.txt -o "packed/$v"
+            if ($LASTEXITCODE) { throw "vpk pack failed" }
+          }
+
+      - name: Install the released version, update, move, update again, uninstall
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download v1.0.13 --dir released --pattern "*Setup.exe" # the last version without Program Files
+          dotnet run --project tests/Purgia.Core.SmokeTests -c Release -- --defrag-task "$env:ProgramFiles\Purgia\current\Purgia.exe" "$PWD\task.xml"
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-install.ps1 -Old "$PWD\released\Purgia-win-Setup.exe" `
+            -New "$PWD\packed\9.0.0" -Next "$PWD\packed\9.0.1" -Task "$PWD\task.xml"
+          exit $LASTEXITCODE
+
   recovery:
     name: File recovery on NTFS / FAT32 / exFAT images (Linux)
     runs-on: ubuntu-latest

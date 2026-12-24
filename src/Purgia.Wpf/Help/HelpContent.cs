@@ -60,8 +60,8 @@ Purgia deletes files, so it is built to delete only what it should. These rules 
 - **Links are never followed.** Purgia never enters junction or symlink folders, so deleting can never "escape" into another folder.
 - **Cloud files stay in the cloud.** OneDrive "online only" placeholders are skipped – Purgia never downloads them just to look at them.
 - **Protected folders.** The drive root, Windows, Program Files, ProgramData, your profile, Documents, Desktop, AppData and similar folders are never deleted as a whole. Tools never delete anything in system areas, and never touch `pagefile.sys` or `hiberfil.sys` directly.
-- **Temporary files have an age limit.** Files in Temp are deleted only after they are older than 24 hours (Settings › Deletion), so files of running installers and programs are left alone.
-- **Double check before deleting.** Right before a file is deleted, Purgia verifies it still lies inside the folder the category cleans. The deep scan deletes only exactly the files it found and showed you.
+- **Temporary files have an age limit.** Files in Temp are deleted only after they are older than 24 hours (Settings › Deletion), so files of running installers and programs are left alone. A file unpacked today counts as new even when it carries an old date.
+- **Double check before deleting.** Right before a file is deleted, Purgia verifies it still lies inside the folder the category cleans, is not excluded and has not become new again since the analysis. The deep scan deletes only exactly the files it found and showed you.
 - **Recycle Bin for tools.** Disk analyzer, Large files, Duplicates, Empty folders and Projects move files to the Recycle Bin by default. Cache in Cleanup is deleted permanently – keeping it in the Recycle Bin would only take up space again.
 - **Exclusions.** Folders you add in Settings › Exclusions are never deleted, neither by cleanup nor by tools. A folder that contains an excluded one is not deleted either.
 - **Backups of the registry.** Every registry change is saved to a `.reg` file first and can be restored with one click. See [Registry](topic:registry).
@@ -236,6 +236,7 @@ What Purgia did on this PC, as numbers and charts: files deleted, space freed, c
 3. Point at a column to see the date and the exact value.
 
 - Work done by [automatic cleanup and the monitor](topic:monitoring) is counted too.
+- **Space freed** counts files in the Recycle Bin only when Purgia empties it, because until then they still take up space. Emptying it does not count them as deleted files again.
 - **Files checked** counts every file a scan has looked at. The same file is counted again in the next scan.
 - Days from before Purgia had this page are filled in from its log. The log does not know everything, so those days may show less.
 - Only numbers are stored, without names of files or programs. They stay on this PC for about a year.
@@ -411,7 +412,7 @@ Installed programs with their size, date and publisher – and a complete uninst
 Files go to the Recycle Bin (or are overwritten with **Overwrite files securely**), registry entries are backed up first and can be restored under [Registry › Backups](topic:registry#backups).
 
 > [!IMPORTANT]
-> A folder that holds another installed program, a root folder or a protected folder is never offered for removal.
+> A folder that holds another installed program, a root folder or a protected folder is never offered for removal. Neither is a folder excluded in [Settings](topic:settings#exclusions), or one that contains it.
 
 ## Force removal
 
@@ -419,7 +420,7 @@ For programs whose uninstaller is missing or broken: Purgia removes the program'
 
 ## Install with tracking
 
-**Install with tracking…** records program folders, shortcuts, registry, services and tasks before and after an installation. Everything the installer added can be removed later on the **Tracked installs** tab (**Remove everything it added**) – also for programs without an uninstall entry.
+**Install with tracking…** records program folders, shortcuts, registry, services and tasks before and after an installation. Everything the installer added can be removed later on the **Tracked installs** tab (**Remove everything it added**) – also for programs without an uninstall entry. Items that are not named like the program or its publisher are listed unselected, because another program may have added them at the same time.
 
 ## Old leftovers
 
@@ -650,7 +651,7 @@ Moves a big folder – a game, a program, an old project – to another local dr
 
 1. Choose the **Folder** and where to **Move to**.
 2. **Check** verifies free space and whether the folder is in use.
-3. **Move**. The copy is verified before the original is removed; if anything is in use, nothing changes.
+3. **Move**. The copy is verified before the original is removed; if anything is in use or changed during the copy, nothing changes.
 
 The **Moved folders** list shows the original place (now a link) and where the data is stored. **Move back** returns a folder any time.
 
@@ -798,7 +799,7 @@ Puts the pieces of fragmented files back together, so a hard drive reads them fa
 
 The whole drive can be defragmented **quickly** (files with 5 or more fragments up to 1 GB) or **fully** – a full run also consolidates free space into one large block and can move large files to the end of the drive, so the fast start of a hard drive stays for files used often.
 
-**Weekly quick defragmentation of hard drives while the PC is idle** schedules it automatically; SSDs are skipped.
+**Weekly defragmentation of hard drives while the PC is idle** schedules it automatically; SSDs are skipped. Purgia installed in Program Files does it itself (NTFS, FAT32 and exFAT). Other copies schedule the Windows optimizer (NTFS and FAT32): in your user folder any program could replace Purgia and get administrator rights through the task. See [Settings](topic:settings#purgia-updates) for the move to Program Files.
 
 > [!IMPORTANT]
 > **SSDs don't need defragmentation** – it only wears them. For SSDs use **Optimize drive** (TRIM). Purgia detects SSDs.
@@ -827,7 +828,7 @@ From one pass of pseudorandom data or **NIST SP 800-88 Clear** (enough for moder
 > [!CAUTION]
 > Erased data **cannot be recovered** by anyone – not by Purgia, not by a recovery lab. Files and free space need a confirmation tick; a partition or disk must be typed (the drive letter or `ERASE <number>`), and every erase ends with a last confirmation.
 
-The drive Windows and Purgia run from, and drives with the page file, cannot be erased. Links are unlinked, never followed.
+The drive Windows and Purgia run from, and drives with the page file, cannot be erased. Links are unlinked, never followed. When a file has more names (hard links) and you erase only one of them, that name is removed and the data stays for the others. Right before a partition or disk is erased, Purgia checks that it is still the drive you chose.
 
 > [!TIP]
 > **Erase securely with Purgia** can be added to the context menu of files, folders and drives, and Purgia can overwrite **everything it deletes** – both in [Settings](topic:settings#secure-deletion).
@@ -989,6 +990,8 @@ Treat folders with only desktop.ini / Thumbs.db as empty, and the Disk analyzer'
 
 **Check for a new version at startup**, **Check now** and **What's new**. The **Update channel**: *Stable* (published releases) or *Nightly* (built automatically every night when there are new changes). Switching back to Stable offers the newest stable version, even when it is lower than the nightly one. Only a small delta package is downloaded.
 
+**Move to Program Files** (copies installed by Setup.exe): Windows asks for permission, Purgia is installed for all users of this PC and restarts from there. Settings, logs, backups and history stay, the old program is removed. Other programs cannot change Purgia in Program Files, so it can run the [weekly defragmentation](topic:defrag) itself. Every update then asks for permission, and switching back to Stable waits until the stable version is newer.
+
 ## Recommendations
 
 - **Check what to recommend when Purgia opens and after a cleanup** – the steps at the top of [Overview](topic:dashboard).
@@ -1048,7 +1051,7 @@ The same rules apply when the monitor cleans because the system drive runs low; 
 | `Purgia.exe --uninstall "C:\path\program.exe"` | Starts the complete uninstall of the program the file belongs to |
 | `Purgia.exe --erase "C:\path"` | Adds the file or folder to Secure erase |
 | `Purgia.exe --auto-clean` | Runs the automatic cleanup without a window |
-| `Purgia.exe --defrag` | Runs the scheduled quick defragmentation |
+| `Purgia.exe --defrag` | Runs a quick defragmentation of all hard drives (as administrator) |
 | `Purgia.exe --tray` | Starts the background monitor |
 """),
 

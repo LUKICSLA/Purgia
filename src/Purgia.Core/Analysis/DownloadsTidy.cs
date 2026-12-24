@@ -68,7 +68,7 @@ public static partial class DownloadsTidy
             onFile?.Invoke(f.Path);
             var ext = Path.GetExtension(f.Name).ToLowerInvariant();
 
-            if (ext is ".crdownload" or ".part" or ".partial" or ".download" or ".opdownload" && now - f.LastWriteUtc > TimeSpan.FromDays(2))
+            if (ext is ".crdownload" or ".part" or ".partial" or ".download" or ".opdownload" && now - SafeWalker.Since(File.GetCreationTimeUtc(f.Path), f.LastWriteUtc) > TimeSpan.FromDays(2))
             {
                 result.Add(new TidyItem(f.Path, f.Length, f.LastWriteUtc, TidyReason.UnfinishedDownload, "Unfinished download, not touched for days"));
                 continue;
@@ -85,6 +85,7 @@ public static partial class DownloadsTidy
                 }
                 catch { /* no version resource */ }
                 names.Add(Path.GetFileNameWithoutExtension(f.Name));
+                if (ext == ".exe" && !LooksLikeInstaller(names, Path.GetDirectoryName(f.Path)!, folder)) continue;
                 if (MatchInstalled(names, installed) is { } app)
                 {
                     result.Add(new TidyItem(f.Path, f.Length, f.LastWriteUtc, TidyReason.InstallerOfInstalledApp, $"Installer of “{app}”, which is already installed"));
@@ -115,6 +116,14 @@ public static partial class DownloadsTidy
         return result;
     }
 
+    /// <summary>An exe inside an unpacked folder is usually the portable program itself, not its installer</summary>
+    public static bool LooksLikeInstaller(IReadOnlyList<string> names, string dir, string root)
+    {
+        if (names.Any(n => (n.Contains("setup", StringComparison.OrdinalIgnoreCase) || n.Contains("install", StringComparison.OrdinalIgnoreCase))
+                           && !n.Contains("uninst", StringComparison.OrdinalIgnoreCase))) return true;
+        return PathSafety.IsSameOrUnder(root, dir) && !Directory.EnumerateFiles(dir, "*.dll").Any();
+    }
+
     /// <summary>Folder next to the archive that already holds all of its files with the same sizes, or null</summary>
     public static string? ExtractedTo(string zipPath)
     {
@@ -125,7 +134,7 @@ public static partial class DownloadsTidy
         try
         {
             using var zip = ZipFile.OpenRead(zipPath);
-            var entries = zip.Entries.Where(e => !string.IsNullOrEmpty(e.Name)).Take(5000).ToList();
+            var entries = zip.Entries.Where(e => !string.IsNullOrEmpty(e.Name)).ToList();
             if (entries.Count == 0) return null;
             // archives often hold a single top folder with the same name
             foreach (var root in new[] { candidate, Path.Combine(candidate, "..") })

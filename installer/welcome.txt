@@ -1,0 +1,6 @@
+Purgia shows you what takes up space on your PC and cleans it safely.
+
+•  Cleanup, large files and duplicates
+•  Recovery of deleted files
+•  Defragmentation and faster startup
+•  Free, open source, sends no data anywhere

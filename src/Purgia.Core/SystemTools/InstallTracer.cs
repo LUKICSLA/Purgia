@@ -177,7 +177,7 @@ public static class InstallTracer
     public static async Task RunInstallerAsync(string installer, Action<string>? onLine, CancellationToken ct)
     {
         var psi = installer.EndsWith(".msi", StringComparison.OrdinalIgnoreCase)
-            ? new ProcessStartInfo("msiexec.exe", $"/i \"{installer}\"") { UseShellExecute = true }
+            ? new ProcessStartInfo(Util.SystemExe.Find("msiexec.exe"), $"/i \"{installer}\"") { UseShellExecute = true }
             : new ProcessStartInfo(installer) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(installer) ?? "" };
         Log.Write($"TRACE install {installer}");
         var started = DateTime.Now;

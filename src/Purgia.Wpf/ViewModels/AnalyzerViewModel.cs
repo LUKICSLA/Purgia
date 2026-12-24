@@ -271,6 +271,7 @@ public sealed class AnalyzerViewModel : PageViewModel
         if (!Dialogs.Confirm($"{(recycle ? "Move to Recycle Bin" : "Permanently delete")} {what}\n{node.FullPath}\n({node.SizeText})?"))
             return;
 
+        App.ReloadSettings(); // another window may have added an exclusion
         FileOps.Outcome? outcome = null;
         await RunBusyAsync("Deleting…", async ct =>
         {

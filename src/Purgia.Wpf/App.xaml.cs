@@ -19,10 +19,17 @@ public partial class App : Application
     private static TrayMonitor? _tray;
     private static Mutex? _trayMutex;
 
-    /// <summary>Reloads settings from disk</summary>
+    /// <summary>The settings as this process last read or wrote them; what differs from it was changed here</summary>
+    private static AppSettings _stored = new();
+
+    /// <summary>Takes over what another window, the monitor or automatic cleanup has saved, e.g. a new exclusion before something is deleted</summary>
     public static void ReloadSettings()
     {
-        Settings = SettingsStore.Load();
+        if (SettingsStore.TryLoad() is { } now)
+        {
+            Settings = SettingsStore.Merge(_stored, Settings, now);
+            _stored = now;
+        }
         ApplyRuntimeSettings();
     }
 
@@ -37,14 +44,12 @@ public partial class App : Application
         return asm.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.0.0";
     }
 
-    /// <summary>Adds to the freed-space statistics. The window, the monitor and automatic cleanup are separate processes with their own copy
-    /// of the settings, so the current counters are read first and nobody overwrites what another one counted or changed.</summary>
+    /// <summary>Adds to the freed-space statistics</summary>
     public static void AddStats(long bytes, long files)
     {
-        SyncWithStored();
         Settings.AddStats(bytes, files);
         CountActivity(bytes, files);
-        SettingsStore.Save(Settings);
+        SaveSettings();
     }
 
     /// <summary>The same numbers day by day (Activity page)</summary>
@@ -55,20 +60,13 @@ public partial class App : Application
         if (bytes > 0 || files > 0) ActivityStore.Count(ActivityCounter.Cleanups);
     }
 
-    /// <summary>Without a window everything on disk is newer than our copy; the window owns the settings and takes over only the counters</summary>
-    private static void SyncWithStored()
-    {
-        var stored = SettingsStore.Load();
-        if (Current?.MainWindow is MainWindow) { Settings.TakeCounters(stored); return; }
-        Settings = stored;
-        ApplyRuntimeSettings();
-    }
-
+    /// <summary>Every window, the monitor and automatic cleanup are separate processes with their own copy of the settings,
+    /// so only what was changed here is written and nobody overwrites what another one changed or counted</summary>
     public static void SaveSettings()
     {
-        if (Current?.MainWindow is MainWindow) Settings.TakeCounters(SettingsStore.Load());
+        Settings = SettingsStore.SaveChanges(_stored, Settings);
+        _stored = SettingsStore.Clone(Settings);
         ApplyRuntimeSettings();
-        SettingsStore.Save(Settings);
     }
 
     /// <summary>Applies core settings</summary>
@@ -84,19 +82,23 @@ public partial class App : Application
             : Enumerable.Empty<string>());
     }
 
-    /// <summary>Custom rules changed in Settings</summary>
+    /// <summary>Custom rules or exclusions changed in Settings, older analyses are no longer true</summary>
     public static event Action? CustomRulesChanged;
     public static void RaiseCustomRulesChanged() => CustomRulesChanged?.Invoke();
 
-    public static void ReplaceSettings(AppSettings s)
+    /// <summary>Saves the Settings dialog</summary>
+    /// <param name="opened">What the dialog was filled with</param>
+    public static void ReplaceSettings(AppSettings opened, AppSettings edited)
     {
-        Settings = s;
+        ReloadSettings();
+        Settings = SettingsStore.Merge(opened, edited, Settings);
         SaveSettings();
     }
 
     protected override void OnStartup(StartupEventArgs e)
     {
         Settings = SettingsStore.Load();
+        _stored = SettingsStore.Clone(Settings);
         ApplyRuntimeSettings();
         ActivityStore.Enabled = true;
         CleanEngine.Cleaned += Purgia.Core.Analysis.AdvisorStore.OnCleaned; // window, monitor and automatic cleanup
@@ -234,6 +236,13 @@ public partial class App : Application
                 AutoClean.MigrateLegacy(AutoCleanRules.From(s), exe);
             }
             catch (Exception ex) { Log.Write("AUTOCLEAN refresh: " + ex.Message); }
+            try
+            {
+                // only with the real data: the self-test and run-clean.ps1 must not touch the installed copy
+                if (Environment.GetEnvironmentVariable(AppFolders.Variable) is null && Installation.TakeOver(exe, AutoCleanRules.From(s), StopMonitor) && s.MonitorEnabled)
+                    Current.Dispatcher.BeginInvoke(() => ApplyMonitor(true));
+            }
+            catch (Exception ex) { Log.Write("ERROR taking over from the old copy: " + ex.Message); }
         });
     }
 
@@ -291,11 +300,15 @@ public partial class App : Application
             _tray = null;
             Current.ShutdownMode = ShutdownMode.OnMainWindowClose;
         }
-        else if (EventWaitHandle.TryOpenExisting(TrayMonitor.ExitEventName, out var ev))
-        {
-            ev.Set();
-            ev.Dispose();
-        }
+        else StopMonitor();
+    }
+
+    /// <summary>Asks the monitor in another process to exit</summary>
+    private static void StopMonitor()
+    {
+        if (!EventWaitHandle.TryOpenExisting(TrayMonitor.ExitEventName, out var ev)) return;
+        ev.Set();
+        ev.Dispose();
     }
 
     /// <summary>Auto-clean mode (no window)</summary>
@@ -304,7 +317,7 @@ public partial class App : Application
         try
         {
             var r = Task.Run(() => AutoClean.RunNow(Settings, AutoCleanTrigger.Schedule, CancellationToken.None)).GetAwaiter().GetResult();
-            SyncWithStored(); // the cleanup took a while
+            ReloadSettings(); // the cleanup took a while
             Settings.AddStats(r.Freed, r.Files);
             CountActivity(r.Freed, r.Files);
             Settings.LastAutoCleanText = null; // the history has it
@@ -315,7 +328,7 @@ public partial class App : Application
             Log.Write("ERROR automatic cleanup: " + ex);
             Settings.LastAutoCleanText = $"{DateTime.Now:d MMM yyyy HH:mm} – error: {ex.Message}";
         }
-        SettingsStore.Save(Settings);
+        SaveSettings();
         Log.Flush();
     }
 
@@ -327,19 +340,20 @@ public partial class App : Application
     {
         try
         {
-            SyncWithStored();
+            ReloadSettings();
             Purgia.Core.Analysis.DiskForecast.RecordAll(Settings.FreeSpaceHistory, DateTime.UtcNow);
-            SettingsStore.Save(Settings);
+            SaveSettings();
         }
         catch (Exception ex) { Log.Write("free space sample failed: " + ex.Message); }
     }
 
     private static void RunScheduledDefrag()
     {
+        try { Purgia.Core.Defrag.ScheduledDefrag.Renew(); } // started by the task of an older version
+        catch (Exception ex) { Log.Write("ERROR scheduled defrag not renewed: " + ex.Message); }
         try
         {
             var text = Task.Run(() => Purgia.Core.Defrag.ScheduledDefrag.RunNow(CancellationToken.None)).GetAwaiter().GetResult();
-            SyncWithStored(); // it may have run for hours
             Settings.LastDefragText = $"{DateTime.Now:d MMM yyyy HH:mm} - {text}";
         }
         catch (Exception ex)
@@ -347,7 +361,7 @@ public partial class App : Application
             Log.Write("ERROR scheduled defrag: " + ex);
             Settings.LastDefragText = $"{DateTime.Now:d MMM yyyy HH:mm} - error: {ex.Message}";
         }
-        SettingsStore.Save(Settings);
+        SaveSettings();
         Log.Flush();
     }
 

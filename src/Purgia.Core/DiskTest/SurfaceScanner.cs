@@ -211,7 +211,17 @@ public static unsafe class SurfaceScanner
                     cls = BlockClass.Error;
                     consecutiveErrors++;
                     long before = bad.Count;
-                    if (options.Pinpoint) PinpointBlock(h, mode, buffer, pos, len, unit, bad, ct);
+                    if (options.Pinpoint)
+                    {
+                        var used = mode;
+                        bad.AddRange(PinpointBlock((p, l) => { var r = Probe(h, used, buffer, p, l); return (r.Ok, r.Error); }, pos, len, unit, ct));
+                        if (ct.IsCancellationRequested && bad.Count == before)
+                        {
+                            // stopped before a single bad sector was found: the block stays untested
+                            LiveLog.Warn($"Unreadable at {ByteSize.Format(pos)} (LBA {pos / sector:N0}): {ErrorName(err)} · stopped before the bad sectors were found");
+                            break;
+                        }
+                    }
                     else bad.Add(new BadSector(pos, len, err));
                     if (bad.Count == before) bad.Add(new BadSector(pos, len, err)); // the retry inside succeeded - keep the block reported
                     long badBytes = 0;
@@ -316,22 +326,23 @@ public static unsafe class SurfaceScanner
     }
 
     /// <summary>Splits an unreadable block in halves until single sectors, so readable parts are not reported as bad</summary>
-    private static void PinpointBlock(SafeFileHandle h, ScanMode mode, byte* buffer, long pos, int len, int unit, List<BadSector> bad, CancellationToken ct)
+    /// <remarks>When cancelled, only what was really unreadable is returned</remarks>
+    internal static List<BadSector> PinpointBlock(Func<long, int, (bool Ok, int Error)> probe, long pos, int len, int unit, CancellationToken ct)
     {
         int badUnits = 0;
         var stack = new Stack<(long Pos, int Len)>();
         stack.Push((pos, len));
         var found = new List<BadSector>();
-        while (stack.Count > 0)
+        while (stack.Count > 0 && !ct.IsCancellationRequested)
         {
             var (p, l) = stack.Pop();
-            if (ct.IsCancellationRequested || badUnits >= MaxBadUnitsPerBlock)
+            if (badUnits >= MaxBadUnitsPerBlock)
             {
                 // budget used up: report the untested rest as one run, without stressing the drive further
                 found.Add(new BadSector(p, l, 0));
                 continue;
             }
-            var (ok, _, err) = Probe(h, mode, buffer, p, l);
+            var (ok, err) = probe(p, l);
             if (ok) continue;
             if (l <= unit)
             {
@@ -345,7 +356,7 @@ public static unsafe class SurfaceScanner
             stack.Push((p + half, l - half));
             stack.Push((p, half));
         }
-        bad.AddRange(found.OrderBy(f => f.Offset));
+        return found.OrderBy(f => f.Offset).ToList();
     }
 
     /// <summary>Joins adjacent bad runs</summary>

@@ -12,8 +12,16 @@ public static class SecureDelete
         try
         {
             if (!PathSafety.CanUserDelete(path, false, out var reason)) { error = reason; return false; }
+            bool shared = HardLinks.HasOtherNames(path);
             var attr = File.GetAttributes(path);
             if ((attr & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, attr & ~FileAttributes.ReadOnly);
+            if (shared)
+            {
+                // another file name shares the data: only this name goes, the other file stays whole
+                File.Delete(path);
+                Log.Write($"DEL  {path} (hard link, the other name keeps the data)");
+                return true;
+            }
 
             long length = new FileInfo(path).Length;
             var buffer = new byte[1 << 20];
@@ -39,6 +47,7 @@ public static class SecureDelete
             File.SetLastWriteTimeUtc(renamed, new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
             File.Delete(renamed);
             Log.Write($"SHRED {path}");
+            ActivityStore.Count(ActivityCounter.FilesErased);
             return true;
         }
         catch (OperationCanceledException) { throw; }

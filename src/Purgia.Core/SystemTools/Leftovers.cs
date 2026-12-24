@@ -123,6 +123,27 @@ public static partial class Leftovers
         return IsGeneric(n) ? "" : n;
     }
 
+    /// <summary>Tracking records everything that appeared while the installer ran, also an update of another program;
+    /// only what is named like the program or its publisher is surely its own</summary>
+    public static LeftoverConfidence TraceConfidence(LeftoverTarget t, string path, string? valueName = null)
+    {
+        if (t.InstallLocation.Length > 0 && PathSafety.IsSameOrUnder(path, t.InstallLocation)) return LeftoverConfidence.High;
+        var keys = NameKeys(t.Name, t.Publisher);
+        keys.AddRange(keys.Select(k => k.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9')).Where(k => !IsGeneric(k)).ToList()); // "Painter 5" -> Painter
+        if (PublisherKey(t.Publisher) is { Length: > 0 } publisher) keys.Add(publisher);
+        var names = path.Split('\\', '/').TakeLast(2).Append(valueName ?? "").Select(Normalize);
+        return names.Any(n => keys.Any(k => n == k || k.Length >= 4 && n.Contains(k))) ? LeftoverConfidence.High : LeftoverConfidence.Medium;
+    }
+
+    private static string TraceReason(LeftoverConfidence c) => c == LeftoverConfidence.High
+        ? "Created by the installation (tracked)" : "Appeared during the installation (tracked), may belong to another program";
+
+    private static Leftover Traced(LeftoverTarget t, TraceItem item)
+    {
+        var c = TraceConfidence(t, item.Path, item.ValueName);
+        return new Leftover { Kind = item.Kind, Path = item.Path, ValueName = item.ValueName, Confidence = c, Reason = TraceReason(c) };
+    }
+
     // ------------------------------------------------------------------ folders
 
     public sealed record Root(string Path, bool Strong);
@@ -202,7 +223,7 @@ public static partial class Leftovers
 
         // traced at install time
         foreach (var item in t.Trace?.Items ?? new())
-            if (item.Kind == LeftoverKind.Folder) Add(item.Path, LeftoverConfidence.High, "Created by the installation (tracked)");
+            if (item.Kind == LeftoverKind.Folder && TraceConfidence(t, item.Path) is var c) Add(item.Path, c, TraceReason(c));
 
         // keep only the top-most folders
         var list = found.Values.OrderBy(l => l.Path.Length).ToList();
@@ -374,7 +395,7 @@ public static partial class Leftovers
         // traced files (shortcuts and single files)
         foreach (var item in t.Trace?.Items ?? new())
             if (item.Kind == LeftoverKind.File && File.Exists(item.Path) && !folders.Any(f => PathSafety.IsSameOrUnder(item.Path, f.Path)))
-                all.Add(new Leftover { Kind = LeftoverKind.File, Path = item.Path, Confidence = LeftoverConfidence.High, Reason = "Created by the installation (tracked)" });
+                all.Add(Traced(t, item));
 
         if (OperatingSystem.IsWindows())
         {
@@ -506,12 +527,12 @@ public static partial class Leftovers
         foreach (var item in t.Trace?.Items ?? new())
         {
             if (item.Kind == LeftoverKind.RegistryKey && KeyExists(item.Path))
-                result.Add(new Leftover { Kind = LeftoverKind.RegistryKey, Path = item.Path, Confidence = LeftoverConfidence.High, Reason = "Created by the installation (tracked)" });
+                result.Add(Traced(t, item));
             else if (item.Kind == LeftoverKind.RegistryValue)
             {
                 using var k = Open(item.Path);
                 if (k?.GetValue(item.ValueName) is not null)
-                    result.Add(new Leftover { Kind = LeftoverKind.RegistryValue, Path = item.Path, ValueName = item.ValueName, Confidence = LeftoverConfidence.High, Reason = "Created by the installation (tracked)" });
+                    result.Add(Traced(t, item));
             }
         }
 
@@ -583,10 +604,10 @@ public static partial class Leftovers
         foreach (var (id, exe) in await ListTasksAsync(ct))
         {
             var owner = exe.Length == 0 ? null : folders.FirstOrDefault(f => PathSafety.IsSameOrUnder(exe, f.Path));
-            if (traced.Contains(id))
-                result.Add(new Leftover { Kind = LeftoverKind.Task, Path = id, Confidence = LeftoverConfidence.High, Reason = "Created by the installation (tracked)" });
-            else if (owner is not null)
+            if (owner is not null)
                 result.Add(new Leftover { Kind = LeftoverKind.Task, Path = id, Confidence = owner.Confidence, Reason = "Scheduled task of the program" });
+            else if (traced.Contains(id))
+                result.Add(Traced(t, new TraceItem { Kind = LeftoverKind.Task, Path = id }));
         }
         return result;
     }
@@ -602,8 +623,13 @@ public static partial class Leftovers
         public List<string> Errors { get; } = new();
     }
 
+    /// <summary>Why the user's exclusions keep the item; null = it may be removed</summary>
+    public static string? WhyKept(Leftover item, PathFilter excluded) =>
+        item.Kind is LeftoverKind.Folder or LeftoverKind.File ? excluded.WhyKept(item.Path, item.Kind == LeftoverKind.Folder) : null;
+
     /// <summary>Removes the selected leftovers: files to the Recycle Bin, registry backed up first</summary>
-    public static async Task<Removal> RemoveAsync(IReadOnlyList<Leftover> items, Action<string>? onLine, CancellationToken ct, WipeMethod? secure = null)
+    /// <param name="excluded">Folders that are never deleted, whatever was selected</param>
+    public static async Task<Removal> RemoveAsync(IReadOnlyList<Leftover> items, PathFilter excluded, Action<string>? onLine, CancellationToken ct, WipeMethod? secure = null)
     {
         var r = new Removal();
 
@@ -670,6 +696,12 @@ public static partial class Leftovers
         {
             ct.ThrowIfCancellationRequested();
             if (!File.Exists(f.Path) && !Directory.Exists(f.Path)) continue;
+            if (WhyKept(f, excluded) is { } kept)
+            {
+                r.Failed++;
+                r.Errors.Add($"{f.Path}: {kept}");
+                continue;
+            }
             string? error = null;
             if (secure is not null)
             {
@@ -717,7 +749,7 @@ public static partial class Leftovers
     {
         try
         {
-            var psi = new ProcessStartInfo(file, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            var psi = new ProcessStartInfo(SystemExe.Find(file), args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             using var p = Process.Start(psi);
             if (p is null) return -1;
             await p.WaitForExitAsync(ct);

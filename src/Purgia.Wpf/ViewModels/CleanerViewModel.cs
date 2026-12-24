@@ -265,11 +265,11 @@ public sealed class CleanerViewModel : PageViewModel
         UpdateSummaryFromScans();
     }
 
-    private CleanOptions Options() => new()
+    private static CleanOptions Options()
     {
-        TempMinAgeHours = App.Settings.TempMinAgeHours,
-        Exclusions = App.Settings.Exclusions.ToList(),
-    };
+        App.ReloadSettings(); // another window may have added an exclusion
+        return new() { TempMinAgeHours = App.Settings.TempMinAgeHours, Exclusions = App.Settings.Exclusions.ToList() };
+    }
 
     private void UpdateSummaryFromScans()
     {
@@ -309,7 +309,6 @@ public sealed class CleanerViewModel : PageViewModel
     private async Task CleanAsync()
     {
         var items = AllItems.Where(i => i.IsChecked).ToList();
-        var opt = Options();
 
         // 1) fill in missing analyses
         if (items.Any(i => i.Scan is null))
@@ -349,6 +348,7 @@ public sealed class CleanerViewModel : PageViewModel
             if (!Dialogs.Confirm(msg, "Confirm cleanup")) return;
         }
 
+        var opt = Options();
         var total = new DeleteResult();
         bool finished = false;
         await RunBusyAsync("Cleaning…", async ct =>
@@ -384,7 +384,7 @@ public sealed class CleanerViewModel : PageViewModel
                       (total.FilesFailed > 0 ? $" {total.FilesFailed:N0} files are in use and were skipped." + lockers : "");
             StatusText = "Cleanup finished.";
         }, () => _livePath, () => _liveProgress);
-        App.AddStats(total.BytesFreed, total.FilesDeleted);
+        App.AddStats(total.BytesFreed, total.NewlyDeleted);
         if (!finished)
         {
             RefreshGroups();

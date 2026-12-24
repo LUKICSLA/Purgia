@@ -148,7 +148,7 @@ public sealed class PreviousVersionsViewModel : PageViewModel
 
     private static void OpenSystemProtection()
     {
-        try { Process.Start(new ProcessStartInfo("SystemPropertiesProtection.exe") { UseShellExecute = true })?.Dispose(); }
+        try { Process.Start(new ProcessStartInfo(Purgia.Core.Util.SystemExe.Find("SystemPropertiesProtection.exe")) { UseShellExecute = true })?.Dispose(); }
         catch (Exception ex) { Dialogs.Error(ex.Message); }
     }
 

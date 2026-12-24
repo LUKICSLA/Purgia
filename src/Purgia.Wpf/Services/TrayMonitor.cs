@@ -169,7 +169,9 @@ public sealed class TrayMonitor : IDisposable
         _lastLowSpaceClean = DateTime.UtcNow;
         try
         {
+            App.ReloadSettings(); // exclusions may have been added since the last look
             var r = await Task.Run(() => Purgia.Core.SystemTools.AutoClean.RunNow(App.Settings, Purgia.Core.SystemTools.AutoCleanTrigger.LowSpace, CancellationToken.None));
+            App.AddStats(r.Freed, r.Files);
             long free = new DriveInfo(drive).AvailableFreeSpace;
             Log.Write($"LOW SPACE auto-clean {drive}: freed {r.Freed} B");
             Log.Flush();
@@ -197,11 +199,18 @@ public sealed class TrayMonitor : IDisposable
         _lastSleepCheck = DateTime.UtcNow;
         try
         {
-            int before = App.Settings.SleepingApps.Sum(a => a.Changes.Count);
-            int again = await Purgia.Core.SystemTools.AppSleep.KeepAsleepAsync(App.Settings.SleepingApps, CancellationToken.None);
+            var apps = App.Settings.SleepingApps;
+            int before = apps.Sum(a => a.Changes.Count);
+            int again = await Purgia.Core.SystemTools.AppSleep.KeepAsleepAsync(apps, CancellationToken.None);
             if (again > 0)
             {
-                if (App.Settings.SleepingApps.Sum(a => a.Changes.Count) != before) App.SaveSettings();
+                if (apps.Sum(a => a.Changes.Count) != before)
+                {
+                    // the settings may have been loaded again meanwhile; apps woken up since then stay awake
+                    var now = App.Settings.SleepingApps;
+                    for (int i = 0; i < now.Count; i++) now[i] = apps.FirstOrDefault(a => a.Key == now[i].Key) ?? now[i];
+                    App.SaveSettings();
+                }
                 Log.Write($"KEEP ASLEEP: {again} items switched off again");
                 Log.Flush();
             }

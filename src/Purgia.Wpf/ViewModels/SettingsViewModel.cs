@@ -20,10 +20,12 @@ public sealed class AutoCategoryVm
 /// <summary>Edits a copy; saved by Save</summary>
 public sealed class SettingsViewModel : ObservableObject
 {
+    private readonly AppSettings _opened;
     private string? _selectedExclusion;
 
     public SettingsViewModel(AppSettings s)
     {
+        _opened = s;
         UseRecycleBinForTools = s.UseRecycleBinForTools;
         TempMinAgeHours = s.TempMinAgeHours;
         ConfirmBeforeDelete = s.ConfirmBeforeDelete;
@@ -126,8 +128,11 @@ public sealed class SettingsViewModel : ObservableObject
         "Nightly – automatic build of the latest changes, may contain bugs"
     };
     public string InstallText => UpdateService.IsInstalled
-        ? $"Installed version {App.Version} ({UpdateService.Channel}) · updates from {UpdateService.RepoUrl}/releases"
+        ? $"Installed version {App.Version} ({UpdateService.Channel}{(AllUsersInstall.InProgramFiles ? ", Program Files" : "")}) · updates from {UpdateService.RepoUrl}/releases"
         : $"Development build {App.Version} (running outside an installation) – updates are not checked.";
+
+    /// <summary>Installed by Setup.exe in the user's folder</summary>
+    public bool CanMove => AllUsersInstall.CanMove;
 
     private string _updateCheckText = "";
     public string UpdateCheckText { get => _updateCheckText; private set => SetProperty(ref _updateCheckText, value); }
@@ -290,7 +295,7 @@ public sealed class SettingsViewModel : ObservableObject
     {
         if (!preview && !Dialogs.Confirm("Run the automatic cleanup now?\n\nIt permanently deletes cache and temporary files with the rules set here. Preview shows what it would do.", "Automatic cleanup"))
             return;
-        var s = ToSettings();
+        var s = SettingsStore.Merge(_opened, ToSettings(), SettingsStore.TryLoad() ?? _opened);
         AutoCleanResultLines.Clear();
         AutoCleanResult = preview ? "Looking…" : "Cleaning…";
         try
@@ -423,7 +428,7 @@ public sealed class SettingsViewModel : ObservableObject
         ExplorerEraseMenu = ExplorerEraseMenu,
         SecureDeleteAll = SecureDeleteAll,
         SecureDeleteWipe = SecureDeleteMethod.Id,
-        EraseMethod = App.Settings.EraseMethod,
+        EraseMethod = _opened.EraseMethod,
         CheckForAppUpdates = CheckForAppUpdates,
         AdvisorOnStart = AdvisorOnStart,
         AdvisorLearn = AdvisorLearn,
@@ -449,22 +454,23 @@ public sealed class SettingsViewModel : ObservableObject
         AutoCleanNotify = AutoCleanNotify,
         AutoCleanOwnCategories = AutoCleanOwnCategories,
         AutoCleanCategories = OwnCategories(),
-        MenuFavorites = App.Settings.MenuFavorites.ToList(),
-        MenuOpenGroups = App.Settings.MenuOpenGroups?.ToList(),
-        StatsBytesFreed = App.Settings.StatsBytesFreed,
-        StatsFilesDeleted = App.Settings.StatsFilesDeleted,
-        StatsRuns = App.Settings.StatsRuns,
-        StatsLastRunUtc = App.Settings.StatsLastRunUtc,
-        LastAutoCleanText = App.Settings.LastAutoCleanText,
-        LastDefragText = App.Settings.LastDefragText,
-        MovedFolders = App.Settings.MovedFolders.ToList(),
-        SleepingApps = App.Settings.SleepingApps.ToList(),
-        FreeSpaceHistory = App.Settings.FreeSpaceHistory.ToList(),
+        MenuFavorites = _opened.MenuFavorites.ToList(),
+        MenuOpenGroups = _opened.MenuOpenGroups?.ToList(),
+        StatsBytesFreed = _opened.StatsBytesFreed,
+        StatsFilesDeleted = _opened.StatsFilesDeleted,
+        StatsRuns = _opened.StatsRuns,
+        StatsLastRunUtc = _opened.StatsLastRunUtc,
+        LastAutoCleanText = _opened.LastAutoCleanText,
+        LastDefragText = _opened.LastDefragText,
+        MoveOffered = _opened.MoveOffered,
+        MovedFolders = _opened.MovedFolders.ToList(),
+        SleepingApps = _opened.SleepingApps.ToList(),
+        FreeSpaceHistory = _opened.FreeSpaceHistory.ToList(),
         LiveLogLines = Math.Clamp(LiveLogLines, 3, 15),
         FastDriveScan = FastDriveScan,
         SkipVirtualizedFolders = SkipVirtualizedFolders,
         Exclusions = Exclusions.ToList(),
         CustomRules = CustomRules.Select(Clone).ToList(),
-        CategorySelection = new Dictionary<string, bool>(App.Settings.CategorySelection),
+        CategorySelection = new Dictionary<string, bool>(_opened.CategorySelection),
     };
 }

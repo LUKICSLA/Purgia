@@ -8,7 +8,7 @@ using Purgia.Wpf.Services;
 
 namespace Purgia.Wpf.ViewModels;
 
-public sealed record DriveChoice(char Letter, string Text, long Free, string? Refusal, bool? Ssd, string Format, string Label)
+public sealed record DriveChoice(char Letter, string Text, long Free, string? Refusal, bool? Ssd, string Format, string Label, string Id)
 {
     public override string ToString() => Text;
 }
@@ -24,6 +24,7 @@ public sealed class SecureEraseViewModel : PageViewModel
     private bool _trim = true, _formatAfter = true, _prepareDisk = true, _confirmFiles, _confirmFree;
     private int _tab;
     private string _ssdNote = "";
+    private char? _wantedDrive;
     private WipeProgress? _progress;
 
     public SecureEraseViewModel()
@@ -39,7 +40,7 @@ public sealed class SecureEraseViewModel : PageViewModel
             PartitionConfirm.Trim().Equals(p.Letter.ToString(), StringComparison.OrdinalIgnoreCase));
         EraseDiskCommand = new AsyncCommand(EraseDiskAsync, () => IsIdle && Disk is { } d && Wiper.DiskRefusal(d) is null &&
             DiskConfirm.Trim().Equals($"ERASE {d.Number}", StringComparison.OrdinalIgnoreCase));
-        RefreshCommand = new AsyncCommand(RefreshAsync, () => IsIdle);
+        RefreshCommand = new AsyncCommand(() => RefreshAsync(), () => IsIdle);
         // a changed list needs a new confirmation
         Paths.CollectionChanged += (_, _) => { OnPropertyChanged(nameof(HasPaths)); ConfirmFiles = false; };
     }
@@ -91,7 +92,7 @@ public sealed class SecureEraseViewModel : PageViewModel
 
     public override void OnActivated()
     {
-        if (Drives.Count == 0 && IsIdle) _ = RefreshAsync();
+        if (IsIdle) _ = RefreshAsync(StatusText); // drives may have been plugged in or removed
     }
 
     /// <summary>From the list buttons or the Explorer context menu</summary>
@@ -113,12 +114,14 @@ public sealed class SecureEraseViewModel : PageViewModel
 
     private async Task SelectDriveAsync(char letter)
     {
-        if (Drives.Count == 0) await RefreshAsync();
-        FreeDrive = Drives.FirstOrDefault(d => char.ToUpperInvariant(d.Letter) == char.ToUpperInvariant(letter));
+        _wantedDrive = letter; // also for a refresh that is already running
+        if (IsIdle) await RefreshAsync();
     }
 
-    private async Task RefreshAsync()
+    /// <param name="result">Stays in the status line, e.g. how an erase ended</param>
+    private async Task RefreshAsync(string result = "")
     {
+        if (IsBusy) return;
         var drives = new List<DriveChoice>();
         List<Wiper.DiskInfo> disks = new();
         await RunBusyAsync("Reading drives...", async ct =>
@@ -130,19 +133,23 @@ public sealed class SecureEraseViewModel : PageViewModel
                     var letter = d.Name[0];
                     var label = d.VolumeLabel;
                     return new DriveChoice(letter, $"{d.Name.TrimEnd('\\')} {(label.Length > 0 ? label : d.DriveType == DriveType.Removable ? "Removable" : "Local disk")} - {ByteSize.Format(d.AvailableFreeSpace)} free of {ByteSize.Format(d.TotalSize)} ({d.DriveFormat})",
-                        d.AvailableFreeSpace, Wiper.VolumeRefusal(letter), Wiper.IsSsd(d.Name), d.DriveFormat, label);
+                        d.AvailableFreeSpace, Wiper.VolumeRefusal(letter), Wiper.IsSsd(d.Name), d.DriveFormat, label, Wiper.VolumeId(letter));
                 }).ToList(), ct);
             disks = await Wiper.ListDisksAsync(ct);
         });
-        var keepFree = FreeDrive?.Letter; var keepPart = Partition?.Letter; var keepDisk = Disk?.Number;
+        var keepFree = _wantedDrive ?? FreeDrive?.Letter; var part = Partition; var disk = Disk;
+        _wantedDrive = null;
         Drives.Clear();
         foreach (var d in drives) Drives.Add(d);
         Disks.Clear();
         foreach (var d in disks) Disks.Add(d);
-        FreeDrive = Drives.FirstOrDefault(d => d.Letter == keepFree) ?? Drives.FirstOrDefault();
-        Partition = Drives.FirstOrDefault(d => d.Letter == keepPart) ?? Drives.FirstOrDefault(d => d.Refusal is null);
-        Disk = Disks.FirstOrDefault(d => d.Number == keepDisk) ?? Disks.FirstOrDefault(d => Wiper.DiskRefusal(d) is null);
-        StatusText = "";
+        FreeDrive = Drives.FirstOrDefault(d => char.ToUpperInvariant(d.Letter) == char.ToUpperInvariant(keepFree ?? ' ')) ?? Drives.FirstOrDefault();
+        Partition = Drives.FirstOrDefault(d => d.Letter == part?.Letter && d.Id == part.Id) ?? Drives.FirstOrDefault(d => d.Refusal is null);
+        Disk = Disks.FirstOrDefault(d => disk is not null && d.IsSameAs(disk)) ?? Disks.FirstOrDefault(d => Wiper.DiskRefusal(d) is null);
+        // another drive in its place needs a new confirmation
+        if (Partition?.Id != part?.Id) PartitionConfirm = "";
+        if (disk is null || Disk?.IsSameAs(disk) != true) DiskConfirm = "";
+        StatusText = result;
     }
 
     private void UpdateSsdNote()
@@ -191,9 +198,11 @@ public sealed class SecureEraseViewModel : PageViewModel
         ConfirmFiles = false;
         if (r is null) return;
         foreach (var p in paths.Where(p => !File.Exists(p) && !Directory.Exists(p))) Paths.Remove(p);
-        StatusText = $"Erased {r.Files} files ({ByteSize.Format(r.Bytes)})" + (r.Failed > 0 ? $", {r.Failed} could not be erased." : ".");
+        App.AddStats(r.Bytes, r.Files);
+        StatusText = $"Erased {r.Files} files ({ByteSize.Format(r.Bytes)})" + (r.Failed > 0 ? $", {r.Failed} could not be erased." : ".") +
+                     (r.KeptElsewhere > 0 ? $" {r.KeptElsewhere} of them have another name on the drive (hard link), so their content stays there." : "");
         LiveLog.Done(StatusText);
-        if (r.Failed > 0 || r.VerifyFailed)
+        if (r.Failed > 0 || r.VerifyFailed || r.KeptElsewhere > 0)
             Dialogs.Info(StatusText + "\n\n" + string.Join("\n", r.Errors.Take(8)) +
                          (r.Failed > 0 ? "\n\nFiles in use stay untouched - close the programs that use them and try again." : ""));
     }
@@ -217,7 +226,7 @@ public sealed class SecureEraseViewModel : PageViewModel
         if (r is null) return;
         StatusText = $"Free space of {d.Letter}: overwritten ({ByteSize.Format(r.Bytes)})" + (r.VerifyFailed ? " - the read-back did not match everywhere." : ".");
         LiveLog.Done(StatusText);
-        _ = RefreshAsync();
+        _ = RefreshAsync(StatusText);
     }
 
     private async Task ErasePartitionAsync()
@@ -227,26 +236,29 @@ public sealed class SecureEraseViewModel : PageViewModel
         if (!Admin.IsElevated) { Dialogs.Info("Erasing a partition needs administrator rights. Use Run as administrator at the bottom left."); return; }
         if (!Dialogs.Confirm($"LAST WARNING\n\nEverything on {d.Text} is destroyed with {m.Display}. Nothing can be recovered afterwards.\n\nErase {d.Letter}: now?", "Erase partition"))
             return;
-        bool ok = false, done = false;
+        bool ok = false, done = false, ready = false;
+        string problem = "";
         _progress = new WipeProgress();
         await RunBusyAsync($"Erasing partition {d.Letter}:...", async ct =>
         {
-            ok = await Task.Run(() => Wiper.WipeVolume(d.Letter, m, _progress, ct), ct);
+            ok = await Task.Run(() => Wiper.WipeVolume(d.Letter, d.Id, m, _progress, ct), ct);
             done = true;
             if (FormatAfter)
             {
                 _progress.Current = "formatting";
                 var fs = d.Format is "FAT32" or "exFAT" or "NTFS" ? d.Format : "NTFS";
                 var (fok, err) = await Wiper.FormatVolumeAsync(d.Letter, fs, d.Label, ct);
-                if (!fok) Log.Write("FORMAT failed: " + err);
+                ready = fok;
+                if (!fok) { Log.Write("FORMAT failed: " + err); problem = "\n\n" + err; }
             }
         }, LiveText, () => _progress?.Share);
         PartitionConfirm = "";
-        if (!done) return;
-        StatusText = $"Partition {d.Letter}: erased" + (ok ? "." : " - the read-back did not match everywhere.") + (FormatAfter ? " It was formatted again." : " Format it before use.");
+        if (!done) { _ = RefreshAsync(StatusText); return; }
+        StatusText = $"Partition {d.Letter}: erased" + (ok ? "." : " - the read-back did not match everywhere.") + (!FormatAfter ? " Format it before use."
+            : ready ? " It was formatted again." : " It was not formatted, do it in Windows before use.");
         LiveLog.Done(StatusText);
-        Dialogs.Info(StatusText);
-        _ = RefreshAsync();
+        Dialogs.Info(StatusText + problem);
+        _ = RefreshAsync(StatusText);
     }
 
     private async Task EraseDiskAsync()
@@ -256,7 +268,8 @@ public sealed class SecureEraseViewModel : PageViewModel
         if (!Admin.IsElevated) { Dialogs.Info("Erasing a disk needs administrator rights. Use Run as administrator at the bottom left."); return; }
         if (!Dialogs.Confirm($"LAST WARNING\n\n{d.Display}\n\nAll partitions and all data on this disk are destroyed with {m.Display}. Nothing can be recovered afterwards.\n\nErase disk {d.Number} now?", "Erase disk"))
             return;
-        bool ok = false, done = false;
+        bool ok = false, done = false, ready = false;
+        string problem = "";
         _progress = new WipeProgress();
         await RunBusyAsync($"Erasing disk {d.Number}...", async ct =>
         {
@@ -266,14 +279,16 @@ public sealed class SecureEraseViewModel : PageViewModel
             {
                 _progress.Current = "creating a partition";
                 var (pok, err) = await Wiper.PrepareDiskAsync(d.Number, d.Bus.Equals("USB", StringComparison.OrdinalIgnoreCase) ? "exFAT" : "NTFS", "", ct);
-                if (!pok) Log.Write("PREPARE failed: " + err);
+                ready = pok;
+                if (!pok) { Log.Write("PREPARE failed: " + err); problem = "\n\n" + err; }
             }
         }, LiveText, () => _progress?.Share);
         DiskConfirm = "";
-        if (!done) return;
-        StatusText = $"Disk {d.Number} erased" + (ok ? "." : " - the read-back did not match everywhere.") + (PrepareDisk ? " It has one new empty partition." : " Initialize it in Disk Management before use.");
+        if (!done) { _ = RefreshAsync(StatusText); return; }
+        StatusText = $"Disk {d.Number} erased" + (ok ? "." : " - the read-back did not match everywhere.") + (!PrepareDisk ? " Initialize it in Disk Management before use."
+            : ready ? " It has one new empty partition." : " The new partition was not created, do it in Disk Management before use.");
         LiveLog.Done(StatusText);
-        Dialogs.Info(StatusText);
-        _ = RefreshAsync();
+        Dialogs.Info(StatusText + problem);
+        _ = RefreshAsync(StatusText);
     }
 }

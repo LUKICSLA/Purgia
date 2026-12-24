@@ -43,6 +43,7 @@ public sealed class FatVolume : RecoveryVolume
         if (Encoding.ASCII.GetString(b, 3, 8) == "EXFAT   ")
         {
             _kind = FatKind.ExFat;
+            if (b[0x6C] is < 9 or > 12 || b[0x6D] > 25 - b[0x6C]) throw new InvalidDataException("Invalid exFAT boot sector.");
             BytesPerSector = 1 << b[0x6C];
             ClusterSize = BytesPerSector << b[0x6D];
             TotalSectors = I64(b, 0x48);
@@ -179,7 +180,8 @@ public sealed class FatVolume : RecoveryVolume
     /// <summary>Live directory: follow its chain</summary>
     private byte[] ReadLiveDirectory(uint start)
     {
-        var chain = Chain(start, 65536) ?? new List<long> { start };
+        // a damaged chain must not fill the memory: exFAT allows 256 MB, FAT 2 MB
+        var chain = Chain(start, Math.Clamp((256L << 20) / ClusterSize, 1, 65536)) ?? new List<long> { start };
         var ms = new MemoryStream();
         foreach (var (lcn, len) in ToRuns(chain)) ms.Write(ReadClusters(lcn, (int)len));
         return ms.ToArray();
@@ -395,7 +397,7 @@ public sealed class FatVolume : RecoveryVolume
             if (root[e] == 0x81 && (root[e + 1] & 1) == 0) // first allocation bitmap
             {
                 _bitmapCluster = U32(root, e + 0x14);
-                _bitmapLength = I64(root, e + 0x18);
+                _bitmapLength = Math.Clamp(I64(root, e + 0x18), 0, (TotalClusters + 7) / 8); // one bit per cluster, anything else is damage
                 return;
             }
         }

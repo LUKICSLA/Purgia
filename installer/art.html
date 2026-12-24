@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- Pictures of the .msi installer, drawn by tools/installer-art.ps1. Purgi is GuideAvatar.xaml converted to SVG.
+     Windows Installer writes black text over them: on the first and last page to the right of the panel, on the others left of the logo. -->
+<meta charset="utf-8">
+<style>
+  * { margin: 0; box-sizing: border-box }
+  body { position: relative; overflow: hidden; font-family: "Segoe UI", sans-serif }
+  .dialog, .banner { position: absolute; inset: 0; display: none }
+  /* the bottom matches the gray of Windows dialogs, the check box there has a gray background of its own */
+  .dialog { width: 493px; height: 312px; background: linear-gradient(#fff 45%, #f0f0f0 78%) }
+  .banner { width: 493px; height: 58px; background: linear-gradient(90deg, #fff 45%, #d5f6f0) }
+  body:not(.b) .dialog, body.b .banner { display: block }
+  .panel { position: absolute; inset: 0 auto 0 0; width: 164px; overflow: hidden; color: #fff; text-align: center;
+           background: radial-gradient(circle at 80% 4%, #1f7d7b 0, transparent 60%), radial-gradient(circle at 45% 82%, #1f9c9a 0, transparent 58%), linear-gradient(#0d2b36, #081d29) }
+  .panel .logo { width: 50px; margin-top: 20px }
+  .panel h1 { font-size: 21px; line-height: 26px; font-weight: 600; margin-top: 5px }
+  .panel p { font-size: 11px; line-height: 15px; color: #6fe9d5 }
+  .panel #purgi { position: absolute; left: 2px; bottom: 0; width: 160px; display: block }
+  .banner .logo { position: absolute; right: 12px; top: 8px; width: 42px }
+</style>
+<body>
+<div class="dialog"><div class="panel">
+<img class="logo" src="../web/assets/logo.svg" alt=""><h1>Purgia</h1><p>Clean disk. Fast PC.</p>
+<svg id="purgi" viewBox="0 0 100 100" stroke-linecap="round" stroke-linejoin="round"><defs><linearGradient id="Hoodie" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#5FEBD0"/><stop offset="0.5" stop-color="#2DC4C0"/><stop offset="1" stop-color="#3B8EF6"/></linearGradient><linearGradient id="Hair" x1="0.2" y1="0" x2="0.7" y2="1"><stop offset="0" stop-color="#FFE9A6"/><stop offset="0.55" stop-color="#F6C95F"/><stop offset="1" stop-color="#DFA03C"/></linearGradient><linearGradient id="Tail" x1="0.8" y1="0" x2="0.2" y2="1"><stop offset="0" stop-color="#F9D67A"/><stop offset="0.5" stop-color="#EDB850"/><stop offset="1" stop-color="#D4933A"/></linearGradient><linearGradient id="Skin" x1="0.3" y1="0" x2="0.7" y2="1"><stop offset="0" stop-color="#FFE3CF"/><stop offset="1" stop-color="#FBD0B4"/></linearGradient><linearGradient id="Iris" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1B6E9C"/><stop offset="1" stop-color="#56C6E8"/></linearGradient></defs>
+  <path d="M 34,13 C 22,5 9,12 9,25 C 9,33 14,36 12,43 C 10,50 3,53 5,62 C 6.6,69 13,70 12,77 C 11.4,82 8,84 9,90 C 14,91 19,88 21,83 C 25,86 30,82 30,76 C 30,69 25,66 26,59 C 27,52 32,48 31,40 C 30,32 27,28 36,20 Z" fill="url(#Tail)"/>
+  <path d="M 27,15 C 17,16 14,24 17,32 C 20,40 13,46 11,55 C 9.6,62 17,66 16.6,74 M 31,19 C 22,22 21,29 23.4,36 C 25.4,43 19,49 18.6,57 C 18.4,64 24,68 23,76" fill="none" stroke="#A8651F" stroke-width="1.3" stroke-opacity="0.4"/>
+  <path d="M 22,12 C 14,15 11.6,22 14,29 M 8.6,60 C 10,66 14,67 14.4,72" fill="none" stroke="#FFF6D6" stroke-width="1.5" stroke-opacity="0.6"/>
+  <path d="M 50,8.5 C 32,8.5 26,22 27,38 C 27.4,48 29,56 34,60 H 66 C 71,56 72.6,48 73,38 C 74,22 68,8.5 50,8.5 Z" fill="#CF8F38"/>
+  <path d="M 78,95 Q 89,87 88.6,72" fill="none" stroke="#349FDF" stroke-width="11"/>
+  <path d="M 84.4,62.6 Q 84.4,58.4 88.8,58.4 Q 93.2,58.4 93.2,62.6 Q 93.2,67 88.8,67 Q 84.4,67 84.4,62.6 Z M 85.8,60 L 83.6,52.6 M 88,58 L 87.4,50 M 90.8,58 L 91.8,50.6 M 92.8,60 L 95.8,54.4 M 85,64 L 81,60.8" fill="#FDD8BF" stroke="#FDD8BF" stroke-width="3"/>
+  <path d="M 43.6,58 H 56.4 V 74 L 60,78 Q 50,90 40,78 L 43.6,74 Z" fill="#EFB898"/>
+  <path d="M 18,100 C 18,87 25,80.4 41.6,77 Q 50,87.4 58.4,77 C 75,80.4 82,87 82,100 Z" fill="url(#Hoodie)"/>
+  <path d="M 41.4,75.4 Q 37.4,78 38,82 Q 43,91 50,92 Q 57,91 62,82 Q 62.6,78 58.6,75.4 Q 57,84.4 50,85.8 Q 43,84.4 41.4,75.4 Z" fill="#24A9A8"/>
+  <path d="M 45,90.6 L 44.4,97.6 M 55,90.6 L 55.6,97.6" fill="none" stroke="#E8FFFA" stroke-width="1.6"/>
+  <path d="M 28.6,45.4 a 3.6,4.8 0 1 0 7.2,0 a 3.6,4.8 0 1 0 -7.2,0 z M 64.2,45.4 a 3.6,4.8 0 1 0 7.2,0 a 3.6,4.8 0 1 0 -7.2,0 z" fill="#F6C5A5"/>
+  <path d="M 30.8,51.4 a 1.3,1.3 0 1 0 2.6,0 a 1.3,1.3 0 1 0 -2.6,0 z M 66.6,51.4 a 1.3,1.3 0 1 0 2.6,0 a 1.3,1.3 0 1 0 -2.6,0 z" fill="#FFE08A"/>
+  <path d="M 31.4,36 C 31.4,18 68.6,18 68.6,36 V 45 C 68.6,56 60.4,67.6 50,68.4 C 39.6,67.6 31.4,56 31.4,45 Z" fill="url(#Skin)"/>
+  <path d="M 34,54.4 a 4,2.3 0 1 0 8,0 a 4,2.3 0 1 0 -8,0 z M 58,54.4 a 4,2.3 0 1 0 8,0 a 4,2.3 0 1 0 -8,0 z" fill="#F58A8A" fill-opacity="0.35"/>
+  <path d="M 49.2,53 Q 50.2,54 51.2,53" fill="none" stroke="#E2A080" stroke-width="1.2"/>
+  <path d="M 36,46.6 C 37,41.4 45,40.6 46.4,46.8 C 45.6,51.4 38.2,52 36,46.6 Z M 64,46.6 C 63,41.4 55,40.6 53.6,46.8 C 54.4,51.4 61.8,52 64,46.6 Z" fill="#FFFFFF"/>
+  <path d="M 38,46.6 a 3.6,4.2 0 1 0 7.2,0 a 3.6,4.2 0 1 0 -7.2,0 z M 54.8,46.6 a 3.6,4.2 0 1 0 7.2,0 a 3.6,4.2 0 1 0 -7.2,0 z" fill="url(#Iris)"/>
+  <path d="M 39.8,46.4 a 1.8,2.3 0 1 0 3.6,0 a 1.8,2.3 0 1 0 -3.6,0 z M 56.6,46.4 a 1.8,2.3 0 1 0 3.6,0 a 1.8,2.3 0 1 0 -3.6,0 z" fill="#0B2A3C"/>
+  <path d="M 41.7,44.7 a 1.25,1.25 0 1 0 2.5,0 a 1.25,1.25 0 1 0 -2.5,0 z M 58.5,44.7 a 1.25,1.25 0 1 0 2.5,0 a 1.25,1.25 0 1 0 -2.5,0 z M 39.4,48.7 a 0.7,0.7 0 1 0 1.4,0 a 0.7,0.7 0 1 0 -1.4,0 z M 56.2,48.7 a 0.7,0.7 0 1 0 1.4,0 a 0.7,0.7 0 1 0 -1.4,0 z" fill="#FFFFFF"/>
+  <path d="M 46.4,45.4 C 44.6,40.4 38,40.6 35.8,45.6 L 33.9,44 M 37,43.4 L 35.4,41.7 M 53.6,45.4 C 55.4,40.4 62,40.6 64.2,45.6 L 66.1,44 M 63,43.4 L 64.6,41.7" fill="none" stroke="#5A3320" stroke-width="1.5"/>
+  <path d="M 36.4,38 Q 40.8,35.2 45.4,37.2 M 54.6,37.2 Q 59.2,35.2 63.6,38" fill="none" stroke="#C08A3C" stroke-width="1.7"/>
+  <path d="M 43.6,57.2 Q 47,56.8 50,57.6 Q 53,56.8 56.4,57.2 Q 55,64.4 50,64.4 Q 45,64.4 43.6,57.2 Z" fill="#C24A58" stroke="#D9606C" stroke-width="1"/>
+  <path d="M 44.9,57.9 Q 50,58.8 55.1,57.9 Q 54.6,60 50,60.2 Q 45.4,60 44.9,57.9 Z" fill="#FFFFFF"/>
+  <path d="M 50,7.5 C 32,7.5 25,20 26.4,36 C 26.8,41 24.6,45 26.4,50 C 28,54.6 25.6,58 28.4,63 C 32.4,60 32.8,55.4 31.2,51 C 29.8,47 33,43.6 32.6,38.4 C 39,37.4 48,33 54,24.4 C 57,31 62.6,35.6 67.6,38 C 67.2,43.6 70.4,47 69,51.4 C 67.4,56 68.6,60 71.6,62.4 C 74.4,58 71.8,54.6 73.4,50 C 75.2,45 73.2,41 73.6,36 C 75,20 68,7.5 50,7.5 Z" fill="url(#Hair)"/>
+  <path d="M 52,13 C 46,20 35,23 30.4,33 M 53.4,19 C 48,27 41,30 35,33 M 57,14 C 61,22 68,26 70.4,34" fill="none" stroke="#B0722A" stroke-width="1.2" stroke-opacity="0.4"/>
+  <path d="M 33.4,22 Q 37.6,14.4 46,12.2" fill="none" stroke="#FFFBE8" stroke-width="2" stroke-opacity="0.7"/>
+  <path d="M 30,7.6 Q 31.4,15.2 39,16.6 Q 31.4,18 30,25.6 Q 28.6,18 21,16.6 Q 28.6,15.2 30,7.6 Z" fill="#FFFFFF" stroke="#2DC4C0" stroke-width="1.5"/>
+</svg>
+</div></div>
+<div class="banner"><img class="logo" src="../web/assets/logo.svg" alt=""></div>
+<script>document.body.className = location.hash.slice(1)</script>

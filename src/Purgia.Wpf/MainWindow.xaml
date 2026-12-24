@@ -272,16 +272,16 @@
             </Grid.RowDefinitions>
 
             <DockPanel>
-                <!-- available Purgia update -->
+                <!-- available Purgia update, or the move to Program Files -->
                 <Border DockPanel.Dock="Top" Background="{DynamicResource AccentButtonBrush}" Padding="28,8"
-                        Visibility="{Binding HasAppUpdate, Converter={StaticResource BoolToVis}}">
+                        Visibility="{Binding HasBanner, Converter={StaticResource BoolToVis}}">
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="Later" Command="{Binding DismissAppUpdateCommand}" Padding="12,4"
                                 Style="{StaticResource HeaderButton}" Foreground="{DynamicResource AccentButtonTextBrush}" />
-                        <Button DockPanel.Dock="Right" Content="Update and restart" Command="{Binding InstallAppUpdateCommand}"
+                        <Button DockPanel.Dock="Right" Content="{Binding BannerButton}" Command="{Binding InstallAppUpdateCommand}"
                                 Padding="12,4" Margin="0,0,8,0" />
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE895;" Foreground="{DynamicResource AccentButtonTextBrush}" Margin="0,0,10,0" />
-                        <TextBlock Text="{Binding AppUpdateText}" Foreground="{DynamicResource AccentButtonTextBrush}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding AppUpdateText}" Foreground="{DynamicResource AccentButtonTextBrush}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                     </DockPanel>
                 </Border>
                 <ContentControl tour:TourTarget.Id="page" Content="{Binding CurrentPage}" Margin="28,22,28,14" Focusable="False" />

@@ -6,15 +6,24 @@ namespace Purgia.Wpf;
 public static class Program
 {
     [STAThread]
-    public static void Main(string[] args)
+    public static int Main(string[] args)
     {
+        // the weekly task runs as SYSTEM; the updater of Program Files starts Purgia as administrator
+        if (args.Contains("--defrag") && Purgia.Core.Defrag.ScheduledDefrag.RunFromTask()) return 0;
+        if (Services.AllUsersInstall.HandleRestart(args)) return 0;
+
         if (Services.SelfTest.IsRequested(args)) Services.SelfTest.Prepare(args); // before anything reads the settings
 
         // Velopack must run before WPF
+        bool installing = Services.AllUsersInstall.IsRequested(args);
         VelopackApp.Build()
+            // in Program Files only a process that downloaded the update itself as administrator may install it, never one waiting in the user's folder
+            .SetAutoApplyOnStartup(!installing && Installation.Kind != InstallKind.AllUsers)
             .OnBeforeUninstallFastCallback(_ => CleanupBeforeUninstall())
             .OnRestarted(_ => Services.ReleaseNotes.MarkRestartedAfterUpdate()) // started right after an update was applied
             .Run();
+
+        if (installing) return Services.AllUsersInstall.Run(args);
 
         // the disks answer while WPF starts; the window then uses the same answer (a sleeping hard disk needs seconds)
         Task.Run(() => Purgia.Core.Util.LocalDrives.Get());
@@ -30,7 +39,7 @@ public static class Program
 
         var app = new App();
         app.InitializeComponent();
-        app.Run();
+        return app.Run();
     }
 
     /// <summary>Uninstall: remove integrations</summary>
@@ -41,6 +50,7 @@ public static class Program
         try { EraseMenu.Uninstall(); } catch { }
         try { TrayAutostart.Set(false, ""); } catch { }
         try { AutoClean.Remove(); } catch { }
+        try { Purgia.Core.Defrag.ScheduledDefrag.RemoveOnUninstall(); } catch { }
         try
         {
             // stop the monitor so Velopack can finish
