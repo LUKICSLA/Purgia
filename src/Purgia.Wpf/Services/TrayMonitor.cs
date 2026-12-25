@@ -88,7 +88,7 @@ public sealed class TrayMonitor : IDisposable
         }));
         menu.Items.Add("Clean now…", null, (_, _) => _openUi(OpenCleaner));
         menu.Items.Add(new WinForms.ToolStripSeparator());
-        menu.Items.Add("Stop monitoring", null, (_, _) => System.Windows.Application.Current.Shutdown());
+        menu.Items.Add("Stop monitoring", null, (_, _) => System.Windows.Application.Current.Dispatcher.BeginInvoke(App.StopThisMonitor));
         return menu;
     }
 

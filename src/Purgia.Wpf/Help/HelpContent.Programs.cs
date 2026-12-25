@@ -27,7 +27,7 @@ For programs whose uninstaller is missing or broken: Purgia removes the program'
 
 ## Install with tracking
 
-**Install with tracking…** records program folders, shortcuts, registry, services and tasks before and after an installation. Everything the installer added can be removed later on the **Tracked installs** tab (**Remove everything it added**) – also for programs without an uninstall entry. Items that are not named like the program or its publisher are listed unselected, because another program may have added them at the same time.
+**Install with tracking…** records program folders, shortcuts, registry, services and tasks before and after an installation. Everything the installer added can be removed later on the **Tracked installs** tab (**Remove everything it added**) – also for programs without an uninstall entry. Items that are not named like the program or its publisher are listed unselected, because another program may have added them at the same time. So are services whose file is in the Windows folder, such as drivers. If you leave something out, the record stays on the tab.
 
 ## Old leftovers
 
@@ -35,7 +35,7 @@ For programs whose uninstaller is missing or broken: Purgia removes the program'
 
 ## Browser extensions
 
-Extensions of Chrome, Edge, Brave, Vivaldi, Opera and Firefox with their state, store origin and whether they can access all websites. **Open in browser** opens the extension's page; Firefox add-ons can be removed directly.
+Extensions of Chrome, Edge, Brave, Vivaldi, Opera and Firefox with their state, store origin and whether they can access all websites. Extensions loaded from a folder (developer mode) are listed too, as **not from the store**. **Open in browser** opens the extension's page; Firefox add-ons can be removed directly.
 
 > [!TIP]
 > Turn on **Uninstall with Purgia** in Settings › Explorer to uninstall right from the context menu of a program or shortcut.
@@ -47,7 +47,7 @@ Extensions of Chrome, Edge, Brave, Vivaldi, Opera and Firefox with their state, 
 Finds outdated programs and updates them in bulk, silently.
 
 1. Click **Check**. Purgia asks winget (the Windows Package Manager) which installed programs have a newer version.
-2. Select the programs and click **Update selected**. Follow the progress in the live log below.
+2. Select the programs and click **Update selected**. Follow the progress in the live log below. **Cancel** waits for the program being updated and does not start the next one.
 
 If the PowerShell module Microsoft.WinGet.Client is missing, **Install module** adds it (Purgia also works with winget's text output).
 

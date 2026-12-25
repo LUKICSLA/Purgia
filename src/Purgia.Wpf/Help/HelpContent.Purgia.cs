@@ -60,7 +60,7 @@ Treat folders with only desktop.ini / Thumbs.db as empty, and the Disk analyzer'
 
 ## Purgia updates
 
-**Check for a new version at startup**, **Check now** and **What's new**. The **Update channel**: *Stable* (published releases) or *Nightly* (built automatically every night when there are new changes). Switching back to Stable offers the newest stable version, even when it is lower than the nightly one. Only a small delta package is downloaded.
+**Check for a new version at startup**, **Check now** and **What's new**. The **Update channel**: *Stable* (published releases) or *Nightly* (built automatically every night when there are new changes). Switching back to Stable offers the newest stable version, even when it is lower than the nightly one. Only a small delta package is downloaded. When something is in progress, Purgia asks before it restarts; in Program Files the update waits until it is finished.
 
 **Move to Program Files** (copies installed by Setup.exe): Windows asks for permission, Purgia is installed for all users of this PC and restarts from there. Settings, logs, backups and history stay, the old program is removed. Other programs cannot change Purgia in Program Files, so it can run the [weekly defragmentation](topic:defrag) itself. Every update then asks for permission, and switching back to Stable waits until the stable version is newer.
 

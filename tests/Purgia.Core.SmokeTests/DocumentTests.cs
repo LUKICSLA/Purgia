@@ -176,6 +176,11 @@ static class DocumentTests
             Check(wbefore && wm2.Error is null && F(wm2, "Author") == "" && F(wm2, "Last saved by") == "" && F(wm2, "Title") == "Offer" && new FileInfo(doc).Length == cfb.Length,
                 $"metadata: Word 97-2003 author and last saved by blanked in place ({wm.Error ?? "ok"})");
 
+            var broken = Path.Combine(md, "broken.doc"); File.WriteAllBytes(broken, cfb[..700]);
+            string brokenError = "";
+            try { Purgia.Core.Analysis.DocumentMetadata.Clean(broken); } catch (InvalidDataException ex) { brokenError = ex.Message; }
+            Check(brokenError.Length > 0, "metadata: a damaged Word 97-2003 file is reported and does not stop the others");
+
             byte[] Chunk(string type, byte[] data) => BitConverter.GetBytes(System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(data.Length)).Concat(System.Text.Encoding.ASCII.GetBytes(type)).Concat(data).Concat(new byte[4]).ToArray();
             var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }.Concat(Chunk("IHDR", new byte[13])).Concat(Chunk("tEXt", System.Text.Encoding.Latin1.GetBytes("Author\0Lukas")))
                 .Concat(Chunk("IDAT", new byte[] { 1, 2, 3 })).Concat(Chunk("IEND", Array.Empty<byte>())).ToArray();
@@ -192,6 +197,72 @@ static class DocumentTests
                   && System.Text.Encoding.ASCII.GetString(cleanWebp).Contains("VP8 "),
                 "metadata: PNG text chunks and WebP EXIF/XMP removed, picture data untouched");
         }
+    }
+
+    public static void Leftovers()
+    {
+        Console.WriteLine("Names outside the document properties:");
+        const string secret = "jana.novakova";
+        bool Holds(string file, string text)
+        {
+            using var z = System.IO.Compression.ZipFile.OpenRead(file);
+            return z.Entries.Any(e => { using var r = new StreamReader(e.Open()); return r.ReadToEnd().Contains(text, StringComparison.Ordinal); });
+        }
+        string Part(string file, string name)
+        {
+            using var z = System.IO.Compression.ZipFile.OpenRead(file);
+            using var r = new StreamReader(z.GetEntry(name)!.Open());
+            return r.ReadToEnd();
+        }
+        string Field(string file, string name) => DocumentMetadata.Inspect(file)!.Fields.FirstOrDefault(f => f.Name == name)?.Value ?? "";
+
+        var xlsx = P("path.xlsx");
+        File.WriteAllBytes(xlsx, MakeZipWith(("xl/workbook.xml", "<workbook xmlns=\"m\" xmlns:mc=\"mc\"><fileSharing userName=\"" + secret + "\" readOnlyRecommended=\"1\"/><mc:AlternateContent><mc:Choice Requires=\"x15\"><x:absPath url=\"C:\\Users\\" + secret + "\\\" xmlns:x=\"x\"/></mc:Choice></mc:AlternateContent><sheets><sheet name=\"A\"/></sheets></workbook>")));
+        bool seen = Field(xlsx, "Saved in").Contains(secret) && Field(xlsx, "Reserved by") == secret;
+        DocumentMetadata.Clean(xlsx);
+        var book = Part(xlsx, "xl/workbook.xml");
+        Check(seen && !Holds(xlsx, secret) && !book.Contains("AlternateContent") && book.Contains("readOnlyRecommended") && book.Contains("<sheet name=\"A\"") && DocumentMetadata.Inspect(xlsx) is { HasPersonal: false },
+            "Excel: the folder it was saved in and the name of who reserved it are removed, the sheets stay");
+
+        const string template = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate";
+        var docx = P("template.docx");
+        File.WriteAllBytes(docx, MakeZipWith(("word/_rels/settings.xml.rels", $"<Relationships xmlns=\"r\"><Relationship Id=\"rId1\" Type=\"{template}\" Target=\"file:///C:\\Users\\{secret}\\a.dotx\" TargetMode=\"External\"/></Relationships>")));
+        seen = Field(docx, "Template path").Contains(secret);
+        DocumentMetadata.Clean(docx);
+        var links = Part(docx, "word/_rels/settings.xml.rels");
+        Check(seen && !Holds(docx, secret) && links.Contains("Id=\"rId1\"") && links.Contains("Target=\"Normal.dotm\"") && !DocumentMetadata.Clean(docx).Changed,
+            "Word: the path of the template is replaced and the link stays, once");
+
+        var odt = P("initials.odt");
+        File.WriteAllBytes(odt, MakeZipWith(("mimetype", "application/vnd.oasis.opendocument.text"),
+            ("content.xml", "<o:d xmlns:o=\"o\" xmlns:m=\"m\"><o:annotation><m:creator-initials>JNxx</m:creator-initials></o:annotation></o:d>"),
+            ("settings.xml", "<s xmlns:c=\"c\"><c:config-item c:name=\"PrinterName\">HP-Jana</c:config-item><c:config-item c:name=\"PrinterSetup\">SFAtSmFuYQ==</c:config-item><c:config-item c:name=\"ShowGrid\">true</c:config-item></s>")));
+        seen = Field(odt, "Comment initials") == "JNxx" && Field(odt, "Printer") == "HP-Jana";
+        DocumentMetadata.Clean(odt);
+        Check(seen && !Holds(odt, "JNxx") && !Holds(odt, "HP-Jana") && !Holds(odt, "SFAtSmFuYQ") && Holds(odt, "ShowGrid\">true"), "OpenDocument: comment initials and the printer are removed, other settings stay");
+
+        var pdf = P("rdf.pdf");
+        const string rdf = "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:creator><rdf:Seq><rdf:li>Jana Nova</rdf:li></rdf:Seq></dc:creator></rdf:Description></rdf:RDF>";
+        File.WriteAllText(pdf, $"%PDF-1.4\n1 0 obj\n<</Type/Metadata/Subtype/XML>>stream\n{rdf}\nendstream\nendobj\n2 0 obj\n<</Type/Metadata/Subtype/XML>>stream\n<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">{rdf}</x:xmpmeta>\nendstream\nendobj\n%%EOF");
+        long length = new FileInfo(pdf).Length;
+        seen = Field(pdf, "Author (XMP)") == "Jana Nova";
+        DocumentMetadata.Clean(pdf);
+        Check(seen && !File.ReadAllText(pdf).Contains("Jana") && new FileInfo(pdf).Length == length, "PDF: XMP without its wrapper is cleaned like the one with it");
+
+        // a property set whose second part holds the custom fields: a text, a number and a date
+        static byte[] I(int v) => BitConverter.GetBytes(v);
+        var name1 = Cat(I(2), I(7), Ascii("Client\0")); var name2 = Cat(I(3), I(5), Ascii("Case\0")); var name3 = Cat(I(4), I(4), Ascii("Due\0"));
+        var dictionary = Cat(I(3), name1, name2, name3); dictionary = Cat(dictionary, new byte[(4 - dictionary.Length % 4) % 4]);
+        var parts = new (int Id, byte[] Data)[] { (0, dictionary), (1, Cat(I(2), I(1252))), (2, Cat(I(30), I(8), Ascii("MegaBnk\0"))), (3, Cat(I(3), I(4711))), (4, Cat(I(64), BitConverter.GetBytes(new DateTime(2024, 1, 2, 0, 0, 0, DateTimeKind.Utc).ToFileTimeUtc()))) };
+        var ids = new List<byte>(); var data = new List<byte>();
+        foreach (var (id, d) in parts) { ids.AddRange(I(id)); ids.AddRange(I(8 + parts.Length * 8 + data.Count)); data.AddRange(d); }
+        var first = Cat(I(8), I(0));
+        var stream = Cat(new byte[] { 0xFE, 0xFF, 0, 0 }, new byte[20], I(2), new byte[16], I(68), new byte[16], I(76), first, I(8 + ids.Count + data.Count), I(parts.Length), ids.ToArray(), data.ToArray());
+        var custom = OleMetadata.Properties(stream, custom: true);
+        Check(OleMetadata.Properties(stream).Count == 0 && custom.Select(c => c.Id).SequenceEqual([0, 1, 2, 3, 4]) && custom.Select(c => c.Type).Skip(2).SequenceEqual([30u, 3u, 64u]), "Word 97-2003: the second set of properties is read");
+        Check(OleMetadata.CustomFields(stream).Select(f => f.Name).SequenceEqual(["Custom: Client", "Custom: Case", "Custom: Due"]) && OleMetadata.CustomFields(stream)[0].Value == "MegaBnk"
+              && OleMetadata.Blank(stream, []) && OleMetadata.CustomFields(stream).Count == 0 && !System.Text.Encoding.Latin1.GetString(stream).Contains("MegaBnk") && !OleMetadata.Blank(stream, []),
+            "and its custom fields are listed with their names and blanked");
     }
 
     public static void Signed()

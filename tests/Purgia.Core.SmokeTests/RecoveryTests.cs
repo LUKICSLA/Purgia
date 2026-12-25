@@ -286,8 +286,10 @@ static class RecoveryTests
         Check(Purgia.Core.Recovery.ContentSearch.Contains(System.Text.Encoding.Unicode.GetBytes("Hello password list"), "PASSWORD")
               && Purgia.Core.Recovery.ContentSearch.Contains(docXml, "inv-2026") && Purgia.Core.Recovery.ContentSearch.Contains(docXml, "faktúra")
               && Purgia.Core.Recovery.ContentSearch.Contains(pdfDoc, "confidential")
+              && Purgia.Core.Recovery.ContentSearch.Contains(MakeZipWith(("word/document.xml", "<w:t>Novák &amp; syn</w:t>")), "novák & syn")
+              && Purgia.Core.Recovery.ContentSearch.Contains([0x9E, 0x6C, 0x74, 0xFD, 0x20, 0x6B, 0xF4, 0xF2], "Žltý kôň")
               && !Purgia.Core.Recovery.ContentSearch.Contains(docXml, "salary"),
-              "content search: UTF-16 text, Word with split runs and accents, compressed PDF text");
+              "content search: UTF-16 text, Word with split runs, accents and &, Windows-1250 text, compressed PDF text");
     }
 
     public static void DamagedRecords()

@@ -42,6 +42,7 @@ public partial class MemoryViewModel
     private async Task PrepareCleanAsync(bool deep)
     {
         await RefreshReviewAsync();
+        if (!_engine.KnowsIdle) return; // cancelled while it watched the programs
         SetAll(true);
         CleanWorkingSets = true;
         CleanOwn = true;
@@ -56,12 +57,18 @@ public partial class MemoryViewModel
     private async Task PrepareDeepCleanAsync()
     {
         await PrepareCleanAsync(deep: true);
+        if (!_engine.KnowsIdle) return;
         DeepAllWorkingSets = DeepFullStandby = DeepFileCache = DeepCombine = DeepRegistry = true;
         ReviewHint = "Deep cleaning is selected. Afterwards Windows and applications load their data from disk again - the PC can be slower for a minute or two. Best before a game or a heavy program, not in the middle of work.";
     }
 
     private async Task RefreshReviewAsync()
     {
+        if (!_engine.KnowsIdle && !IsBusy)
+        {
+            await RunBusyAsync("Finding out which programs are idle, this takes a few seconds…", _engine.WatchAsync);
+            if (_engine.KnowsIdle) StatusText = "";
+        }
         var snapshot = await Task.Run(() => { _engine.Scan(); return _engine.Snapshot(); });
         _suspendSummary = true;
         ReviewRows.Clear();

@@ -9,13 +9,15 @@ public static partial class RegistryCleaner
 {
     // ================================================================== Fix with backup
 
-    /// <summary>Fixes problems; keys that could not be backed up are skipped</summary>
+    /// <summary>Fixes problems; keys that could not be backed up are skipped. Cancelled while it backs up it throws, nothing was changed then;
+    /// later it returns what was done until then</summary>
     public static RegFixResult Fix(IReadOnlyList<RegIssue> issues, Action<string>? progress, CancellationToken ct)
     {
         var result = new RegFixResult();
         if (!OperatingSystem.IsWindows() || issues.Count == 0) return result;
 
-        var allowedRoots = Categories().ToDictionary(c => c.Id, c => c.Roots);
+        var categories = Categories().ToDictionary(c => c.Id);
+        var allowedRoots = categories.Values.ToDictionary(c => c.Id, c => c.Roots);
 
         // 1) backup
         Directory.CreateDirectory(BackupDirectory);
@@ -52,10 +54,23 @@ public static partial class RegistryCleaner
             try { Directory.Delete(tmpDir, true); } catch { }
         }
 
-        // 2) fix
+        // 2) fix, but only what is still broken: a program may have been installed again since the check
+        var broken = new Dictionary<string, HashSet<string>>();
+        static string Id(RegIssue i) => $"{i.Kind}|{i.FullKey}|{i.ValueName}".ToUpperInvariant();
         foreach (var issue in issues)
         {
-            ct.ThrowIfCancellationRequested();
+            if (ct.IsCancellationRequested) { result.Cancelled = true; break; }
+            if (categories.TryGetValue(issue.CategoryId, out var category))
+            {
+                if (!broken.TryGetValue(issue.CategoryId, out var now))
+                    broken[issue.CategoryId] = now = category.Scan(CancellationToken.None).Select(Id).ToHashSet();
+                if (!now.Contains(Id(issue)))
+                {
+                    result.AlreadyFine++;
+                    result.Gone.Add(issue);
+                    continue;
+                }
+            }
             if (!backedUp.Contains(issue.FullKey)) { result.SkippedNoBackup++; continue; }
             if (!IsAllowed(issue, allowedRoots))
             {
@@ -69,6 +84,7 @@ public static partial class RegistryCleaner
             {
                 ApplyFix(issue);
                 result.Fixed++;
+                result.Gone.Add(issue);
                 Log.Write($"REG  {issue.Kind} {issue.FullKey}{(issue.ValueName is null ? "" : " :: " + issue.ValueName)}");
             }
             catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException or ArgumentException)

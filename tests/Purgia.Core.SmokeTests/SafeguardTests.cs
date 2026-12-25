@@ -157,8 +157,22 @@ static class SafeguardTests
                 return f;
             }
             string whole = Path.Combine(sg, "whole.bin"), cut = Path.Combine(sg, "cut.bin"), none = Path.Combine(sg, "none.bin"), stopped = Path.Combine(sg, "stopped.bin");
-            Check(vol.Recover(Piece(1000, (4, 2)), whole, default) == 0 && File.ReadAllBytes(whole).AsSpan().SequenceEqual(raw.AsSpan(4 * 512, 1000)), "a recovered file has the right content");
-            Check(vol.Recover(Piece(3000, (4, 2)), cut, default) == 3000 - 1024 && new FileInfo(cut).Length == 1024, "an incomplete file is reported as incomplete");
+            Check(vol.Recover(Piece(1000, (4, 2)), whole, default) == default && File.ReadAllBytes(whole).AsSpan().SequenceEqual(raw.AsSpan(4 * 512, 1000)), "a recovered file has the right content");
+            Check(vol.Recover(Piece(3000, (4, 2)), cut, default) == new MissingContent(3000 - 1024, 0) && new FileInfo(cut).Length == 1024, "an incomplete file is reported as incomplete");
+            // a disk with bad places
+            var badAt = new HashSet<int> { 5, 300 };
+            byte[] Fragile(long at, int n) => badAt.Any(b => at < (b + 1) * 4096L && at + n > b * 4096L)
+                ? throw new IOException("CRC", unchecked((int)0x80070017)) : Enumerable.Range(0, n).Select(i => (byte)((at + i) % 251 + 1)).ToArray();
+            var patient = new PatientReader(Fragile);
+            var read = patient.Read(0, 1 << 20, default).Concat(patient.Read(1 << 20, 1 << 20, default)).ToArray();
+            Check(read.Length == 2 << 20 && patient.Unreadable == 8192 && Enumerable.Range(0, read.Length).All(i => read[i] == (badAt.Contains(i / 4096) ? 0 : (byte)(i % 251 + 1))),
+                "two bad places cost only themselves, not the whole file");
+            int reads = 0;
+            var dead = new PatientReader((_, _) => { reads++; throw new IOException("CRC", unchecked((int)0x80070017)); });
+            Check(dead.Read(0, 8 << 20, default).Length == 8 << 20 && dead.Unreadable == 8 << 20 && reads < 400, $"a dead area is not read in the smallest steps ({reads} reads)");
+            bool gone = false;
+            try { new PatientReader((_, _) => throw new IOException("gone", unchecked((int)0x8007048F))).Read(0, 1 << 20, default); } catch (IOException) { gone = true; }
+            Check(gone, "a disconnected drive ends the reading");
             bool refused = false, cancelled = false;
             try { vol.Recover(Piece(3000), none, default); } catch (IOException) { refused = true; }
             try { vol.Recover(Piece(1000, (4, 2)), stopped, new CancellationToken(true)); } catch (OperationCanceledException) { cancelled = true; }

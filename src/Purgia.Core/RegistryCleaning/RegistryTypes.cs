@@ -48,6 +48,11 @@ public sealed class RegFixResult
     public int Fixed { get; set; }
     public int Failed { get; set; }
     public int SkippedNoBackup { get; set; }
+    /// <summary>Repaired by something else since the check, so nothing was changed</summary>
+    public int AlreadyFine { get; set; }
+    public bool Cancelled { get; set; }
+    /// <summary>What is not in the registry any more, or needs no fix any more</summary>
+    public HashSet<RegIssue> Gone { get; } = new(ReferenceEqualityComparer.Instance);
     public string? BackupFile { get; set; }
     public List<string> Errors { get; } = new();
 }

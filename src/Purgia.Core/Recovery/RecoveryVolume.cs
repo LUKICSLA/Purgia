@@ -151,6 +151,20 @@ public abstract partial class RecoveryVolume : IDisposable
         return result;
     }
 
+    private PatientReader? _around;
+
+    /// <summary>Like <see cref="ReadRaw"/>, but places the disk cannot read are zeros: a bad sector in a folder must not end the whole scan</summary>
+    protected byte[] ReadAround(long offset, int length) => (_around ??= new PatientReader(ReadRaw)).Read(offset, length, CancellationToken.None);
+
+    /// <summary>What <see cref="ReadAround"/> could not read so far</summary>
+    protected long UnreadableBytes => _around?.Unreadable ?? 0;
+
+    protected void WarnUnreadable()
+    {
+        if (UnreadableBytes > 0)
+            LiveLog.Warn($"The disk could not read {ByteSize.Format(UnreadableBytes)} of the file system, so some deleted files may be missing in the list. The disk may be failing, make a drive image first.");
+    }
+
     private const int ReadRetries = 3;
 
     /// <summary>One read; transient device errors (media changed after a USB reset, not ready...) are retried, the handle reopened if needed</summary>

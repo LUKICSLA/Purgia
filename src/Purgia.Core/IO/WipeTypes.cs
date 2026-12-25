@@ -26,6 +26,10 @@ public sealed class WipeResult
     internal HashSet<(uint, ulong)> Shared { get; init; } = new();
     /// <summary>Files Windows kept compressed: they are unpacked to a new place before they can be overwritten, the old data may stay in the free space</summary>
     public int WereCompressed { get; set; }
+    /// <summary>Only deleted: files stored just in the cloud, or whose content Windows keeps somewhere else</summary>
+    public int NotOverwritten { get; set; }
+    /// <summary>The file that was being erased when it was cancelled; part of it may be overwritten already</summary>
+    public string? Interrupted { get; set; }
     /// <summary>Free space: bytes the passes did not reach</summary>
     public long NotReached { get; set; }
 }

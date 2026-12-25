@@ -11,7 +11,8 @@ public static partial class Defragmenter
     // ------------------------------------------------------------------ file defragmentation
 
     /// <summary>Moves the file into one free region; returns fragments after (admin)</summary>
-    public static int DefragmentFile(string path, CancellationToken ct)
+    /// <param name="map">Keep one for all files of a run: reading the map of a big drive takes longer than moving a small file</param>
+    public static int DefragmentFile(string path, CancellationToken ct, FreeSpaceMap? map = null)
     {
         string drive = System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(path))![..2];
         var attrs = File.GetAttributes(path);
@@ -27,28 +28,41 @@ public static partial class Defragmenter
         long needed = extents.Sum(e => e.Length);
 
         using var vol = OpenVolume(drive, Native.GENERIC_READ);
-        var (bits, clusters) = ReadVolumeBitmap(drive);
-        // never target the MFT zone - NTFS refuses data there
-        var masked = (byte[])bits.Clone();
-        if (GetMftZone(vol) is { } zone)
-            for (long c = Math.Max(0, zone.Start); c < Math.Min(clusters, zone.End); c++) masked[c >> 3] |= (byte)(1 << (int)(c & 7));
+        map ??= new FreeSpaceMap();
+        void Read()
+        {
+            var (bits, clusters) = ReadVolumeBitmap(drive);
+            map.Set(drive, bits, clusters);
+            if (GetMftZone(vol) is { } zone) map.Use(zone.Start, zone.End - zone.Start); // never target it - NTFS refuses data there
+        }
+        bool justRead = !map.IsCurrent(drive);
+        if (justRead) Read();
 
         int lastError = 0;
         long searchFrom = 0;
         for (int attempt = 0; attempt < 8; attempt++)
         {
             ct.ThrowIfCancellationRequested();
-            long target = FindFreeRun(masked, clusters, needed, searchFrom);
-            if (target < 0 && searchFrom > 0) target = FindFreeRun(masked, clusters, needed, 0);
+            long target = map.Find(needed, searchFrom);
+            if (target < 0 && !justRead)
+            {
+                Read(); // places left by the files moved before are free now
+                justRead = true;
+                target = map.Find(needed, 0);
+            }
             if (target < 0) throw new IOException($"There is no contiguous free space of {needed:N0} clusters on the drive for this file.");
 
             bool ok = MoveExtentsTo(vol, file, extents, target, out int err);
             if (!ok) lastError = err;
             extents = GetExtents(file).Where(e => e.Lcn >= 0).ToList();
+            map.Use(target, needed); // taken now, or refused - then the next one is tried
             if (ok || CountFragments(extents) < 2) break;
-
-            // region refused - exclude it and try the next
-            for (long c = target; c < target + needed && c < clusters; c++) masked[c >> 3] |= (byte)(1 << (int)(c & 7));
+            if (!justRead)
+            {
+                Read(); // another program may have written there since
+                justRead = true;
+                map.Use(target, needed);
+            }
             searchFrom = target + needed;
         }
 

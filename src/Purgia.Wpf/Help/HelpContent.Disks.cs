@@ -19,6 +19,9 @@ The whole drive can be defragmented **quickly** (files with 5 or more fragments 
 > [!IMPORTANT]
 > **SSDs don't need defragmentation** – it only wears them. For SSDs use **Optimize drive** (TRIM). Purgia detects SSDs.
 
+> [!NOTE]
+> Moved files overwrite free space, so [recover deleted files](topic:recovery) **before** you defragment. Restore points need more space while files are moved: Windows may delete the older ones, and with them the [previous versions](topic:previousversions) of files. Purgia tells you before it starts if the drive has any.
+
 On NTFS the analysis reads the file table of the drive instead of opening every file, see [fast scan](topic:analyzer#fast-scan).
 
 Defragmentation needs [administrator rights](topic:admin).
@@ -39,6 +42,8 @@ Destroys data for good, so no recovery tool can bring it back. Use it before sel
 > [!TIP]
 > Files compressed by Windows (for example on the [Compression](topic:compression) page) are unpacked to a new place before they are overwritten, so their old data can stay in the free space. Erase the **Free space** too; Purgia reminds you.
 
+> Files in a **OneDrive**, Dropbox or iCloud folder are overwritten when they are downloaded to this PC. Online-only files have no content here, so they are only deleted; Purgia tells you how many. The deletion syncs like any other, and the cloud usually keeps the file in its own recycle bin – empty that one on its website.
+
 ## Method
 
 From one pass of pseudorandom data or **NIST SP 800-88 Clear** (enough for modern drives) to standards like DoD 5220.22-M or Gutmann (35 passes). Random passes come from AES-256, so the last pass can be read back and verified.
@@ -49,6 +54,8 @@ Methods with **verified** in the brackets read the last pass back. Each of them 
 
 > [!CAUTION]
 > Erased data **cannot be recovered** by anyone – not by Purgia, not by a recovery lab. Files and free space need a confirmation tick; a partition or disk must be typed (the drive letter or `ERASE <number>`), and every erase ends with a last confirmation.
+
+Folders excluded in [Settings](topic:settings) are not erased, and neither is a folder that contains one. If you cancel, Purgia says what was erased and which file it stopped in; that file is probably damaged.
 
 The drive Windows and Purgia run from, and drives with the page file, cannot be erased. Links are unlinked, never followed. When a file has more names (hard links) and you erase only one of them, that name is removed and the data stays for the others. Right before a partition or disk is erased, Purgia checks that it is still the drive you chose.
 
@@ -146,12 +153,51 @@ With **Pinpoint bad sectors** on, an unreadable block is read again in smaller p
 At the bottom, pick a partition with a drive letter:
 
 - **Check file system** runs chkdsk read-only and only reports errors.
-- **Repair (chkdsk /r)** repairs the file system, reads every sector, marks the bad ones so they are never used again and moves readable data away from them. The drive is dismounted first (save open files on it). The Windows drive is repaired at the next restart.
+- **Repair (chkdsk /r)** repairs the file system, reads every sector, marks the bad ones so they are never used again and moves readable data away from them. The drive is dismounted first (save open files on it). The Windows drive is repaired at the next restart. **Cancel** only stops waiting: chkdsk finishes the repair in the background, so do not disconnect the drive.
 
 chkdsk works on NTFS, FAT and exFAT. ReFS repairs itself; Linux and Mac file systems are repaired with their own tools (`e2fsck -c`, `xfs_repair`, Disk Utility First Aid).
 
 > [!TIP]
 > Bad sectors on an **SSD** are a serious sign: its controller hides worn cells by itself, so read errors appear only when spare cells run out. Check [Disk health](topic:health) and plan a replacement.
+"""),
+
+        new("mbrrescue", "MBR rescue", "\uE90F", """
+# MBR rescue
+
+> [!CAUTION]
+> **NEW BETA FEATURE: YOU CAN LOSE DATA.** Few people have tried it yet. A wrong change can make every file on the disk inaccessible. Copy the files you need to another disk **before** you change anything, for example with **Lost partitions…** in [File recovery](topic:recovery#more-tools). If the disk is failing, save a drive image and don't write to it.
+
+Backs up the first sector of a disk (the **MBR**), puts it back and repairs a lost partition table. When the MBR is damaged, the files are usually still there, but Windows shows the disk as empty or wants to initialize it.
+
+1. Pick the **disk** at the top right. Purgia reads its first sector and says what is wrong.
+2. Do you have a backup? Click **Restore from backup…**.
+3. Otherwise click **Repair** if it is available, or **Search for partitions**, tick those you know and click **Write to the partition table…**.
+4. Check the new table in the question before you confirm.
+
+It needs [administrator rights](topic:admin).
+
+## What is written
+
+Only the first sector. Right before that, Purgia checks that it is still the same disk, that the sector did not change and that no working partition would disappear. The old sector is saved first (**Open automatic backups**), and the new one is read back. Purgia compares checksums (SHA-256) of the old sector with its backup, and of the new sector with what is on the disk. If the backup does not match, nothing is written. To undo a change, restore that file.
+
+## Which disks
+
+- **The disk Windows runs from** can only be backed up. Purgia never writes to it.
+- **GPT disks** (most disks of newer PCs) have their partitions elsewhere and the MBR only protects them. Purgia can write this protective MBR again. It does not repair the GPT itself.
+- **USB sticks without a partition table** are normal. Purgia recognizes them and leaves them alone.
+- **Dynamic disks** can only be backed up and restored.
+
+## What the search finds
+
+NTFS, FAT and exFAT partitions, also logical ones. It does not find Linux, Mac or BitLocker partitions. The new table keeps them only when the damaged one still points to them. Partitions from the time before the disk was divided again can appear too, that is why nothing is ticked for you. An MBR has room for four partitions and reaches up to 2 TB.
+
+## When the PC does not start
+
+Purgia brings partitions back, not the startup of Windows. Connect the disk to another PC and repair the table there. Then start the first PC from a Windows installation USB, open **Repair your computer**, Command Prompt, and run `bootrec /fixmbr` and `bootrec /rebuildbcd`. This is for PCs that start the old way (BIOS); on newer ones (UEFI) use **Startup Repair** instead.
+
+## Backups
+
+**Back up MBR…** saves a small file and compares its checksum with the MBR on the disk. Keep it on another disk or a USB stick. It belongs to one disk and only to its present partitions, so make a new one after you change them. It also holds the code that starts a PC from the disk, so never restore a file from somebody else.
 """),
     ];
 }

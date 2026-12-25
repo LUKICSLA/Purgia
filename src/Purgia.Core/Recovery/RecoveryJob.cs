@@ -15,6 +15,8 @@ public sealed class RecoveryJob(RecoveryVolume volume, IReadOnlyList<DeletedFile
 
     public int Recovered { get; private set; }
     public int Incomplete { get; private set; }
+    /// <summary>Files with zeros where the disk could not be read; counted in <see cref="Incomplete"/> too</summary>
+    public int WithBadPlaces { get; private set; }
     public int Repaired { get; private set; }
     public List<string> Errors { get; } = new();
 
@@ -40,38 +42,40 @@ public sealed class RecoveryJob(RecoveryVolume volume, IReadOnlyList<DeletedFile
         }
     }
 
-    private Dictionary<DeletedFile, byte[]> ReadAll(CancellationToken ct)
+    private Dictionary<DeletedFile, (byte[] Data, long Unreadable)> ReadAll(CancellationToken ct)
     {
-        var content = new Dictionary<DeletedFile, byte[]>();
+        var content = new Dictionary<DeletedFile, (byte[] Data, long Unreadable)>();
         foreach (var f in files)
         {
             ct.ThrowIfCancellationRequested();
-            try { content[f] = volume.ReadContent(f, (int)f.Size); }
+            try { content[f] = (volume.ReadContent(f, (int)f.Size, out long unreadable, ct), unreadable); }
             catch (Exception ex) when (ex is not OperationCanceledException) { LiveLog.Warn($"Could not read · {f.Name}: {ex.Message}"); }
             _processed += f.Size;
         }
-        LiveLog.Info($"Read {content.Count:N0} files ({ByteSize.Format(content.Values.Sum(b => (long)b.Length))}) into memory – writing");
+        LiveLog.Info($"Read {content.Count:N0} files ({ByteSize.Format(content.Values.Sum(c => (long)c.Data.Length))}) into memory – writing");
         return content;
     }
 
-    private void Save(DeletedFile f, Dictionary<DeletedFile, byte[]>? content, CancellationToken ct)
+    private void Save(DeletedFile f, Dictionary<DeletedFile, (byte[] Data, long Unreadable)>? content, CancellationToken ct)
     {
         var folder = options.KeepFolders ? RecoveryTarget.FolderFor(options.Target, f.Folder) : options.Target;
         Directory.CreateDirectory(folder);
         var path = RecoveryTarget.FreePath(Path.Combine(folder, RecoveryTarget.SafeName(f.Name)));
-        long missing;
+        MissingContent missing;
         if (content is null) missing = volume.Recover(f, path, ct);
         else
         {
-            if (!content.TryGetValue(f, out var data)) throw new IOException("the file could not be read");
-            if (data.Length == 0 && f.Size > 0) throw new IOException("nothing of the content can be read");
-            using (var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write)) fs.Write(data);
-            missing = f.Size - data.Length;
+            if (!content.TryGetValue(f, out var c)) throw new IOException("the file could not be read");
+            if (c.Data.Length == 0 && f.Size > 0) throw new IOException(RecoveryVolume.NothingReadable);
+            using (var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write)) fs.Write(c.Data);
+            missing = new MissingContent(f.Size - c.Data.Length, c.Unreadable);
         }
-        if (missing > 0)
+        if (missing.Any) Incomplete++;
+        if (missing.AtEnd > 0) LiveLog.Warn($"Incomplete · {f.Name}: the last {ByteSize.Format(missing.AtEnd)} could not be found");
+        if (missing.Unreadable > 0)
         {
-            Incomplete++;
-            LiveLog.Warn($"Incomplete · {f.Name}: the last {ByteSize.Format(missing)} could not be found");
+            WithBadPlaces++;
+            LiveLog.Warn($"Incomplete · {f.Name}: the disk could not read {ByteSize.Format(missing.Unreadable)} of it, there are zeros instead");
         }
         if (f.ModifiedUtc > DateTime.MinValue.AddDays(1))
             try { File.SetLastWriteTimeUtc(path, f.ModifiedUtc); } catch { }
@@ -100,7 +104,9 @@ public sealed class RecoveryJob(RecoveryVolume volume, IReadOnlyList<DeletedFile
     {
         var text = $"Recovered files: {Recovered}\nSaved to: {options.Target}";
         if (Incomplete > 0)
-            text += $"\n\n{Incomplete} {(Incomplete == 1 ? "file is" : "files are")} incomplete – the end of the content could not be found on the disk. The live log names them.";
+            text += $"\n\n{Incomplete} {(Incomplete == 1 ? "file is" : "files are")} incomplete – a part of the content could not be found or read. The live log names them.";
+        if (WithBadPlaces > 0)
+            text += "\n\nThe disk could not read some places, they are filled with zeros. It may be failing: do not write to it, and make a drive image before you try again.";
         if (Repaired > 0)
             text += $"\n\n{Repaired} damaged {(Repaired == 1 ? "file was" : "files were")} repaired – the repaired copy is saved next to the original as “… (repaired)”.";
         if (files.Any(f => f.Chance == RecoveryChance.Partial))

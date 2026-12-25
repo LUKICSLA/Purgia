@@ -144,8 +144,9 @@ public sealed class DriversViewModel : PageViewModel
             var installedTask = DriverUpdates.ListInstalledAsync(ct);
             var vendorTask = VendorDrivers.CheckAsync(ct);
             List<DriverUpdate> updates;
+            string? problem = null;
             try { updates = await updatesTask; }
-            catch (InvalidOperationException ex) { updates = new(); Summary = ex.Message; }
+            catch (InvalidOperationException ex) { updates = new(); problem = ex.Message; }
             foreach (var u in updates.OrderBy(u => u.Class)) Updates.Add(new DriverUpdateRowVm(u, CommandManager.InvalidateRequerySuggested));
             var installed = await installedTask;
             foreach (var d in installed) Installed.Add(new InstalledDriverRowVm(d));
@@ -156,8 +157,8 @@ public sealed class DriversViewModel : PageViewModel
             SelectedVendor = Vendor.FirstOrDefault(v => v.UpdateAvailable) ?? Vendor.FirstOrDefault();
             int vendorNew = vendor.Count(v => v.UpdateAvailable);
             int old = Installed.Count(i => i.IsOld), unsigned = installed.Count(d => !d.Signed);
-            if (updates.Count > 0 || Summary.StartsWith("Click"))
-                Summary = (updates.Count == 0 ? "All drivers are up to date according to Windows Update." : $"Windows Update offers {updates.Count} newer {(updates.Count == 1 ? "driver" : "drivers")}.") +
+            Summary = problem ??
+                      (updates.Count == 0 ? "All drivers are up to date according to Windows Update." : $"Windows Update offers {updates.Count} newer {(updates.Count == 1 ? "driver" : "drivers")}.") +
                           $" Installed drivers: {installed.Count:N0}" + (old > 0 ? $", {old} older than 5 years" : "") + (unsigned > 0 ? $", {unsigned} not signed" : "") + "." +
                           (vendorNew > 0 ? $" The manufacturer has a newer graphics driver ({vendorNew}) - see From manufacturer." : "");
             StatusText = "Check finished.";

@@ -98,14 +98,21 @@ public static partial class PdfMetadata
 
     private static IEnumerable<(int Start, int Length)> XmpPackets(string raw)
     {
-        int pos = 0;
-        while ((pos = raw.IndexOf("<x:xmpmeta", pos, StringComparison.Ordinal)) >= 0)
+        // the wrapper is optional: some programs write only the inner part
+        string[] names = ["x:xmpmeta", "rdf:RDF"];
+        int[] next = [0, 0];
+        for (int pos = 0; ;)
         {
-            int end = raw.IndexOf("</x:xmpmeta>", pos, StringComparison.Ordinal);
-            if (end < 0) yield break;
-            end += "</x:xmpmeta>".Length;
-            yield return (pos, end - pos);
-            pos = end;
+            for (int i = 0; i < names.Length; i++)
+                if (next[i] >= 0 && (pos == 0 || next[i] < pos)) next[i] = raw.IndexOf("<" + names[i], pos, StringComparison.Ordinal);
+            int first = next[0] >= 0 && (next[1] < 0 || next[0] < next[1]) ? 0 : 1;
+            int start = next[first];
+            if (start < 0) yield break;
+            string close = $"</{names[first]}>";
+            int end = raw.IndexOf(close, start, StringComparison.Ordinal);
+            if (end < 0) { next[first] = -1; if (pos == 0) pos = start; continue; } // cut off
+            pos = end + close.Length;
+            yield return (start, pos - start);
         }
     }
 }

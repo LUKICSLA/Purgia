@@ -9,6 +9,7 @@ namespace Purgia.Core.DiskTest;
 internal static class DiskTestNative
 {
     public const uint GENERIC_READ = 0x80000000;
+    public const uint GENERIC_WRITE = 0x40000000;
     public const uint FILE_SHARE_READ_WRITE = 0x3;
     public const uint OPEN_EXISTING = 3;
     public const uint FILE_FLAG_NO_BUFFERING = 0x20000000;
@@ -17,6 +18,7 @@ internal static class DiskTestNative
     public const uint IOCTL_DISK_GET_DRIVE_GEOMETRY_EX = 0x000700A0;
     public const uint IOCTL_DISK_GET_DRIVE_LAYOUT_EX = 0x00070050;
     public const uint IOCTL_DISK_VERIFY = 0x00070014;
+    public const uint IOCTL_DISK_UPDATE_PROPERTIES = 0x00070140;
     public const uint IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400;
     public const uint IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS = 0x00560000;
     public const uint FSCTL_LOOKUP_STREAM_FROM_CLUSTER = 0x000901FC;

@@ -176,18 +176,31 @@ public sealed class SecureEraseViewModel : PageViewModel
 
     private async Task EraseFilesAsync()
     {
+        App.ReloadSettings(); // another window may have added an exclusion
+        var excluded = new PathFilter(App.Settings.Exclusions);
+        var kept = Paths.Select(p => (Path: p, Why: excluded.WhyKept(p, Directory.Exists(p)))).Where(x => x.Why is not null).ToList();
+        if (kept.Count > 0)
+        {
+            Dialogs.Info("These items will not be erased:\n\n" + Dialogs.List(kept.Select(x => $"{x.Path} ({x.Why})").ToList()) +
+                         "\n\nRemove the exclusion in Settings, or add only what should be erased.");
+            foreach (var x in kept) Paths.Remove(x.Path);
+            ConfirmFiles = false; // the list is another one now
+            return;
+        }
         var paths = Paths.ToList();
         var m = Method;
         if (!Dialogs.Confirm($"Erase {paths.Count} {(paths.Count == 1 ? "item" : "items")} for good with {m.Display}?\n\n" +
                              string.Join("\n", paths.Take(8).Select(p => "  " + p)) + (paths.Count > 8 ? "\n  ..." : "") +
                              "\n\nThe content is overwritten, the names are scrambled and nothing goes to the Recycle Bin. This cannot be undone.", "Secure erase"))
             return;
-        WipeResult? r = null;
+        var r = new WipeResult();
+        bool finished = false;
         _progress = new WipeProgress();
         await RunBusyAsync("Erasing...", async ct =>
         {
             _progress.Total = await Task.Run(() => paths.Sum(p => Wiper.Planned(Wiper.SizeOf(new[] { p }, ct), m)), ct);
-            r = await Task.Run(() => Wiper.WipePaths(paths, m, _progress, ct), ct);
+            await Task.Run(() => Wiper.WipePaths(paths, m, _progress, ct, excluded, r), ct);
+            finished = true;
             if (Trim)
                 foreach (var letter in paths.Where(p => Wiper.IsSsd(p) == true).Select(p => char.ToUpperInvariant(p[0])).Distinct())
                 {
@@ -197,11 +210,11 @@ public sealed class SecureEraseViewModel : PageViewModel
         }, LiveText, () => _progress?.Share);
         ConfirmFiles = false;
         foreach (var p in paths.Where(p => !File.Exists(p) && !Directory.Exists(p))) Paths.Remove(p); // also after a cancel
-        if (r is null) return;
+        if (!finished && r is { Files: 0, Failed: 0, Interrupted: null }) return;
         App.AddStats(r.Bytes, r.Files);
-        StatusText = WipeReport.Files(r);
+        StatusText = finished ? WipeReport.Files(r) : WipeReport.Stopped(StatusText, r);
         LiveLog.Done(StatusText);
-        if (WipeReport.NeedsAttention(r))
+        if (WipeReport.NeedsAttention(r) || r.Interrupted is not null)
             Dialogs.Info(StatusText + "\n\n" + string.Join("\n", r.Errors.Take(8)) +
                          (r.Failed > 0 ? "\n\nFiles in use stay untouched - close the programs that use them and try again." : ""));
     }

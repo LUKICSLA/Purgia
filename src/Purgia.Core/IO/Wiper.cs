@@ -150,9 +150,10 @@ public static partial class Wiper
     }
 
     /// <summary>How the erase of one file ended; a file can be gone although its data could not be verified</summary>
-    private readonly record struct FileWipe(bool Gone, bool Verified, string? Error)
+    private readonly record struct FileWipe(bool Gone, bool Verified, string? Error, bool Overwritten = true)
     {
         public static readonly FileWipe Done = new(true, true, null);
+        public static readonly FileWipe OnlyDeleted = new(true, true, null, false);
         public static FileWipe Failed(string error) => new(false, true, error);
     }
 
@@ -161,12 +162,15 @@ public static partial class Wiper
     {
         bool compressed = IsCompressed(path);
         int kept = r.Shared.Count;
-        var one = WipeFileCore(path, m, p, ct, checkSafety, 3, r.Shared);
+        FileWipe one;
+        try { one = WipeFileCore(path, m, p, ct, checkSafety, 3, r.Shared); }
+        catch (OperationCanceledException) { r.Interrupted = path; throw; }
         if (one.Gone)
         {
             r.Files++;
             if (r.Shared.Count <= kept) r.Bytes += length; // with another name left the space is not free
             if (compressed) r.WereCompressed++;
+            if (!one.Overwritten) r.NotOverwritten++;
         }
         else r.Failed++;
         if (!one.Verified) r.VerifyFailed = true;
@@ -179,8 +183,9 @@ public static partial class Wiper
         {
             if (checkSafety && !PathSafety.CanUserDelete(path, false, out var reason)) return FileWipe.Failed($"{path}: {reason}");
             var attr = File.GetAttributes(path);
+            var kind = Reparse.KindOf(path, attr);
             var id = HardLinks.FileId(path);
-            if ((attr & FileAttributes.ReparsePoint) == 0 && id is { Links: > 1 } other)
+            if (kind is ReparseKind.None or ReparseKind.Cloud && id is { Links: > 1 } other)
             {
                 if ((attr & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, attr & ~FileAttributes.ReadOnly);
                 File.Delete(path);
@@ -190,7 +195,14 @@ public static partial class Wiper
             }
             if ((attr & (FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System)) != 0)
                 File.SetAttributes(path, attr & ~(FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System));
-            if ((attr & FileAttributes.ReparsePoint) != 0) { File.Delete(path); return FileWipe.Done; } // a link: its target is not ours
+            if (kind == ReparseKind.Link) { File.Delete(path); return FileWipe.Done; } // its target is not ours
+            if (kind == ReparseKind.Other || kind == ReparseKind.Cloud && !Reparse.IsDownloaded(attr))
+            {
+                // overwriting would first download the file, or write somewhere else than the old data is
+                File.Delete(path);
+                Log.Write($"DEL  {path} (not overwritten, its content is not in the file)");
+                return FileWipe.OnlyDeleted;
+            }
             if (p is not null) p.Current = path;
 
             bool ok = true;
@@ -267,34 +279,26 @@ public static partial class Wiper
     }
 
     /// <summary>Erases every file of a folder tree, then removes the folders under random names; links are unlinked, never followed</summary>
-    public static WipeResult WipeFolder(string dir, WipeMethod m, WipeProgress? p, CancellationToken ct, bool checkSafety = true) =>
-        WipeFolder(dir, m, p, ct, checkSafety, new());
-
-    private static WipeResult WipeFolder(string dir, WipeMethod m, WipeProgress? p, CancellationToken ct, bool checkSafety, HashSet<(uint, ulong)> shared)
+    public static WipeResult WipeFolder(string dir, WipeMethod m, WipeProgress? p, CancellationToken ct, bool checkSafety = true)
     {
-        var r = new WipeResult { Shared = shared };
-        if (checkSafety && !PathSafety.CanUserDelete(dir, true, out var reason)) { r.Failed++; r.Errors.Add($"{dir}: {reason}"); return r; }
-        if (!Directory.Exists(dir)) return r;
-        if (SafeWalker.IsReparseDirectory(dir)) { try { Directory.Delete(dir, false); } catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { r.Errors.Add(ex.Message); } return r; }
+        var r = new WipeResult();
+        WipeFolderInto(r, dir, m, p, ct, checkSafety);
+        return r;
+    }
 
-        foreach (var f in SafeWalker.EnumerateFiles(dir, "*", true, ct))
-            WipeInto(r, f.Path, f.Length, m, p, ct, checkSafety: false);
-        // links inside: remove the link only
+    private static void WipeFolderInto(WipeResult r, string dir, WipeMethod m, WipeProgress? p, CancellationToken ct, bool checkSafety)
+    {
+        if (checkSafety && !PathSafety.CanUserDelete(dir, true, out var reason)) { r.Failed++; r.Errors.Add($"{dir}: {reason}"); return; }
+        if (!Directory.Exists(dir)) return;
+        if (Reparse.IsLinkedDirectory(dir)) { try { Directory.Delete(dir, false); } catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { r.Errors.Add(ex.Message); } return; }
+
+        int before = r.Files;
         var dirs = new List<string>();
-        var stack = new Stack<string>();
-        stack.Push(dir);
-        while (stack.Count > 0)
+        foreach (var (f, kind) in SafeWalker.EnumerateForDeletion(dir, dirs, ct))
         {
-            var d = stack.Pop();
-            dirs.Add(d);
-            foreach (var e in SafeWalker.ReadDirectory(d))
-            {
-                if (SafeWalker.IsReparsePoint(e.Attributes))
-                {
-                    try { if (e.IsDirectory) Directory.Delete(e.Path, false); else File.Delete(e.Path); } catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { }
-                }
-                else if (e.IsDirectory) stack.Push(e.Path);
-            }
+            if (!f.IsDirectory && kind != ReparseKind.Link) WipeInto(r, f.Path, SizeHere(f), m, p, ct, checkSafety: false);
+            else // remove the link only
+                try { if (f.IsDirectory) Directory.Delete(f.Path, false); else File.Delete(f.Path); } catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { }
         }
         foreach (var d in dirs.OrderByDescending(x => x.Length))
         {
@@ -308,26 +312,38 @@ public static partial class Wiper
             }
             catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { r.Errors.Add($"{d}: {ex.Message}"); }
         }
-        Log.Write($"SHRED folder {dir}: {r.Files} files");
-        return r;
+        Log.Write($"SHRED folder {dir}: {r.Files - before} files");
     }
 
+    /// <summary>An online-only file takes up no space on this PC</summary>
+    private static long SizeHere(FsEntry f) => Reparse.IsDownloaded(f.Attributes) ? f.Length : 0;
+
     /// <summary>Files and folders in one go</summary>
-    public static WipeResult WipePaths(IEnumerable<string> paths, WipeMethod m, WipeProgress? p, CancellationToken ct)
+    /// <param name="excluded">Folders that are never deleted; an item inside one, or with one inside, stays whole</param>
+    /// <param name="into">Filled as it goes, so the caller knows what was erased before a cancel</param>
+    public static WipeResult WipePaths(IEnumerable<string> paths, WipeMethod m, WipeProgress? p, CancellationToken ct, PathFilter? excluded = null, WipeResult? into = null)
     {
-        var r = new WipeResult();
+        var r = into ?? new WipeResult();
         foreach (var path in paths)
         {
             ct.ThrowIfCancellationRequested();
-            if (Directory.Exists(path))
+            bool folder = Directory.Exists(path);
+            if (excluded?.WhyKept(path, folder) is { } kept)
             {
-                var fr = WipeFolder(path, m, p, ct, true, r.Shared);
-                r.Files += fr.Files; r.Failed += fr.Failed; r.Bytes += fr.Bytes; r.VerifyFailed |= fr.VerifyFailed; r.WereCompressed += fr.WereCompressed; r.Errors.AddRange(fr.Errors);
+                r.Failed++;
+                r.Errors.Add($"{path}: {kept}");
             }
+            else if (folder) WipeFolderInto(r, path, m, p, ct, checkSafety: true);
             else if (File.Exists(path))
-                WipeInto(r, path, new FileInfo(path).Length, m, p, ct, checkSafety: true);
+                WipeInto(r, path, SizeHere(path), m, p, ct, checkSafety: true);
         }
         return r;
+    }
+
+    private static long SizeHere(string path)
+    {
+        var f = new FileInfo(path);
+        return Reparse.IsDownloaded(f.Attributes) ? f.Length : 0;
     }
 
     /// <summary>Total bytes of files under the paths (for progress)</summary>
@@ -336,8 +352,8 @@ public static partial class Wiper
         long total = 0;
         foreach (var path in paths)
         {
-            if (Directory.Exists(path)) total += SafeWalker.MeasureTree(path, ct).Bytes;
-            else if (File.Exists(path)) total += new FileInfo(path).Length;
+            if (Directory.Exists(path)) total += SafeWalker.EnumerateForDeletion(path, [], ct).Where(f => !f.Entry.IsDirectory && f.Kind != ReparseKind.Link).Sum(f => SizeHere(f.Entry));
+            else if (File.Exists(path)) total += SizeHere(path);
         }
         return total;
     }

@@ -58,6 +58,14 @@ static class UninstallTests
                   && File.Exists(Path.Combine(ur, "excl", "Above", "saves", "f.txt")) && !Directory.Exists(Path.Combine(ur, "excl", "Gone")),
                 $"uninstall: excluded folders and the folders above them are kept ({rem.Removed} removed, {rem.Failed} kept)");
 
+            foreach (var d in new[] { "First", "Second" }) Mk(Path.Combine(ur, "excl", d, "f.txt"));
+            var both = new[] { Lo(Purgia.Core.SystemTools.LeftoverKind.Folder, "First"), Lo(Purgia.Core.SystemTools.LeftoverKind.Folder, "Second") };
+            var part = new Purgia.Core.SystemTools.Leftovers.Removal();
+            using (var stop = new CancellationTokenSource())
+                try { await Purgia.Core.SystemTools.Leftovers.RemoveAsync(both, new PathFilter([]), l => { if (l.EndsWith("Second")) stop.Cancel(); }, stop.Token, WipeMethods.Get("nist"), part); }
+                catch (OperationCanceledException) { }
+            Check(part.Removed == 1 && part.Gone.SetEquals(both[..1]) && Directory.Exists(both[1].Path), "uninstall: a cancelled removal knows what is already gone");
+
             // .lnk with LinkInfo (local base path + suffix)
             var target = @"C:\Apps\Tool\tool.exe";
             var li = new List<byte>();
@@ -69,6 +77,40 @@ static class UninstallTests
             Check(Purgia.Core.SystemTools.Leftovers.ShortcutTarget(lnk.Concat(li).ToArray()) == target
                   && Purgia.Core.SystemTools.Leftovers.ShortcutTarget(new byte[10]) is null,
                 "uninstall: shortcut target read from the .lnk file");
+            byte[] Link(string path, int codePage)
+            {
+                System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+                var name = System.Text.Encoding.GetEncoding(codePage).GetBytes(path + "\0");
+                var info = new List<byte>();
+                U32(info, (uint)(0x1C + name.Length + 1)); U32(info, 0x1C); U32(info, 1); U32(info, 0x1C); U32(info, 0x1C); U32(info, 0); U32(info, (uint)(0x1C + name.Length));
+                info.AddRange(name); info.Add(0);
+                return lnk.Concat(info).ToArray();
+            }
+            var accented = @"C:\Users\Ľubo\Môj program\štart.exe";
+            var central = Link(accented, 1250);
+            Check(Purgia.Core.SystemTools.Leftovers.ShortcutTarget(central, System.Text.Encoding.GetEncoding(1250)) == accented
+                  && Purgia.Core.SystemTools.Leftovers.ShortcutTarget(Link(@"C:\Users\?ubo\x.exe", 1250)) is null,
+                "uninstall: shortcut to a path with accents, and one whose path was not kept whole");
+            var gone = Path.Combine(ur, "gone");
+            Directory.CreateDirectory(gone);
+            bool here = !Purgia.Core.SystemTools.Leftovers.IsGone(gone);
+            Directory.Delete(gone);
+            Check(here && Purgia.Core.SystemTools.Leftovers.IsGone(gone) && Purgia.Core.SystemTools.Leftovers.IsGone(Path.Combine(gone, "deeper", "x.exe"))
+                  && (!OperatingSystem.IsWindows() || !Purgia.Core.SystemTools.Leftovers.IsGone(@"\\nowhere\share\x.exe")),
+                "uninstall: only what is surely deleted counts as gone");
+
+            var fooview = new Purgia.Core.SystemTools.LeftoverTarget { Name = "Fooview" };
+            Purgia.Core.SystemTools.LeftoverConfidence Service(string name, string image) =>
+                Purgia.Core.SystemTools.Leftovers.TracedService(fooview, new() { Kind = Purgia.Core.SystemTools.LeftoverKind.Service, Path = name }, image).Confidence;
+            Check(Service("FooviewSvc", "\"C:\\Tools\\foo.exe\" -s") == Purgia.Core.SystemTools.LeftoverConfidence.High
+                  && Service("Vivaldi", @"C:\Tools\v.exe") == Purgia.Core.SystemTools.LeftoverConfidence.Medium
+                  && Service("FooviewDrv", @"\SystemRoot\System32\drivers\foo.sys") == Purgia.Core.SystemTools.LeftoverConfidence.Medium
+                  && Service("FooviewDrv", @"system32\drivers\foo.sys") == Purgia.Core.SystemTools.LeftoverConfidence.Medium,
+                "uninstall: tracked services are offered, those with a file in Windows not ticked");
+            var notepad = Purgia.Core.SystemTools.Leftovers.NameKeys("Notepad++ (64-bit x64)", "Notepad++ Team");
+            Check(!Purgia.Core.SystemTools.Leftovers.IsNamedLike("Notepad", notepad, true, "Notepad++ Team") && Purgia.Core.SystemTools.Leftovers.IsNamedLike("Notepad++", notepad, false, "Notepad++ Team")
+                  && Purgia.Core.SystemTools.Leftovers.IsNamedLike("Teams", ["teams"], true, "Microsoft Corporation"),
+                "uninstall: settings of Windows are not leftovers of a program with a similar name");
 
             var before = new Purgia.Core.SystemTools.InstallTracer.Snapshot();
             var after = new Purgia.Core.SystemTools.InstallTracer.Snapshot();
@@ -164,11 +206,15 @@ static class UninstallTests
             File.WriteAllText(Path.Combine(ad1, "_locales", "en", "messages.json"), """{"appName":{"message":"Nice Helper"}}""");
             Ext(b, "0.9_0", """{"name":"Coupon Finder","version":"0.9","host_permissions":["<all_urls>"]}""");
             Ext(c, "1.0", """{"name":"Hidden Component","version":"1.0"}""");
-            File.WriteAllText(Path.Combine(cud, "Preferences"), """{"profile":{"name":"Work"},"extensions":{"settings":{"BBB":{"state":0,"location":4},"CCC":{"location":5}}}}""".Replace("BBB", b).Replace("CCC", c));
+            var unpacked = Path.Combine(Root, "chromium", "my extension");
+            Directory.CreateDirectory(unpacked);
+            File.WriteAllText(Path.Combine(unpacked, "manifest.json"), """{"name":"From a folder","version":"2","update_url":"https://clients2.google.com/service/update2/crx"}""");
+            File.WriteAllText(Path.Combine(cud, "Preferences"), """{"profile":{"name":"Work"},"extensions":{"settings":{"BBB":{"state":0,"location":4},"CCC":{"location":5},"DDD":{"location":4,"path":DIR},"EEE":{"location":4,"path":"gone"}}}}"""
+                .Replace("BBB", b).Replace("CCC", c).Replace("DDD", new string('d', 32)).Replace("EEE", new string('e', 32)).Replace("DIR", System.Text.Json.JsonSerializer.Serialize(unpacked)));
             var exts = Purgia.Core.SystemTools.BrowserExtensions.ReadChromiumProfile(new("Chrome", Path.GetDirectoryName(cud)!, "", "chrome"), cud);
-            Check(exts.Count == 2 && exts.Any(e => e.Name == "Nice Helper" && e.Enabled && !e.OutsideStore && !e.AllSites && e.Profile == "Work")
+            Check(exts.Count == 3 && exts.Any(e => e.Name == "From a folder" && e.OutsideStore && e.Folder == unpacked) && exts.Any(e => e.Name == "Nice Helper" && e.Enabled && !e.OutsideStore && !e.AllSites && e.Profile == "Work")
                   && exts.Any(e => e.Name == "Coupon Finder" && !e.Enabled && e.OutsideStore && e.AllSites && e.PageUrl == $"chrome://extensions/?id={b}"),
-                "browser extensions: Chromium names, state, store origin and all-sites access; components hidden");
+                "browser extensions: Chromium names, state, store origin and all-sites access, loaded from a folder; components hidden");
 
             var ffp = Path.Combine(Root, "ff", "abcd.default-release");
             Directory.CreateDirectory(ffp);

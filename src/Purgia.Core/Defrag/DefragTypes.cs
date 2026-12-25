@@ -52,6 +52,10 @@ public sealed class DefragRunResult
     public long LargestFreeAfter { get; set; }
     public int ClusterSize { get; set; }
     public List<string> Errors { get; } = new();
+
+    /// <summary>After a cancel or an error: what was moved stays moved</summary>
+    public string Until() => Candidates + MovedToEnd + MovedForFreeSpace == 0 ? "" : $"Stopped. Until then: defragmented {Defragmented:N0} of {Candidates:N0} files" +
+        (MovedToEnd > 0 ? $", {MovedToEnd:N0} large files moved to the end" : "") + (MovedForFreeSpace > 0 ? $", {MovedForFreeSpace:N0} files moved to the start" : "");
 }
 
 /// <summary>Volume allocation bitmap condensed into map cells</summary>

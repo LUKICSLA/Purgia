@@ -34,6 +34,7 @@ public static partial class Leftovers
             all.AddRange(await Guarded(() => FindRegistry(t, folders), "registry", ct));
             onLine?.Invoke("Looking for services and scheduled tasks");
             all.AddRange(await Guarded(() => FindServices(folders), "services", ct));
+            all.AddRange(await Guarded(() => FindTracedServices(t), "tracked services", ct));
             all.AddRange(await FindTasksAsync(t, folders, ct));
             if (depth == ScanDepth.Deep)
             {
@@ -192,6 +193,32 @@ public static partial class Leftovers
                 result.Add(new Leftover { Kind = LeftoverKind.Service, Path = name, Confidence = owner.Confidence, Reason = $"Service of the program ({k?.GetValue("DisplayName") ?? name})" });
         }
         return result;
+    }
+
+    /// <summary>Services the installation added, wherever their files are</summary>
+    private static List<Leftover> FindTracedServices(LeftoverTarget t)
+    {
+        var result = new List<Leftover>();
+        foreach (var item in t.Trace?.Items ?? new())
+        {
+            if (item.Kind != LeftoverKind.Service || item.Path.Length == 0 || item.Path.Contains('\\')) continue;
+            using var k = Open($@"HKLM\SYSTEM\CurrentControlSet\Services\{item.Path}");
+            if (k is not null) result.Add(TracedService(t, item, k.GetValue("ImagePath")?.ToString() ?? ""));
+        }
+        return result;
+    }
+
+    /// <summary>A service is not backed up, and one with its file in Windows can be a driver other programs use too: the user decides</summary>
+    internal static Leftover TracedService(LeftoverTarget t, TraceItem item, string imagePath)
+    {
+        var image = Environment.ExpandEnvironmentVariables(imagePath).Trim('"', ' ');
+        if (image.StartsWith(@"\??\", StringComparison.Ordinal)) image = image[4..];
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        bool inWindows = image.Length == 0 || image.StartsWith(@"\SystemRoot\", StringComparison.OrdinalIgnoreCase) || image.StartsWith(@"system32\", StringComparison.OrdinalIgnoreCase)
+            || windows.Length > 0 && image.StartsWith(windows + "\\", StringComparison.OrdinalIgnoreCase);
+        return inWindows
+            ? new Leftover { Kind = item.Kind, Path = item.Path, Confidence = LeftoverConfidence.Medium, Reason = "Service added by the installation (tracked), its file is in the Windows folder" }
+            : Traced(t, item);
     }
 
     private const string TasksScript = """

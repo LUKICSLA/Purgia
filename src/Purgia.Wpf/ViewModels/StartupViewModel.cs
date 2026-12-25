@@ -44,10 +44,10 @@ public sealed class StartupRowVm : ObservableObject
 
 public sealed class StartupTaskRowVm : ObservableObject
 {
-    public StartupTaskRowVm(StartupTask task, Func<StartupTaskRowVm, Task> toggle)
+    public StartupTaskRowVm(StartupTask task, Func<StartupTaskRowVm, Task> toggle, Func<bool> canToggle)
     {
         Task = task;
-        ToggleCommand = new AsyncCommand(() => toggle(this));
+        ToggleCommand = new AsyncCommand(() => toggle(this), canToggle);
     }
 
     public StartupTask Task { get; }
@@ -154,7 +154,7 @@ public sealed class StartupViewModel : PageViewModel
             LiveLog.Section("Scheduled tasks at sign-in / startup");
             var list = await StartupTasks.ListAsync(ct);
             Tasks.Clear();
-            foreach (var t in list) Tasks.Add(new StartupTaskRowVm(t, ToggleTaskAsync));
+            foreach (var t in list) Tasks.Add(new StartupTaskRowVm(t, ToggleTaskAsync, () => IsIdle));
             TasksSummary = $"{list.Count} tasks · enabled {list.Count(t => t.Enabled)} (Microsoft system tasks are not shown)";
             LiveLog.Done(TasksSummary);
             StatusText = "";

@@ -153,7 +153,7 @@ public static partial class Leftovers
                 if (k is null) continue;
                 var paths = new List<string>();
                 Collect(k, paths, depth: 0);
-                if (paths.Count > 0 && paths.All(p => !File.Exists(p) && !Directory.Exists(p)))
+                if (paths.Count > 0 && paths.All(IsGone))
                     result.Add(new Leftover
                     {
                         Kind = LeftoverKind.RegistryKey, Path = $"{prefix}\\{software}\\{name}", Confidence = LeftoverConfidence.Medium,
@@ -200,7 +200,7 @@ public static partial class Leftovers
                 ct.ThrowIfCancellationRequested();
                 string? target;
                 try { target = ShortcutTarget(File.ReadAllBytes(lnk)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
-                if (target is null || PathIn(target) is null || File.Exists(target) || Directory.Exists(target)) continue;
+                if (target is null || PathIn(target) is null || !IsGone(target)) continue;
                 result.Add(new Leftover { Kind = LeftoverKind.File, Path = lnk, Confidence = LeftoverConfidence.High, Reason = $"Broken shortcut to {target}" });
             }
         }

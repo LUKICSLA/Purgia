@@ -99,6 +99,7 @@ internal static class TourContent
             [
                 new(m.Health, "State, temperature and speed of the disks"),
                 new(m.SurfaceScan, "Looks for bad sectors and the files on them"),
+                new(m.MbrRescue, "Backs up the start of a disk and brings lost partitions back"),
                 new(m.Defrag, "Puts files on hard drives back together"),
                 new(m.Tools, "Deeper Windows cleanup, hibernation, restore points"),
             ],

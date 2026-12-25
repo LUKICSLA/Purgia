@@ -12,6 +12,23 @@ public partial class MemoryCleaner
         lock (_sync) ScanCore();
     }
 
+    /// <summary>A process counts as idle after this many measurements without CPU use; the first one is only the starting point</summary>
+    private const int IdleScans = 3;
+    private volatile int _scans;
+
+    /// <summary>Until then every process looks busy, so there is nothing to choose from</summary>
+    public bool KnowsIdle => !GuardEnabled || _scans > IdleScans;
+
+    /// <summary>Watches the processes until the idle ones can be told; a few seconds, nothing when it is known already</summary>
+    public async Task WatchAsync(CancellationToken ct)
+    {
+        while (!KnowsIdle)
+        {
+            await Task.Run(Scan, ct);
+            if (!KnowsIdle) await Task.Delay(TimeSpan.FromSeconds(ScanIntervalSeconds), ct);
+        }
+    }
+
     private void ScanCore()
     {
         var seen = new HashSet<int>();
@@ -81,6 +98,7 @@ public partial class MemoryCleaner
             finally { p.Dispose(); }
         }
 
+        _scans++;
         foreach (var dead in _procs.Keys.Where(k => !seen.Contains(k)).ToList()) _procs.Remove(dead);
     }
 
@@ -104,7 +122,7 @@ public partial class MemoryCleaner
         else if (_quarantine.Contains(pi.Key)) pi.Reason = "quarantined (access error / stuck)";
         else if (pi.Foreground) pi.Reason = "active window";
         else if (!pi.CpuKnown) pi.Reason = "no access";
-        else if (GuardEnabled && (pi.Cpu >= 1.5 || pi.IdleTicks < 3)) pi.Reason = "busy (CPU)";
+        else if (GuardEnabled && (pi.Cpu >= 1.5 || pi.IdleTicks < IdleScans)) pi.Reason = "busy (CPU)";
         else if (GuardEnabled && grow > 4L << 20) pi.Reason = "allocating memory now";
 
         pi.State = pi.Reason.Length > 0 ? ProcState.Protected : pi.WorkingSet < SmallBytes ? ProcState.Small : ProcState.Candidate;

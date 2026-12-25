@@ -46,6 +46,53 @@ public sealed class NtfsVolume : RecoveryVolume
         var data = FindAttribute(rec0, 0x80, unnamedOnly: true) ?? throw new InvalidDataException("$MFT has no $DATA attribute.");
         _mftRuns = DecodeRuns(rec0, data.Offset);
         _mftSize = BinaryPrimitives.ReadInt64LittleEndian(rec0.AsSpan(data.Offset + 0x30));
+        if (!KnowsWholeMft && FindAttribute(rec0, 0x20, unnamedOnly: false) is { } list) AddMftPieces(rec0, list);
+    }
+
+    /// <summary>False = a part of the MFT is somewhere on the disk, but its place is not known</summary>
+    public bool KnowsWholeMft => _mftRuns.Sum(r => r.Length) * ClusterSize >= RecordCount * RecordSize;
+
+    /// <summary>The runs of a very fragmented MFT continue in other records, and the attribute list says in which.
+    /// Every such record lies in a part of the MFT that is known by then</summary>
+    private void AddMftPieces(byte[] rec0, AttrRef list)
+    {
+        byte[] entries;
+        if (list.NonResident)
+        {
+            long size = Math.Clamp(BinaryPrimitives.ReadInt64LittleEndian(rec0.AsSpan(list.Offset + 0x30)), 0, 1 << 20);
+            using var all = new MemoryStream();
+            foreach (var (lcn, length) in DecodeRuns(rec0, list.Offset))
+            {
+                if (lcn < 0 || all.Length >= size) break;
+                all.Write(ReadRaw(lcn * ClusterSize, (int)Math.Min(length * ClusterSize, size - all.Length)));
+            }
+            entries = all.ToArray();
+        }
+        else
+        {
+            int start = list.Offset + BinaryPrimitives.ReadUInt16LittleEndian(rec0.AsSpan(list.Offset + 0x14));
+            int length = BinaryPrimitives.ReadInt32LittleEndian(rec0.AsSpan(list.Offset + 0x10));
+            if (length <= 0 || start + length > rec0.Length) return;
+            entries = rec0.AsSpan(start, length).ToArray();
+        }
+
+        var pieces = new SortedDictionary<long, long>(); // first cluster of the piece -> record
+        for (int e = 0; e + 0x18 <= entries.Length;)
+        {
+            int length = BinaryPrimitives.ReadUInt16LittleEndian(entries.AsSpan(e + 4));
+            if (length < 0x18) break;
+            if (BinaryPrimitives.ReadUInt32LittleEndian(entries.AsSpan(e)) == 0x80 && entries[e + 6] == 0)
+                pieces[BinaryPrimitives.ReadInt64LittleEndian(entries.AsSpan(e + 8))] = BinaryPrimitives.ReadInt64LittleEndian(entries.AsSpan(e + 0x10)) & 0xFFFFFFFFFFFF;
+            e += length;
+        }
+        foreach (var (vcn, number) in pieces)
+        {
+            if (vcn == 0) continue; // in record 0
+            if (vcn != _mftRuns.Sum(r => r.Length) || ReadRecord(number) is not { } rec
+                || FindAttribute(rec, 0x80, unnamedOnly: true) is not { NonResident: true } data
+                || BinaryPrimitives.ReadInt64LittleEndian(rec.AsSpan(data.Offset + 0x10)) != vcn) return;
+            _mftRuns.AddRange(DecodeRuns(rec, data.Offset));
+        }
     }
 
     /// <summary>Where the MFT lies (LCN, clusters)</summary>
@@ -109,7 +156,7 @@ public sealed class NtfsVolume : RecoveryVolume
             if (lcn < 0) ms.Write(new byte[bytes]);
             else
                 for (long done = 0; done < bytes; done += 1 << 20)
-                    ms.Write(ReadRaw(lcn * ClusterSize + done, (int)Math.Min(1 << 20, bytes - done)));
+                    ms.Write(ReadAround(lcn * ClusterSize + done, (int)Math.Min(1 << 20, bytes - done)));
         }
         Bitmap = ms.ToArray();
     }
@@ -154,6 +201,7 @@ public sealed class NtfsVolume : RecoveryVolume
     public override List<DeletedFile> Scan(RecoveryProgress progress, CancellationToken ct, int maxResults = 250_000)
     {
         LiveLog.Section($"File recovery: reading the MFT ({RecordCount:N0} records, cluster {ClusterSize} B)");
+        if (!KnowsWholeMft) LiveLog.Warn("A part of the MFT was not found, so some deleted files are missing in the list. The deep scan does not need the MFT.");
         LoadBitmap();
         progress.RecordsTotal = RecordCount;
 
@@ -169,7 +217,7 @@ public sealed class NtfsVolume : RecoveryVolume
             {
                 ct.ThrowIfCancellationRequested();
                 int bytes = (int)Math.Min((long)chunkRecords * RecordSize, runBytes - pos);
-                byte[] chunk = lcn < 0 ? new byte[bytes] : ReadRaw(lcn * ClusterSize + pos, bytes);
+                byte[] chunk = lcn < 0 ? new byte[bytes] : ReadAround(lcn * ClusterSize + pos, bytes);
                 for (int o = 0; o + RecordSize <= bytes; o += RecordSize, recNo++)
                 {
                     if (recNo >= RecordCount) break;
@@ -184,6 +232,7 @@ public sealed class NtfsVolume : RecoveryVolume
             }
         }
 
+        WarnUnreadable();
         int merged = MergeAttributeLists(st);
 
         // paths and overwrite estimate

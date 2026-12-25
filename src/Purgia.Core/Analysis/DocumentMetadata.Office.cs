@@ -69,6 +69,17 @@ public static partial class DocumentMetadata
         foreach (var p in custom?.Descendants().Where(x => x.Name.LocalName == "property") ?? Enumerable.Empty<XElement>())
             Add(m, "Custom: " + (string?)p.Attribute("name"), p.Value, true);
 
+        // where it was saved last ("C:\\Users\\name\\...") and who has it reserved for writing
+        foreach (var part in zip.Entries.Where(en => IsWorkbook(en.FullName)).Select(en => en.FullName).ToList())
+        {
+            var book = Xml(zip, part);
+            Add(m, "Saved in", book?.Descendants().FirstOrDefault(x => x.Name.LocalName == "absPath")?.Attribute("url")?.Value ?? "", true);
+            Add(m, "Reserved by", book?.Descendants().FirstOrDefault(x => x.Name.LocalName == "fileSharing")?.Attribute("userName")?.Value ?? "", true);
+        }
+        foreach (var part in zip.Entries.Where(en => IsWordLinks(en.FullName)).Select(en => en.FullName).ToList())
+            foreach (var t in TemplateLinks(Xml(zip, part)))
+                Add(m, "Template path", t.Value, true);
+
         // people who commented or changed the document
         var authors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in zip.Entries.Where(en => en.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) && IsAuthorPart(en.FullName)))
@@ -95,6 +106,15 @@ public static partial class DocumentMetadata
         return n.StartsWith("word/") || n.StartsWith("xl/comments") || n.StartsWith("xl/threadedcomments") || n.StartsWith("xl/persons")
             || n == "ppt/commentauthors.xml" || n == "ppt/authors.xml" || n.StartsWith("ppt/comments/");
     }
+
+    private static bool IsWorkbook(string name) => name.StartsWith("xl/workbook", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsWordLinks(string name) => name.StartsWith("word/_rels/settings", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Links to the template with a folder in them; the plain name says nothing about the owner</summary>
+    private static List<XAttribute> TemplateLinks(XDocument? links) =>
+        links?.Descendants().Where(r => ((string?)r.Attribute("Type") ?? "").EndsWith("/attachedTemplate", StringComparison.Ordinal))
+            .Select(r => r.Attribute("Target")).OfType<XAttribute>().Where(t => t.Value.IndexOfAny(['/', '\\']) >= 0).ToList() ?? [];
 
     /// <summary>New content for an entry, null = keep, empty array = remove the entry</summary>
     private static byte[]? CleanOffice(string name, Func<byte[]> read)
@@ -124,6 +144,27 @@ public static partial class DocumentMetadata
             var d = Parse(read());
             foreach (var r in d.Root!.Elements().Where(r => ((string?)r.Attribute("Target") ?? "").Contains("thumbnail", StringComparison.OrdinalIgnoreCase)).ToList()) r.Remove();
             return Save(d);
+        }
+        if (IsWorkbook(name))
+        {
+            var d = Parse(read(), LoadOptions.PreserveWhitespace);
+            bool changed = false;
+            foreach (var path in d.Descendants().Where(x => x.Name.LocalName == "absPath").ToList())
+            {
+                // it is alone in a block for newer versions of Excel, which must not stay empty
+                var block = path.Ancestors().FirstOrDefault(x => x.Name.LocalName == "AlternateContent");
+                (block is not null && block.Descendants().All(x => x == path || x.Name.LocalName is "Choice" or "Fallback") ? block : path).Remove();
+                changed = true;
+            }
+            foreach (var user in d.Descendants().Where(x => x.Name.LocalName == "fileSharing").Attributes("userName").ToList()) { user.Remove(); changed = true; }
+            return changed ? Save(d) : null;
+        }
+        if (IsWordLinks(name))
+        {
+            var d = Parse(read());
+            var links = TemplateLinks(d);
+            foreach (var t in links) t.Value = "Normal.dotm"; // the document refers to the link, so it has to lead somewhere
+            return links.Count > 0 ? Save(d) : null;
         }
         if (n.EndsWith(".xml") && IsAuthorPart(name))
         {
@@ -212,17 +253,29 @@ public static partial class DocumentMetadata
         foreach (var u in meta?.Descendants().Where(x => x.Name.LocalName == "user-defined") ?? Enumerable.Empty<XElement>())
             Add(m, "Custom: " + u.Attributes().FirstOrDefault(a => a.Name.LocalName == "name")?.Value, u.Value, true);
         var authors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var initials = new HashSet<string>(StringComparer.Ordinal);
         foreach (var part in new[] { "content.xml", "styles.xml" })
         {
             var d = Xml(zip, part);
             foreach (var c in d?.Descendants().Where(x => x.Name.LocalName == "creator" && x.Parent?.Name.LocalName is "annotation" or "changed-region" or "change-info") ?? Enumerable.Empty<XElement>())
                 if (c.Value.Trim().Length > 0) authors.Add(c.Value.Trim());
+            foreach (var i in d?.Descendants().Where(x => IsInitials(x) && x.Value.Trim() is not ("" or "A")) ?? [])
+                initials.Add(i.Value.Trim());
         }
         authors.Remove("Author");
         if (authors.Count > 0) Add(m, "Comment and change authors", string.Join(", ", authors.Take(8)), true);
+        if (initials.Count > 0) Add(m, "Comment initials", string.Join(", ", initials.Take(8)), true);
+        Add(m, "Printer", PrinterItems(Xml(zip, "settings.xml")).FirstOrDefault(x => x.Attributes().Any(a => a.Value == "PrinterName"))?.Value ?? "", false);
         if (zip.GetEntry("META-INF/documentsignatures.xml") is not null) m.MarkSigned();
         if (zip.GetEntry("Thumbnails/thumbnail.png") is not null) m.Warnings.Add("Contains a preview picture of the first page");
     }
+
+    private static bool IsInitials(XElement x) => x.Name.LocalName is "creator-initials" or "sender-initials";
+
+    /// <summary>Name and settings of the printer the document was last set up for</summary>
+    private static List<XElement> PrinterItems(XDocument? settings) =>
+        settings?.Descendants().Where(x => x.Name.LocalName == "config-item" && x.Value.Length > 0
+            && x.Attributes().Any(a => a.Name.LocalName == "name" && a.Value is "PrinterName" or "PrinterSetup")).ToList() ?? [];
 
     private static byte[]? CleanOdf(string name, Func<byte[]> read)
     {
@@ -242,15 +295,24 @@ public static partial class DocumentMetadata
             foreach (var t in thumbs) t.Remove();
             return Save(d);
         }
+        if (name == "settings.xml")
+        {
+            var d = Parse(read(), LoadOptions.PreserveWhitespace);
+            var printer = PrinterItems(d);
+            foreach (var x in printer) x.Value = "";
+            return printer.Count > 0 ? Save(d) : null;
+        }
         if (name is "content.xml" or "styles.xml")
         {
             var bytes = read();
             var text = Encoding.UTF8.GetString(bytes);
-            if (!text.Contains("dc:creator", StringComparison.Ordinal)) return null;
+            if (!text.Contains("dc:creator", StringComparison.Ordinal) && !text.Contains("-initials", StringComparison.Ordinal)) return null;
             var d = Parse(bytes, LoadOptions.PreserveWhitespace);
             bool changed = false;
             foreach (var c in d.Descendants().Where(x => x.Name.LocalName == "creator" && x.Parent?.Name.LocalName is "annotation" or "changed-region" or "change-info").ToList())
                 if (c.Value != "Author") { c.Value = "Author"; changed = true; }
+            foreach (var i in d.Descendants().Where(IsInitials).ToList())
+                if (i.Value is not ("" or "A")) { i.Value = "A"; changed = true; }
             return changed ? Save(d) : null;
         }
         return null;

@@ -201,7 +201,7 @@ The picture is never re-encoded, so its quality stays exactly the same.
 
 ## Documents and pictures
 
-Checks **PDF, Word, Excel, PowerPoint (also 97-2003), OpenDocument, Visio, Outlook messages, PNG and WebP** for author, last saved by, company, manager, **comment and tracked-change authors**, custom fields, embedded previews and the software used. PDFs are also checked for hidden JavaScript, attached files and earlier saved versions. When a PDF has metadata Purgia cannot read or clean, it says so.
+Checks **PDF, Word, Excel, PowerPoint (also 97-2003), OpenDocument, Visio, Outlook messages, PNG and WebP** for author, last saved by, company, manager, **comment and tracked-change authors**, custom fields, the folder or template path saved inside, embedded previews and the software used. PDFs are also checked for hidden JavaScript, attached files and earlier saved versions. When a PDF has metadata Purgia cannot read or clean, it says so.
 
 Select a file to see its metadata – red means it names a person, a company or a place. **Remove personal metadata** cleans the file without touching the text, tables, pictures or formatting and keeps the file date. **Digitally signed** files are not checked for you: any change makes the signature invalid.
 """),

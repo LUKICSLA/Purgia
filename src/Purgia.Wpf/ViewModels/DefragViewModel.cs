@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
 using Purgia.Core.Defrag;
+using Purgia.Core.Recovery;
 using Purgia.Core.SystemTools;
 using Purgia.Core.Util;
 using Purgia.Wpf.Mvvm;
@@ -130,25 +131,40 @@ public sealed class DefragViewModel : PageViewModel
             3 => "pack files towards the start of the drive to merge free space",
             _ => "move files over 1 GB (videos, disk images, game archives) to the end of the drive",
         };
-        if (!Dialogs.Confirm($"Purgia will {what} on {_drive}.\n\nIt may take a long time; the PC can be used meanwhile and the operation can be cancelled at any time. Files opened exclusively by running programs are skipped.\n\nContinue?", "Defragment drive"))
+        int? restorePoints = _format == "NTFS" ? null : 0; // other file systems have none
+        if (restorePoints is null)
+        {
+            bool cancelled = true;
+            await RunBusyAsync("Looking for restore points…", async ct =>
+            {
+                try { restorePoints = (await ShadowCopies.ListAsync(ct)).Count(s => s.Drive.Equals(_drive, StringComparison.OrdinalIgnoreCase)); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { Log.Write("DEFRAG restore points not listed: " + ex.Message); }
+                cancelled = false;
+            });
+            if (cancelled) return;
+            StatusText = "";
+        }
+        if (!Dialogs.Confirm($"Purgia will {what} on {_drive}.\n\n{Defragmenter.SideEffects(restorePoints)}\n\nIt may take a long time; the PC can be used meanwhile and the operation can be cancelled at any time. Files opened exclusively by running programs are skipped.\n\nContinue?", "Defragment drive"))
             return;
 
-        DefragRunResult? result = null;
+        var result = new DefragRunResult();
         int moved = 0;
+        bool finished = false;
+        void Moved(int files) => moved = files;
         Files.Clear();
         await RunBusyAsync($"Defragmenting {_drive}…", async ct =>
         {
             var progress = new SyncProgress<string>(p => _live = p);
             if (mode == 4)
             {
-                moved = await Task.Run(() => Defragmenter.MoveLargeFilesToEnd(_drive, new DefragOptions().MaxConsolidateFileSize, progress, ct), ct);
+                moved = await Task.Run(() => Defragmenter.MoveLargeFilesToEnd(_drive, new DefragOptions().MaxConsolidateFileSize, progress, ct, Moved), ct);
                 Summary = $"Moved {moved:N0} large files to the end of the drive";
             }
             else if (mode == 3)
             {
                 var (bits, clusters) = await Task.Run(() => Defragmenter.ReadVolumeBitmap(_drive), ct);
                 long before = Defragmenter.LargestFreeRun(bits, clusters);
-                moved = await Task.Run(() => Defragmenter.ConsolidateFreeSpace(_drive, new DefragOptions().MaxConsolidateFileSize, progress, ct), ct);
+                moved = await Task.Run(() => Defragmenter.ConsolidateFreeSpace(_drive, new DefragOptions().MaxConsolidateFileSize, progress, ct, Moved), ct);
                 (bits, clusters) = await Task.Run(() => Defragmenter.ReadVolumeBitmap(_drive), ct);
                 long after = Defragmenter.LargestFreeRun(bits, clusters);
                 int cs = Defragmenter.GetClusterSize(_drive, clusters);
@@ -157,16 +173,18 @@ public sealed class DefragViewModel : PageViewModel
             else
             {
                 var options = mode switch { 0 => DefragOptions.Quick, 1 => DefragOptions.Full, _ => DefragOptions.Layout };
-                result = await Task.Run(() => Defragmenter.DefragmentDrive(_drive, options, progress, ct), ct);
+                await Task.Run(() => Defragmenter.DefragmentDrive(_drive, options, progress, ct, result), ct);
                 Summary = $"Defragmented {result.Defragmented:N0} of {result.Candidates:N0} files · fragments {result.FragmentsBefore:N0} → {result.FragmentsAfter:N0}" +
                           (options.MoveLargeToEnd ? $" · {result.MovedToEnd:N0} large files to the end" : "") +
                           (options.ConsolidateFreeSpace ? $" · moved {result.MovedForFreeSpace:N0} files" : "") +
                           $" · largest free block {ByteSize.Format(result.LargestFreeBefore * result.ClusterSize)} → {ByteSize.Format(result.LargestFreeAfter * result.ClusterSize)}";
             }
             StatusText = "Defragmentation finished.";
+            finished = true;
         }, () => _live);
 
-        if (result is { Failed: > 0 } r)
+        if (!finished) Summary = mode >= 3 ? $"Stopped. Until then: moved {moved:N0} files" : result.Until();
+        if (finished && result is { Failed: > 0 } r)
             Dialogs.Info($"Not moved: {r.Failed:N0} files.\n\n" + string.Join("\n", r.Errors.Take(8)) +
                          (r.Failed > 8 ? $"\n… and {r.Failed - 8:N0} more" : "") +
                          "\n\nFiles opened by running programs (with an exclusive lock) cannot be moved – close the program and try again.");
@@ -326,6 +344,7 @@ public sealed class DefragViewModel : PageViewModel
         await RunBusyAsync("Defragmenting files…", async ct =>
         {
             LiveLog.Section($"Defragmenting {rows.Count} files");
+            var map = new FreeSpaceMap();
             foreach (var r in rows)
             {
                 ct.ThrowIfCancellationRequested();
@@ -334,7 +353,7 @@ public sealed class DefragViewModel : PageViewModel
                 try
                 {
                     int before = r.Fragments;
-                    int after = await Task.Run(() => Defragmenter.DefragmentFile(r.Path, ct), ct);
+                    int after = await Task.Run(() => Defragmenter.DefragmentFile(r.Path, ct, map), ct);
                     r.Fragments = after;
                     r.State = after <= 1 ? "✓ Contiguous" : $"{after} fragments";
                     r.IsChecked = after > 1;

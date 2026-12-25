@@ -18,7 +18,7 @@ Brings back deleted files from hard drives, SSDs, USB sticks and memory cards �
 2. If the files are not there (formatted drive, long ago), run **Deep scan**. It searches the free space for files by their content (file carving) and reassembles fragmented files. It takes longer and the names are lost, but it finds photos, documents, videos, archives, camera RAW files and much more. If you cancel it or the drive disconnects, the files found until then stay in the list.
 3. Use the filters, **Search content** (keeps only files containing a text) and **Preview** to find what you need.
 4. **Check integrity** shows which files will open correctly. **Chance** estimates how well a file can be recovered.
-5. **Recover selected…** to a folder on another drive. **Keep folder structure** keeps the original folders; modification times are kept.
+5. **Recover selected…** to a folder on another drive. **Keep folder structure** keeps the original folders; modification times are kept. Places a failing disk cannot read are filled with zeros, and Purgia says how many files are incomplete.
 
 **Repair damaged** fixes a cut-off JPEG, re-encodes a cut-off PNG and rebuilds a DOCX/XLSX/PPTX/ODT/ZIP from its intact parts – the repaired copy is saved next to the recovered file.
 

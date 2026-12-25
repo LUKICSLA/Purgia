@@ -243,7 +243,7 @@ public static partial class Leftovers
         {
             if (--budget <= 0) return;
             ct.ThrowIfCancellationRequested();
-            if (depth > 1 && keys.Contains(Normalize(path[(path.LastIndexOf('\\') + 1)..])))
+            if (depth > 1 && IsNamedLike(path[(path.LastIndexOf('\\') + 1)..], keys, microsoft, t.Publisher))
             {
                 Key(path, LeftoverConfidence.Medium, "Settings named like the program (deep scan)");
                 return;
@@ -266,6 +266,10 @@ public static partial class Leftovers
         }
         return result;
     }
+
+    /// <summary>Below Software\Microsoft lie the settings of Windows: "Notepad" there is not a leftover of Notepad++</summary>
+    internal static bool IsNamedLike(string key, IReadOnlyCollection<string> names, bool belowMicrosoft, string publisher) =>
+        (!belowMicrosoft || Normalize(publisher).StartsWith("microsoft", StringComparison.Ordinal)) && names.Contains(Normalize(key));
 
     private static List<string> SafeValueNames(RegistryKey k)
     {

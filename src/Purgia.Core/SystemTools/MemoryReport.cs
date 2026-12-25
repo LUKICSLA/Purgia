@@ -39,12 +39,12 @@ public static class MemoryReport
 
     /// <param name="gain">Change of the free RAM in bytes</param>
     public static string Result(SweepResult r, long gain) =>
-        $"Done: {ByteSize.Format(r.FreedBytes + r.OwnFreed)} cleaned in {r.Trimmed} {(r.Trimmed == 1 ? "process" : "processes")}, " +
+        (r.Cancelled ? "Cancelled, the rest was skipped: " : "Done: ") + $"{ByteSize.Format(r.FreedBytes + r.OwnFreed)} cleaned in {r.Trimmed} {(r.Trimmed == 1 ? "process" : "processes")}, " +
         $"free RAM {(gain >= 0 ? "+" : "-")}{ByteSize.Format(Math.Abs(gain))}.";
 
     /// <summary>For the log file</summary>
     public static string LogLine(SweepResult r, long gain) =>
-        $"MEMORY clean: {r.Trimmed} processes, working sets {r.FreedBytes >> 20} MB, own {r.OwnFreed >> 20} MB, " +
+        $"MEMORY clean{(r.Cancelled ? " (cancelled)" : "")}: {r.Trimmed} processes, working sets {r.FreedBytes >> 20} MB, own {r.OwnFreed >> 20} MB, " +
         $"modified list {r.ModifiedInfo}, standby list {r.StandbyInfo}" +
         string.Concat(r.DeepResults.Select(d => $", {d.Name.ToLowerInvariant()} {d.Result}")) + $", free RAM {gain >> 20:+#;-#;0} MB";
 }

@@ -18,6 +18,7 @@ public partial class App : Application
 
     private static TrayMonitor? _tray;
     private static Mutex? _trayMutex;
+    private static EventWaitHandle? _trayExit;
 
     /// <summary>The settings as this process last read or wrote them; what differs from it was changed here</summary>
     private static AppSettings _stored = new();
@@ -330,8 +331,17 @@ public partial class App : Application
         _tray = new TrayMonitor(OpenUi);
 
         // another Purgia process (disabling in Settings) can stop the monitor
-        var exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, TrayMonitor.ExitEventName);
-        new Thread(() => { exitEvent.WaitOne(); Dispatcher.Invoke(() => Shutdown()); }) { IsBackground = true, Name = "Purgia.TrayExit" }.Start();
+        var exitEvent = _trayExit = new EventWaitHandle(false, EventResetMode.AutoReset, TrayMonitor.ExitEventName);
+        new Thread(() =>
+        {
+            using (exitEvent) exitEvent.WaitOne();
+            Dispatcher.Invoke(() =>
+            {
+                if (!IsTrayProcess) return; // only the icon was removed, the window stays
+                if (IsWorking) StopThisMonitor();
+                else Shutdown();
+            });
+        }) { IsBackground = true, Name = "Purgia.TrayExit" }.Start();
     }
 
     /// <summary>Shows the main window and optionally runs an action</summary>
@@ -371,12 +381,51 @@ public partial class App : Application
         }
         else if (IsTrayProcess)
         {
-            // monitor in this process - drop the icon, keep the window
-            _tray?.Dispose();
-            _tray = null;
-            Current.ShutdownMode = ShutdownMode.OnMainWindowClose;
+            StopThisMonitor();
         }
         else StopMonitor();
+    }
+
+    /// <summary>Monitor in this process: removes the icon. An open window stays, with whatever is in progress in it</summary>
+    public static void StopThisMonitor()
+    {
+        if (!IsTrayProcess) return;
+        if (Current.MainWindow is not MainWindow { IsVisible: true }) { Current.Shutdown(); return; }
+        _tray?.Dispose();
+        _tray = null;
+        // the monitor can be turned on again while the window is open: in a new process, which this one must not hold back
+        try { _trayMutex?.ReleaseMutex(); } catch (ApplicationException) { }
+        _trayMutex?.Dispose();
+        _trayMutex = null;
+        try { _trayExit?.Set(); } catch (ObjectDisposedException) { } // ends the waiting thread
+        _trayExit = null;
+        Current.ShutdownMode = ShutdownMode.OnMainWindowClose;
+    }
+
+    /// <summary>An operation is in progress in the window</summary>
+    public static bool IsWorking => Current.Windows.OfType<MainWindow>().Any(w => w.IsWorking);
+
+    /// <summary>Ends Purgia without a question; ask before, Windows ignores a "no" once the shutdown has started</summary>
+    public static async Task QuitAsync()
+    {
+        await StopWorkAsync();
+        Current.Shutdown();
+    }
+
+    /// <summary>Cancels what is in progress before Purgia ends another way than with <see cref="QuitAsync"/></summary>
+    public static Task StopWorkAsync() => Task.WhenAll(Current.Windows.OfType<MainWindow>().Select(w => w.StopWorkAsync()).ToList());
+
+    /// <summary>Purgia does not end after all</summary>
+    public static void ResumeWork()
+    {
+        foreach (var w in Current.Windows.OfType<MainWindow>()) w.ResumeWork();
+    }
+
+    /// <summary>Windows is about to restart or sign out. It then shows that Purgia is working and lets the user decide (see <see cref="WorkGuard"/>)</summary>
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        if (IsWorking) e.Cancel = true;
+        base.OnSessionEnding(e);
     }
 
     /// <summary>Asks the monitor in another process to exit</summary>

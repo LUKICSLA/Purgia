@@ -13,6 +13,7 @@ public sealed class FatVolume : RecoveryVolume
     private FatKind _kind;
     private long _fatOffset;
     private int _numFats;
+    private long _fatBytes;        // of one copy
     private long _rootDirOffset;   // FAT12/16 fixed root directory
     private int _rootDirBytes;
     private uint _rootCluster;     // FAT32 / exFAT
@@ -49,6 +50,7 @@ public sealed class FatVolume : RecoveryVolume
             TotalSectors = I64(b, 0x48);
             _fatOffset = (long)U32(b, 0x50) * BytesPerSector;
             _numFats = b[0x6E];
+            _fatBytes = (long)U32(b, 0x54) * BytesPerSector;
             DataOffset = (long)U32(b, 0x58) * BytesPerSector;
             TotalClusters = U32(b, 0x5C);
             _rootCluster = U32(b, 0x60);
@@ -74,6 +76,7 @@ public sealed class FatVolume : RecoveryVolume
             TotalClusters = (total - dataStart) / spc;
             _kind = TotalClusters < 4085 ? FatKind.Fat12 : TotalClusters < 65525 ? FatKind.Fat16 : FatKind.Fat32;
             _fatOffset = (long)reserved * BytesPerSector;
+            _fatBytes = fatSize * BytesPerSector;
             _rootDirOffset = (reserved + _numFats * fatSize) * (long)BytesPerSector;
             _rootDirBytes = rootSectors * BytesPerSector;
             _rootCluster = _kind == FatKind.Fat32 ? U32(b, 0x2C) : 0;
@@ -91,7 +94,12 @@ public sealed class FatVolume : RecoveryVolume
         int entryBytes = _kind switch { FatKind.Fat12 => 0, FatKind.Fat16 => 2, _ => 4 };
         long bytes = _kind == FatKind.Fat12 ? (entries * 3 + 1) / 2 : entries * entryBytes;
         if (bytes > 1L << 30) throw new InvalidDataException("The FAT is too large.");
-        var raw = ReadRaw(_fatOffset, (int)bytes);
+        var raw = ReadAround(_fatOffset, (int)bytes);
+        if (UnreadableBytes is > 0 and var lost && _numFats > 1) // the second copy of the table is there for this
+        {
+            var copy = ReadAround(_fatOffset + _fatBytes, (int)bytes);
+            if (UnreadableBytes - lost < lost) raw = copy;
+        }
         _fat = new uint[entries];
         for (long i = 0; i < entries; i++)
         {
@@ -106,6 +114,8 @@ public sealed class FatVolume : RecoveryVolume
             };
         }
     }
+
+    private byte[] ReadFolder(long lcn, int count) => ReadAround(ClusterOffset(lcn), count * ClusterSize);
 
     private bool IsEndOfChain(uint v) => _kind switch
     {
@@ -172,7 +182,7 @@ public sealed class FatVolume : RecoveryVolume
         var runs = chain is not null ? ToRuns(chain) : contiguousFallback ? ContiguousLayout(start - 2, clusters) : new();
         var ms = new MemoryStream();
         foreach (var (lcn, len) in runs)
-            if (lcn >= 0 && lcn + len <= TotalClusters) ms.Write(ReadClusters(lcn, (int)len));
+            if (lcn >= 0 && lcn + len <= TotalClusters) ms.Write(ReadFolder(lcn, (int)len));
         var all = ms.ToArray();
         return all.Length > length ? all.AsSpan(0, (int)length).ToArray() : all;
     }
@@ -183,7 +193,7 @@ public sealed class FatVolume : RecoveryVolume
         // a damaged chain must not fill the memory: exFAT allows 256 MB, FAT 2 MB
         var chain = Chain(start, Math.Clamp((256L << 20) / ClusterSize, 1, 65536)) ?? new List<long> { start };
         var ms = new MemoryStream();
-        foreach (var (lcn, len) in ToRuns(chain)) ms.Write(ReadClusters(lcn, (int)len));
+        foreach (var (lcn, len) in ToRuns(chain)) ms.Write(ReadFolder(lcn, (int)len));
         return ms.ToArray();
     }
 
@@ -211,10 +221,11 @@ public sealed class FatVolume : RecoveryVolume
             ScanExFatDirectory(ReadLiveDirectory(_rootCluster), "", 0, false);
         else
         {
-            var root = _kind == FatKind.Fat32 ? ReadLiveDirectory(_rootCluster) : ReadRaw(_rootDirOffset, _rootDirBytes);
+            var root = _kind == FatKind.Fat32 ? ReadLiveDirectory(_rootCluster) : ReadAround(_rootDirOffset, _rootDirBytes);
             ScanFatDirectory(root, "", 0, false);
         }
 
+        WarnUnreadable();
         foreach (var f in _found) Evaluate(f);
         LiveLog.Done($"Done: {_found.Count:N0} deleted files, {_found.Count(f => f.Chance == RecoveryChance.Excellent):N0} with an excellent chance of recovery");
         return _found;
@@ -283,7 +294,7 @@ public sealed class FatVolume : RecoveryVolume
         for (int i = 0; i < 256 && lcn + i < TotalClusters; i++)
         {
             if (IsClusterUsed(lcn + i)) break; // overwritten by something else
-            var c = ReadClusters(lcn + i, 1);
+            var c = ReadFolder(lcn + i, 1);
             if (i == 0 && !(c[0] == '.' && c[32] == '.' && c[33] == '.')) break; // must start with "." and ".."
             bool ok = true, end = false;
             for (int e = 0; e + 32 <= c.Length; e += 32)
@@ -334,6 +345,7 @@ public sealed class FatVolume : RecoveryVolume
 
             if (isDir)
             {
+                if (isDeleted && MayLackHighWord(hi)) cluster = PickFolderCluster(cluster);
                 if (!ValidCluster(cluster) || depth >= 32 || !_visitedDirs.Add(cluster)) continue;
                 var sub = deleted || parentDeleted ? ReadDeletedFatDirectory(cluster) : ReadLiveDirectory(cluster);
                 if (_progress is not null) _progress.RecordsDone++;
@@ -343,11 +355,28 @@ public sealed class FatVolume : RecoveryVolume
             }
             if (!isDeleted || size <= 0) continue;
 
-            if (_kind == FatKind.Fat32 && hi == 0 && TotalClusters + 2 > 0xFFFF)
+            if (MayLackHighWord(hi))
                 cluster = PickStartCluster(cluster, size, Path.GetExtension(name).TrimStart('.').ToLowerInvariant());
             var file = MakeFile(name, path, size, cluster, DosTime(U16(d, e + 0x18), U16(d, e + 0x16)), chain: null);
             Add(file);
         }
+    }
+
+    /// <summary>Windows clears the high half of the first cluster when it deletes something on FAT32</summary>
+    private bool MayLackHighWord(ushort high) => _kind == FatKind.Fat32 && high == 0 && TotalClusters + 2 > 0xFFFF;
+
+    /// <summary>The first entry of a folder, ".", still holds its whole cluster number</summary>
+    private uint PickFolderCluster(uint low)
+    {
+        for (uint h = 0; ((long)h << 16) < TotalClusters + 2; h++)
+        {
+            uint c = low | (h << 16);
+            if (!ValidCluster(c) || IsClusterUsed(c - 2)) continue;
+            var d = ReadFolder(c - 2, 1);
+            if (d[0] == '.' && d[1] == ' ' && (d[11] & 0x10) != 0 && d[32] == '.' && d[33] == '.'
+                && (U16(d, 0x1A) | (uint)U16(d, 0x14) << 16) == c) return c;
+        }
+        return low;
     }
 
     /// <summary>FAT32 high word cleared by Windows: try all, pick the matching content</summary>
@@ -359,7 +388,7 @@ public sealed class FatVolume : RecoveryVolume
         {
             uint c = low | (h << 16);
             if (!ValidCluster(c) || IsClusterUsed(c - 2)) continue;
-            var head = ReadClusters(c - 2, 1);
+            var head = ReadFolder(c - 2, 1);
             int score = 0;
             if (CarveFormats.LooksLikeHeader(head.AsSpan(0, Math.Min(32, head.Length))))
             {
@@ -477,7 +506,7 @@ public sealed class FatVolume : RecoveryVolume
     {
         long clusters = Math.Max(1, (length + ClusterSize - 1) / ClusterSize);
         if (start - 2 + clusters > TotalClusters) return Array.Empty<byte>();
-        var b = ReadRaw(ClusterOffset(start - 2), (int)Math.Min(length, int.MaxValue));
+        var b = ReadAround(ClusterOffset(start - 2), (int)Math.Min(length, int.MaxValue));
         return b;
     }
 }

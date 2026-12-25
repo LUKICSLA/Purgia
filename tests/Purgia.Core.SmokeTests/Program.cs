@@ -10,6 +10,9 @@ if (args is ["--defrag-task", var taskExe, var taskFile])
     return 0;
 }
 
+// for tools/test-mbr.ps1
+if (args is ["--mbr-disk", var mbrDisk]) return await MbrTests.OnVirtualDiskAsync(int.Parse(mbrDisk));
+
 Action[] groups =
 [
     FilesTests.Links,
@@ -52,6 +55,7 @@ Action[] groups =
     RecoveryTests.DamagedRecords,
     RecoveryTests.EmojiAndFolders,
     DocumentTests.Signed,
+    DocumentTests.Leftovers,
     DiskTests.WipeResults,
     JobTests.Recovery,
     JobTests.FilterAndPreview,
@@ -62,12 +66,17 @@ Action[] groups =
     UninstallTests.Extras,
     AppTests.TimeLeftText,
     DiskTests.SecureErase,
+    DiskTests.CloudFilesAndFreeMap,
     DocumentTests.Metadata,
     DriverTests.DriverStore,
     CleaningTests.Deep,
     SafeguardTests.Run,
     SystemTests.Memory,
     DiskTests.Surface,
+    MbrTests.States,
+    MbrTests.Repair,
+    MbrTests.Backups,
+    MbrTests.Safety,
 ];
 
 Log.Enabled = false;

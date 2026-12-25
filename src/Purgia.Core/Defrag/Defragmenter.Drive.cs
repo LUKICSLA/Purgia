@@ -100,8 +100,19 @@ public static partial class Defragmenter
         for (long c = Math.Max(0, from); c < Math.Min(clusters, from + count); c++) bits[c >> 3] |= (byte)(1 << (int)(c & 7));
     }
 
+    /// <summary>What moving files does besides: the user has to know it before</summary>
+    /// <param name="restorePoints">Restore points on the drive, null = not known</param>
+    public static string SideEffects(int? restorePoints) => "Moved files overwrite free space, so files deleted earlier can hardly be recovered afterwards." + restorePoints switch
+    {
+        0 => "",
+        null => " Restore points on this drive need more space while files are moved, and Windows may delete the older ones, together with the previous versions of files in them.",
+        1 => " This drive has 1 restore point. It needs more space while files are moved, and Windows may delete it, together with the previous versions of files in it.",
+        { } n => $" This drive has {n} restore points. They need more space while files are moved, and Windows may delete the older ones, together with the previous versions of files in them.",
+    };
+
     /// <summary>Packs files towards the start so free space forms one large block (admin)</summary>
-    public static int ConsolidateFreeSpace(string drive, long maxFileBytes, IProgress<string>? progress, CancellationToken ct)
+    /// <param name="onMoved">Number of files moved so far, also of use after a cancel</param>
+    public static int ConsolidateFreeSpace(string drive, long maxFileBytes, IProgress<string>? progress, CancellationToken ct, Action<int>? onMoved = null)
     {
         drive = drive[..2];
         LiveLog.Section($"Consolidating free space on {drive}");
@@ -146,6 +157,7 @@ public static partial class Defragmenter
                     ext = GetExtents(file).Where(e => e.Lcn >= 0).ToList();
                     files[id] = files[id] with { Start = ext.Count > 0 ? ext.Min(e => e.Lcn) : target };
                     movedInPass++;
+                    onMoved?.Invoke(moved + movedInPass);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception) { }
             }
@@ -159,7 +171,7 @@ public static partial class Defragmenter
     }
 
     /// <summary>Moves files of at least <paramref name="minFileBytes"/> to the end of the drive (admin); returns how many moved</summary>
-    public static int MoveLargeFilesToEnd(string drive, long minFileBytes, IProgress<string>? progress, CancellationToken ct)
+    public static int MoveLargeFilesToEnd(string drive, long minFileBytes, IProgress<string>? progress, CancellationToken ct, Action<int>? onMoved = null)
     {
         drive = drive[..2];
         LiveLog.Section($"Moving files over {ByteSize.Format(minFileBytes)} to the end of {drive}");
@@ -189,7 +201,7 @@ public static partial class Defragmenter
                 var ext = GetExtents(file).Where(e => e.Lcn >= 0).ToList();
                 // skip files that changed since the plan
                 if (ext.Count == 0 || ext.Min(e => e.Lcn) != files[id].Start || ext.Sum(e => e.Length) != files[id].Clusters) continue;
-                if (MoveExtentsTo(vol, file, ext, target, out _)) moved++;
+                if (MoveExtentsTo(vol, file, ext, target, out _)) onMoved?.Invoke(++moved);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception) { }
         }
@@ -205,10 +217,11 @@ public static partial class Defragmenter
     }
 
     /// <summary>Defragments every fragmented file on the drive, optionally consolidates free space (admin)</summary>
-    public static DefragRunResult DefragmentDrive(string drive, DefragOptions options, IProgress<string>? progress, CancellationToken ct)
+    /// <param name="into">Filled as it goes, so the caller knows what was done before a cancel</param>
+    public static DefragRunResult DefragmentDrive(string drive, DefragOptions options, IProgress<string>? progress, CancellationToken ct, DefragRunResult? into = null)
     {
         drive = drive[..2];
-        var result = new DefragRunResult();
+        var result = into ?? new DefragRunResult();
         var (bits, clusters) = ReadVolumeBitmap(drive);
         result.ClusterSize = GetClusterSize(drive, clusters);
         result.LargestFreeBefore = LargestFreeRun(bits, clusters);
@@ -220,6 +233,7 @@ public static partial class Defragmenter
             .ToList();
         result.Candidates = todo.Count;
         LiveLog.Section($"Defragmenting {todo.Count:N0} files on {drive}");
+        var map = new FreeSpaceMap();
         foreach (var f in todo)
         {
             ct.ThrowIfCancellationRequested();
@@ -227,7 +241,7 @@ public static partial class Defragmenter
             result.FragmentsBefore += f.Fragments;
             try
             {
-                int after = DefragmentFile(f.Path, ct);
+                int after = DefragmentFile(f.Path, ct, map);
                 result.FragmentsAfter += after;
                 if (after < f.Fragments) result.Defragmented++;
             }
@@ -241,9 +255,9 @@ public static partial class Defragmenter
 
         // large files first leave the middle free, then the rest is packed to the start
         if (options.MoveLargeToEnd)
-            result.MovedToEnd = MoveLargeFilesToEnd(drive, options.MaxConsolidateFileSize, progress, ct);
+            result.MovedToEnd = MoveLargeFilesToEnd(drive, options.MaxConsolidateFileSize, progress, ct, n => result.MovedToEnd = n);
         if (options.ConsolidateFreeSpace)
-            result.MovedForFreeSpace = ConsolidateFreeSpace(drive, options.MaxConsolidateFileSize, progress, ct);
+            result.MovedForFreeSpace = ConsolidateFreeSpace(drive, options.MaxConsolidateFileSize, progress, ct, n => result.MovedForFreeSpace = n);
 
         (bits, clusters) = ReadVolumeBitmap(drive);
         result.LargestFreeAfter = LargestFreeRun(bits, clusters);

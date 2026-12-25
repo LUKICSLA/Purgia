@@ -17,6 +17,10 @@ static class DiskTests
         bmp[5] = 0x00;        // clusters 40-47 free
         Check(Defragmenter.FindFreeRun(bmp, 64, 4) == 18, "free run of 4 clusters");
         Check(Defragmenter.FindFreeRun(bmp, 64, 6) == 40, "free run of 6 clusters");
+        Check(!Defragmenter.SideEffects(0).Contains("estore point") && Defragmenter.SideEffects(null).Contains("Restore points") && Defragmenter.SideEffects(3).Contains("has 3 restore points"),
+            "defragmentation tells about restore points on the drive");
+        Check(new DefragRunResult().Until() == "" && new DefragRunResult { Candidates = 5, Defragmented = 2, MovedToEnd = 1 }.Until() is var until && until.Contains("2 of 5") && until.Contains("1 large"),
+            "a stopped defragmentation says what was moved until then");
         Check(Defragmenter.FindFreeRun(bmp, 64, 9) == -1, "not enough contiguous space");
         Check(Defragmenter.CountUsed(bmp, 0, 64) == 64 - 4 - 8 && Defragmenter.CountUsed(bmp, 17, 23) == 2, "counting allocated clusters");
         Check(Defragmenter.FreeRuns(bmp, 64).SequenceEqual(new (long, long)[] { (18, 4), (40, 8) }) && Defragmenter.LargestFreeRun(bmp, 64) == 8,
@@ -39,6 +43,9 @@ static class DiskTests
               "free space plan only moves files down and never onto their own clusters");
         Check(new[] { "NTFS", "FAT", "FAT32", "exFAT" }.All(Defragmenter.IsSupportedFormat) && !Defragmenter.IsSupportedFormat("ReFS") && !Defragmenter.IsSupportedFormat("CDFS"),
               "defragmentation supports NTFS, FAT32 and exFAT");
+        string[] boot = ["autocheck autochk *"], plan = [@"autocheck autochk /r \??\D:", "autocheck autochk *"];
+        Check(Purgia.Core.DiskTest.ChkdskRunner.IsPlanned("D:", boot, plan) && !Purgia.Core.DiskTest.ChkdskRunner.IsPlanned("D:", boot, boot)
+              && Purgia.Core.DiskTest.ChkdskRunner.IsPlanned("D:", plan, plan) && !Purgia.Core.DiskTest.ChkdskRunner.IsPlanned("E:", plan, plan), "chkdsk: a check planned for the next start is told from other questions");
         // 64 clusters: free 10-19 and 40-63; A at 0 (8), B at 20 (12), C at 33 (4)
         var ebits = new byte[8];
         Array.Fill(ebits, (byte)0xFF);
@@ -58,6 +65,50 @@ static class DiskTests
         Mk(P("shred", "secret.txt"), 5000, fill: 42);
         Check(Wiper.WipeFile(P("shred", "secret.txt"), WipeMethods.Get("random"), null, default, out var shredErr) && !File.Exists(P("shred", "secret.txt"))
               && Directory.GetFiles(P("shred")).Length == 0, "secure delete (overwrite, rename, delete) " + shredErr);
+    }
+
+    public static void CloudFilesAndFreeMap()
+    {
+        Console.WriteLine("Secure delete of cloud files, map of the free space:");
+        Check(Reparse.FromTag(0x9000001A) == ReparseKind.Cloud && Reparse.FromTag(0x9000601A) == ReparseKind.Cloud && Reparse.FromTag(0xA000000C) == ReparseKind.Link
+              && Reparse.FromTag(0xA0000003) == ReparseKind.Link && Reparse.FromTag(0x80000013) == ReparseKind.Other, "cloud files are told from links and junctions");
+
+        // a link plays the cloud file: whatever is overwritten shows in the file it leads to
+        string cloud = P("cloud", "OneDrive"), data = P("cloud", "data");
+        Mk(Path.Combine(data, "a.txt"), 5000, fill: 42); Mk(Path.Combine(data, "b.txt"), 5000, fill: 42); Mk(Path.Combine(data, "c.txt"), 5000, fill: 42);
+        Mk(Path.Combine(data, "sub", "d.txt"), 5000, fill: 42); Mk(Path.Combine(data, "elsewhere", "e.txt"), 5000, fill: 42);
+        Directory.CreateDirectory(cloud);
+        bool Same(params string[] p) => File.ReadAllBytes(Path.Combine([data, .. p])) is { Length: 5000 } b && b.All(x => x == 42);
+        try
+        {
+            File.CreateSymbolicLink(Path.Combine(cloud, "here.txt"), Path.Combine(data, "a.txt"));
+            File.CreateSymbolicLink(Path.Combine(cloud, "link.txt"), Path.Combine(data, "b.txt"));
+            File.CreateSymbolicLink(Path.Combine(cloud, "other.txt"), Path.Combine(data, "c.txt"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Console.WriteLine("  (links need Developer Mode, skipped)"); cloud = ""; }
+        if (cloud.Length > 0 && !OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(Path.Combine(cloud, "folder"), Path.Combine(data, "sub"));
+            Directory.CreateSymbolicLink(Path.Combine(cloud, "junction"), Path.Combine(data, "elsewhere"));
+            Reparse.TestTag = p => Path.GetFileName(p) switch { "here.txt" or "folder" => 0x9000001Au, "other.txt" => 0x80000013u, _ => 0xA000000Cu };
+            try
+            {
+                var all = Wiper.WipeFolder(cloud, WipeMethods.Get("random"), null, default, checkSafety: false);
+                Check(!Same("a.txt") && !File.Exists(Path.Combine(data, "sub", "d.txt")), "secure delete: a downloaded cloud file is overwritten, also in a cloud folder");
+                Check(Same("b.txt") && Same("elsewhere", "e.txt") && !File.Exists(Path.Combine(cloud, "link.txt")) && !Directory.Exists(Path.Combine(cloud, "junction")), "secure delete: links are removed, what they lead to stays");
+                Check(Same("c.txt") && all is { NotOverwritten: 1, Files: 3 } && WipeReport.NeedsAttention(all) && WipeReport.Files(all).Contains("not overwritten"), $"secure delete: says what was only deleted ({all.Files} files, {all.NotOverwritten} not overwritten)");
+            }
+            finally { Reparse.TestTag = null; }
+        }
+
+        var bits = new byte[8];
+        var map = new FreeSpaceMap();
+        map.Set("C:", bits, 64);
+        map.Use(3, 30);
+        bool exact = Enumerable.Range(0, 64).All(c => ((bits[c >> 3] >> (c & 7)) & 1) == (c is >= 3 and < 33 ? 1 : 0));
+        Check(exact && map.IsCurrent("c:") && !map.IsCurrent("D:") && map.Find(4, 0) == 33 && map.Find(3, 62) == 0, "map of the free space: ranges, search from a place and around");
+        map.Use(-5, 7); map.Use(60, 100);
+        Check(map.Find(4, 0) == 33 && map.Find(28, 0) == -1 && map.Find(27, 0) == 33, "map of the free space: ranges over the ends of the drive");
     }
 
     public static void SecureErase()
@@ -315,5 +366,26 @@ static class DiskTests
         Check(failed is { Failed: 1, Files: 0, VerifyFailed: false } && failed.Errors.Count == 1 && File.Exists(locked), "a file in use named \"read-back\" is a failure, not a failed check of the data");
         var done = Wiper.WipePaths(new[] { locked }, WipeMethods.Get("random"), null, default);
         Check(done is { Failed: 0, Files: 1, VerifyFailed: false, KeptElsewhere: 0 } && !File.Exists(locked), "and is erased once it is closed");
+
+        // folders excluded in Settings
+        string parent = P("wr", "parent"), keep = P("wr", "parent", "keep"), other = P("wr", "other");
+        Mk(Path.Combine(keep, "a.txt")); Mk(Path.Combine(parent, "b.txt")); Mk(Path.Combine(other, "c.txt"));
+        var kept = Wiper.WipePaths(new[] { parent, Path.Combine(keep, "a.txt"), other }, WipeMethods.Get("random"), null, default, new PathFilter(new[] { keep }));
+        Check(kept is { Files: 1, Failed: 2 } && kept.Errors.All(e => e.Contains("excluded in Settings")) && File.Exists(Path.Combine(keep, "a.txt")) && File.Exists(Path.Combine(parent, "b.txt")) && !Directory.Exists(other),
+            "an excluded folder is not erased, and neither is a folder with one inside");
+
+        // cancelled in the second file
+        string one = P("wr", "stop", "1.bin"), two = P("wr", "stop", "2.bin");
+        Mk(one, 1000); Mk(two, 40_000_000);
+        using var cancel = new CancellationTokenSource();
+        var progress = new WipeProgress();
+        var result = new WipeResult();
+        var erase = Task.Run(() => Wiper.WipePaths(new[] { one, two }, WipeMethods.Get("gutmann"), progress, cancel.Token, null, result));
+        SpinWait.SpinUntil(() => progress.Done > 8_000_000 || erase.IsCompleted, 60_000);
+        cancel.Cancel();
+        bool cancelled = false;
+        try { erase.GetAwaiter().GetResult(); } catch (OperationCanceledException) { cancelled = true; }
+        Check(cancelled && result is { Files: 1, Bytes: 1000 } && result.Interrupted == two && File.Exists(two) && !File.Exists(one), "a cancelled erase knows what it erased and which file it stopped in");
+        Check(WipeReport.Stopped("Cancelled.", result) is var text && text.StartsWith("Cancelled. Until then: Erased 1 files", StringComparison.Ordinal) && text.Contains("2.bin"), "and says it");
     }
 }

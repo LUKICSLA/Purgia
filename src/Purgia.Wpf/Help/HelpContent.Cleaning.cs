@@ -93,7 +93,7 @@ Finds registry entries that point to things that no longer exist, and removes th
 2. Review the findings and uncheck anything you want to keep.
 3. Click **Fix selected**.
 
-An entry is reported only when Purgia can **prove** that its target does not exist on a connected local drive – entries pointing to network or removable drives are left alone.
+An entry is reported only when Purgia can **prove** that its target does not exist on a connected local drive – entries pointing to network or removable drives are left alone. Right before the fix it checks again and skips what works again.
 
 ## Backups
 

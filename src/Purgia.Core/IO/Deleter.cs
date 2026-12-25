@@ -208,43 +208,28 @@ public static class Deleter
             return;
         }
         if (!Directory.Exists(dir)) return;
-        if (SafeWalker.IsReparseDirectory(dir))
+        if (Reparse.IsLinkedDirectory(dir))
         {
             // deletes only the link itself, not the target
             try { Directory.Delete(dir, false); result.DirsDeleted++; } catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { result.AddError($"{dir}: {ex.Message}"); }
             return;
         }
 
-        foreach (var f in SafeWalker.EnumerateFiles(dir, "*", true, ct))
-            TryDeleteFile(f.Path, f.Length, result);
-
-        // unlink reparse points inside (without deleting the target)
-        foreach (var link in FindReparseChildren(dir, ct))
+        var folders = new List<string>();
+        foreach (var (f, kind) in SafeWalker.EnumerateForDeletion(dir, folders, ct))
         {
-            try { if (Directory.Exists(link)) Directory.Delete(link, false); else File.Delete(link); }
-            catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { }
+            if (!f.IsDirectory && kind != ReparseKind.Link) TryDeleteFile(f.Path, Reparse.IsDownloaded(f.Attributes) ? f.Length : 0, result);
+            else // unlink it, without deleting the target
+                try { if (f.IsDirectory) Directory.Delete(f.Path, false); else File.Delete(f.Path); }
+                catch (Exception ex) when (SafeWalker.IsIoNoise(ex)) { }
         }
 
-        RemoveEmptyDirectories(dir, includeRoot: true, result, null, ct);
-    }
-
-    private static IEnumerable<string> FindReparseChildren(string root, CancellationToken ct)
-    {
-        var stack = new Stack<string>();
-        stack.Push(root);
-        while (stack.Count > 0)
+        foreach (var d in folders.OrderByDescending(d => d.Length))
         {
             ct.ThrowIfCancellationRequested();
-            var d = stack.Pop();
-            foreach (var e in SafeWalker.ReadDirectory(d, LinkOrFolder))
-            {
-                if (SafeWalker.IsReparsePoint(e.Attributes)) { yield return e.Path; continue; }
-                stack.Push(e.Path);
-            }
+            TryRemoveEmptyDir(d, default, null, result);
         }
     }
-
-    private static bool LinkOrFolder(ref System.IO.Enumeration.FileSystemEntry e) => e.IsDirectory || SafeWalker.IsReparsePoint(e.Attributes);
 
     // ---------------------------------------------------------------- Recycle Bin
 
@@ -399,8 +384,42 @@ public static class Deleter
             int error = Marshal.GetLastWin32Error();
             if (error is not (1 or 50 or 87)) return error;
             flags = 1; // FAT, exFAT and network drives know only the older way
-            return SetFileInformationByHandle(h, 4 /* FileDispositionInfo */, ref flags, 1) ? 0 : Marshal.GetLastWin32Error();
+            if (SetFileInformationByHandle(h, 4 /* FileDispositionInfo */, ref flags, 1)) return 0;
+            error = Marshal.GetLastWin32Error();
+            return error == 5 && DeleteReadOnly(h) ? 0 : error;
         }
+
+        /// <summary>The older way refuses read-only files. The same open file is changed, not whatever has its name now</summary>
+        private static bool DeleteReadOnly(Microsoft.Win32.SafeHandles.SafeFileHandle h)
+        {
+            const uint readOnly = 0x1, normal = 0x80;
+            uint size = (uint)Marshal.SizeOf<BasicInfo>();
+            if (!GetFileInformationByHandleEx(h, 0 /* FileBasicInfo */, out var info, size) || (info.Attributes & readOnly) == 0) return false;
+            using var change = ReOpenFile(h, 0x100 /* write attributes */, 7, 0x00200000 /* OPEN_REPARSE_POINT */);
+            if (change.IsInvalid) return false;
+            var writable = new BasicInfo { Attributes = (info.Attributes & ~readOnly) is var a and not 0 ? a : normal }; // times of 0 stay as they are
+            if (!SetFileInformationByHandle(change, 0, ref writable, size)) return false;
+            uint delete = 1;
+            if (SetFileInformationByHandle(h, 4, ref delete, 1)) return true;
+            SetFileInformationByHandle(change, 0, ref info, size); // it stays, so as it was
+            return false;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BasicInfo
+        {
+            public long Created, Accessed, Written, Changed;
+            public uint Attributes;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle h, int infoClass, ref BasicInfo info, uint size);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle h, int infoClass, out BasicInfo info, uint size);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern Microsoft.Win32.SafeHandles.SafeFileHandle ReOpenFile(Microsoft.Win32.SafeHandles.SafeFileHandle h, uint access, uint share, uint flags);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool SetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle h, int infoClass, ref uint info, uint size);

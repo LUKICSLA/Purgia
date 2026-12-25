@@ -385,6 +385,11 @@ public sealed class SurfaceScanViewModel : PageViewModel
             return;
         }
         if (!EnsureAdmin("The file system check")) return;
+        if (ChkdskRunner.IsRepairing(drive))
+        {
+            Dialogs.Info($"chkdsk is still repairing {drive}. The live log shows when it ends.");
+            return;
+        }
         bool system = ChkdskRunner.IsSystemDrive(drive);
         if (repair)
         {
@@ -400,7 +405,12 @@ public sealed class SurfaceScanViewModel : PageViewModel
             result = await ChkdskRunner.RunAsync(drive, repair, line => _live = line, ct);
             StatusText = result.Summary;
         }, () => _live);
-        if (result is null) return;
+        if (result is null)
+        {
+            if (repair && ChkdskRunner.IsRepairing(drive))
+                StatusText = $"chkdsk goes on repairing {drive} in the background. Do not disconnect the drive or turn the PC off; the live log shows when it ends.";
+            return;
+        }
         var tail = string.Join("\n", result.Output.TakeLast(14));
         Dialogs.Info(result.Summary + (tail.Length > 0 ? "\n\n" + tail : ""), repair ? "Repair file system" : "File system check");
     }

@@ -42,6 +42,7 @@ Click **Take the tour** at the top left of this window. It shows in the main win
 - **Purgi** (bottom left) – the guide. Click her and she tells you what the page is for and where to start. On Overview she shows how the PC is doing. Turn her off in Settings › Guide.
 - **Live log** – the panel at the bottom shows what is happening during and after an operation: scanned folders, deleted files, skipped (in-use) files and results.
 - **Time left** – shown next to the progress bar when the amount of work is known (erasing, disk tests, drive images, moving folders…). It is an estimate from the recent speed and appears after a few seconds.
+- **While Purgia works** the PC does not fall asleep by itself, and Windows asks before it restarts or signs you out.
 - **Version number** at the bottom left – click it to see what's new.
 
 ## How this guide works

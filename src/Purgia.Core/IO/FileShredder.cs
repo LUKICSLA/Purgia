@@ -6,7 +6,7 @@ namespace Purgia.Core.IO;
 public sealed class FileShredder(PathFilter exclusions)
 {
     private readonly WipeMethod _method = WipeMethods.Get("random");
-    private int _linked, _compressed;
+    private int _linked, _compressed, _onlyDeleted;
     private long _processed, _total;
 
     /// <summary>Files that no longer exist</summary>
@@ -31,6 +31,7 @@ public sealed class FileShredder(PathFilter exclusions)
     {
         var r = Wiper.WipePaths([path], _method, null, ct);
         _compressed += r.WereCompressed;
+        _onlyDeleted += r.NotOverwritten;
         if (r.Files == 0)
         {
             Errors.Add(r.Errors.FirstOrDefault() ?? $"{path}: it is no longer there");
@@ -39,8 +40,8 @@ public sealed class FileShredder(PathFilter exclusions)
         Gone.Add(path);
         bool linked = r.KeptElsewhere > 0;
         if (linked) _linked++; // the space is not free either
-        else FreedBytes += size;
-        LiveLog.Add(LiveKind.Delete, (linked ? "Only this name deleted · " : "Overwritten and deleted · ") + path);
+        else if (r.Bytes > 0 || r.NotOverwritten == 0) FreedBytes += size;
+        LiveLog.Add(LiveKind.Delete, (linked ? "Only this name deleted · " : r.NotOverwritten > 0 ? "Deleted, not overwritten · " : "Overwritten and deleted · ") + path);
     }
 
     /// <summary>One line for the status bar</summary>
@@ -51,5 +52,6 @@ public sealed class FileShredder(PathFilter exclusions)
     {
         if (_linked > 0) yield return $"{_linked:N0} of the files have another name on the drive (hard link), so their content stays there.";
         if (_compressed > 0) yield return $"{_compressed:N0} of the files were compressed. {WipeReport.CompressedNote}";
+        if (_onlyDeleted > 0) yield return WipeReport.NotOverwritten(_onlyDeleted);
     }
 }

@@ -156,19 +156,21 @@ public static class OleMetadata
     private static readonly Dictionary<int, (string Label, bool Personal)> DocIds = new() { [14] = ("Manager", true), [15] = ("Company", true), [2] = ("Category", false) };
     private static readonly int[] BlankSummary = { 3, 4, 5, 6, 7, 8, 11 }, BlankDoc = { 14, 15 };
 
-    /// <summary>Properties of the first set of a property-set stream: id -> (offset of the value in the stream, type)</summary>
-    public static List<(int Id, int Offset, uint Type)> Properties(byte[] s)
+    /// <summary>Properties of one set of a property-set stream: id -> (offset of the value in the stream, type)</summary>
+    /// <param name="custom">The second set, with the fields the user or a company added</param>
+    public static List<(int Id, int Offset, uint Type)> Properties(byte[] s, bool custom = false)
     {
         var list = new List<(int, int, uint)>();
-        if (s.Length < 48 || BinaryPrimitives.ReadUInt16LittleEndian(s) != 0xFFFE) return list;
-        int set = (int)BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(44));
-        if (set + 8 > s.Length) return list;
+        int at = custom ? 64 : 44;
+        if (s.Length < at + 4 || BinaryPrimitives.ReadUInt16LittleEndian(s) != 0xFFFE || custom && BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(24)) < 2) return list;
+        int set = (int)BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(at));
+        if (set < 0 || set + 8 > s.Length) return list;
         int count = (int)BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(set + 4));
         for (int i = 0; i < count && set + 8 + i * 8 + 8 <= s.Length; i++)
         {
             int id = (int)BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(set + 8 + i * 8));
             int off = set + (int)BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(set + 12 + i * 8));
-            if (off + 4 > s.Length) continue;
+            if (off < 0 || off + 4 > s.Length) continue;
             list.Add((id, off, BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(off)) & 0xFFFF));
         }
         return list;
@@ -180,6 +182,31 @@ public static class OleMetadata
         return cp.Offset > 0 && cp.Offset + 6 <= s.Length ? BinaryPrimitives.ReadUInt16LittleEndian(s.AsSpan(cp.Offset + 4)) : 1252;
     }
 
+    /// <summary>Names of the custom fields (property 0 is their list)</summary>
+    private static Dictionary<int, string> CustomNames(byte[] s, List<(int Id, int Offset, uint Type)> props, int codePage)
+    {
+        var names = new Dictionary<int, string>();
+        int at = props.FirstOrDefault(p => p.Id == 0).Offset;
+        if (at <= 0) return names;
+        uint count = BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(at));
+        at += 4;
+        for (uint i = 0; i < count && at + 8 <= s.Length; i++)
+        {
+            int id = (int)BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(at));
+            long bytes = BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(at + 4)) * (codePage == 1200 ? 2L : 1L);
+            at += 8;
+            if (bytes > s.Length - at) break;
+            names[id] = Encode(codePage).GetString(s, at, (int)bytes).TrimEnd('\0');
+            at += (int)(codePage == 1200 ? (bytes + 3) & ~3L : bytes);
+        }
+        return names;
+    }
+
+    private static Encoding Encode(int codePage) => codePage == 65001 ? Encoding.UTF8 : codePage == 1200 ? Encoding.Unicode : Encoding.Latin1;
+
+    /// <summary>Bytes of a number, date or yes/no; 0 = another type</summary>
+    private static int FixedSize(uint type) => type switch { 2 or 11 => 2, 3 or 4 or 19 => 4, 5 or 20 or 21 or 64 => 8, _ => 0 };
+
     private static string? Value(byte[] s, int off, uint type, int codePage)
     {
         try
@@ -190,8 +217,7 @@ public static class OleMetadata
                 {
                     int n = (int)BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(off + 4));
                     if (n <= 0 || off + 8 + n > s.Length) return "";
-                    var enc = codePage == 65001 ? Encoding.UTF8 : codePage == 1200 ? Encoding.Unicode : Encoding.Latin1;
-                    return enc.GetString(s, off + 8, n).TrimEnd('\0').Trim();
+                    return Encode(codePage).GetString(s, off + 8, n).TrimEnd('\0').Trim();
                 }
                 case 31: // VT_LPWSTR
                 {
@@ -214,6 +240,43 @@ public static class OleMetadata
         catch (ArgumentOutOfRangeException) { return null; }
     }
 
+    /// <summary>Custom fields of the document summary that have a value</summary>
+    internal static List<MetaField> CustomFields(byte[] s)
+    {
+        var list = new List<MetaField>();
+        var props = Properties(s, custom: true);
+        int cp = CodePage(s, props);
+        var names = CustomNames(s, props, cp);
+        foreach (var (id, off, type) in props.Where(c => c.Id > 1 && names.ContainsKey(c.Id)))
+        {
+            int size = FixedSize(type);
+            bool set = size == 0 || off + 4 + size <= s.Length && s.AsSpan(off + 4, size).IndexOfAnyExcept((byte)0) >= 0;
+            var value = Value(s, off, type, cp) ?? (size > 0 ? "yes" : null); // a kind of number that is not worth decoding
+            if (set && value is { Length: > 0 }) list.Add(new MetaField("Custom: " + names[id], value, true));
+        }
+        return list;
+    }
+
+    /// <summary>Overwrites the values of these properties and of all custom fields with zeros; true = there was something</summary>
+    internal static bool Blank(byte[] s, int[] ids)
+    {
+        bool changed = false;
+        // 0 and 1 of the custom set describe the others
+        foreach (var (_, off, type) in Properties(s).Where(x => ids.Contains(x.Id)).Concat(Properties(s, custom: true).Where(x => x.Id > 1)).ToList())
+        {
+            int start = off + 4, length = FixedSize(type);
+            if (type is 30 or 31 && off + 8 <= s.Length)
+            {
+                start = off + 8;
+                length = (int)BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(off + 4)) * (type == 31 ? 2 : 1);
+            }
+            if (length <= 0 || length > s.Length - start || s.AsSpan(start, length).IndexOfAnyExcept((byte)0) < 0) continue;
+            s.AsSpan(start, length).Clear();
+            changed = true;
+        }
+        return changed;
+    }
+
     public static void Inspect(string path, DocMeta m)
     {
         var cf = new CompoundFile(File.ReadAllBytes(path));
@@ -226,13 +289,14 @@ public static class OleMetadata
             foreach (var (id, off, type) in props)
                 if (ids.TryGetValue(id, out var info) && Value(s, off, type, cp) is { Length: > 0 } v)
                     m.Fields.Add(new MetaField(info.Label, v, info.Personal));
+            if (stream == DocSummary) m.Fields.AddRange(CustomFields(s));
         }
         if (cf.Has("_xmlsignatures") || cf.Has("_signatures")) m.MarkSigned();
         if (m.Kind.StartsWith("Word", StringComparison.Ordinal))
             m.Warnings.Add("Word 97-2003 can keep more names inside the text (tracked changes, comments) - save it as .docx for a complete clean");
     }
 
-    /// <summary>Blanks author, last saved by, company, manager, comments, template and print date in place (string lengths kept)</summary>
+    /// <summary>Blanks author, last saved by, company, manager, comments, template, print date and custom fields in place (string lengths kept)</summary>
     public static (bool, string?) Clean(string path)
     {
         var d = File.ReadAllBytes(path);
@@ -242,26 +306,7 @@ public static class OleMetadata
         {
             var s = cf.Read(stream);
             if (s is null) continue;
-            bool streamChanged = false;
-            foreach (var (id, off, type) in Properties(s))
-            {
-                if (!blank.Contains(id)) continue;
-                if (type is 30 or 31)
-                {
-                    int n = (int)BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(off + 4));
-                    int bytes = type == 31 ? n * 2 : n;
-                    if (n <= 0 || off + 8 + bytes > s.Length) continue;
-                    if (s.AsSpan(off + 8, bytes).IndexOfAnyExcept((byte)0) < 0) continue;
-                    s.AsSpan(off + 8, bytes).Clear();
-                    streamChanged = true;
-                }
-                else if (type == 64 && off + 12 <= s.Length && BinaryPrimitives.ReadInt64LittleEndian(s.AsSpan(off + 4)) != 0)
-                {
-                    s.AsSpan(off + 4, 8).Clear();
-                    streamChanged = true;
-                }
-            }
-            if (streamChanged) { cf.Write(stream, s); changed = true; }
+            if (Blank(s, blank)) { cf.Write(stream, s); changed = true; }
         }
         if (!changed) return (false, null);
         SafeReplace.Write(path, d);

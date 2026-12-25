@@ -11,10 +11,18 @@ public static class WipeReport
     public static string Files(WipeResult r) =>
         $"Erased {r.Files} files ({ByteSize.Format(r.Bytes)})" + (r.Failed > 0 ? $", {r.Failed} could not be erased." : ".") +
         (r.KeptElsewhere > 0 ? $" {r.KeptElsewhere} of them have another name on the drive (hard link), so their content stays there." : "") +
-        (r.WereCompressed > 0 ? $" {r.WereCompressed} of them were compressed. {CompressedNote}" : "");
+        (r.WereCompressed > 0 ? $" {r.WereCompressed} of them were compressed. {CompressedNote}" : "") +
+        (r.NotOverwritten > 0 ? $" {NotOverwritten(r.NotOverwritten)}" : "");
+
+    /// <param name="why">How it ended, e.g. "Cancelled."</param>
+    public static string Stopped(string why, WipeResult r) =>
+        $"{why} Until then: {Files(r)}" + (r.Interrupted is { } path && System.IO.File.Exists(path) ? $" “{path}” was being erased and is probably damaged." : "");
+
+    internal static string NotOverwritten(int files) =>
+        $"{files:N0} of them were only deleted, not overwritten: their content is online-only (OneDrive and similar) or Windows keeps it somewhere else.";
 
     /// <summary>The user has to see more than the status line</summary>
-    public static bool NeedsAttention(WipeResult r) => r.Failed > 0 || r.VerifyFailed || r.KeptElsewhere > 0 || r.WereCompressed > 0;
+    public static bool NeedsAttention(WipeResult r) => r.Failed > 0 || r.VerifyFailed || r.KeptElsewhere > 0 || r.WereCompressed > 0 || r.NotOverwritten > 0;
 
     /// <summary>The free space was not overwritten whole</summary>
     public static bool IsPartial(WipeResult r) => r.Failed > 0 || r.NotReached > 0;

@@ -181,20 +181,34 @@ public partial class AppsViewModel
                              ", registry entries are backed up first (Registry > Backups restores them).", "Remove leftovers"))
             return;
         App.ReloadSettings(); // another window may have added an exclusion
-        Core.SystemTools.Leftovers.Removal? r = null;
+        var r = new Core.SystemTools.Leftovers.Removal();
+        bool finished = false;
         await RunBusyAsync("Removing leftovers...", async ct =>
         {
-            r = await Core.SystemTools.Leftovers.RemoveAsync(marked, new PathFilter(App.Settings.Exclusions), l => { _live = l; LiveLog.Info(l); }, ct, secure);
+            await Core.SystemTools.Leftovers.RemoveAsync(marked, new PathFilter(App.Settings.Exclusions), l => { _live = l; LiveLog.Info(l); }, ct, secure, r);
+            finished = true;
             LiveLog.Done($"Removed {r.Removed} leftovers");
         }, () => _live);
         var gone = marked.Where(l => l.Kind is LeftoverKind.Folder or LeftoverKind.File && !File.Exists(l.Path) && !Directory.Exists(l.Path)).ToList();
         App.AddStats(gone.Where(l => secure is not null || !Purgia.Core.IO.Deleter.StaysInRecycleBin(l.Path)).Sum(l => l.Size), gone.Count); // also after a cancel
-        if (r is null) return;
+        if (!finished)
+        {
+            // cancelled: the list keeps only what is still there
+            var why = StatusText;
+            foreach (var row in Leftovers.Where(l => r.Gone.Contains(l.Item)).ToList()) Leftovers.Remove(row);
+            if (Leftovers.Count == 0) CloseLeftovers();
+            else UpdateLeftoverSummary();
+            StatusText = $"{why} Removed until then: {r.Removed} leftovers ({ByteSize.Format(r.Bytes)})" + (r.Failed > 0 ? $", {r.Failed} could not be removed." : ".");
+            return;
+        }
         StatusText = $"Removed {r.Removed} leftovers ({ByteSize.Format(r.Bytes)})" + (r.Failed > 0 ? $", {r.Failed} could not be removed." : ".");
         if (r.Failed > 0)
             Dialogs.Info(StatusText + "\n\n" + string.Join("\n", r.Errors.Take(8)) + (r.Errors.Count > 8 ? "\n..." : "") +
                          (Admin.IsElevated ? "\n\nSome items are in use - close the programs or restart and try again." : "\n\nRun Purgia as administrator and use Force removal to remove the rest."));
-        if (r.Failed == 0) ForgetTraces();
+        int left = Leftovers.Count - marked.Count + _keptLeftovers;
+        if (r.Failed == 0 && left == 0) ForgetTraces();
+        else if (_tracesToForget.Count > 0 && left > 0)
+            StatusText += $" {left} {(left == 1 ? "item was" : "items were")} left out, so the record stays on the Tracked installs tab.";
         CloseLeftovers();
     }
 

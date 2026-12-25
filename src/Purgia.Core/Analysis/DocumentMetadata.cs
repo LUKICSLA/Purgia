@@ -82,17 +82,9 @@ public static partial class DocumentMetadata
     {
         var e = System.IO.Path.GetExtension(path).ToLowerInvariant();
         var modified = File.GetLastWriteTimeUtc(path);
-        (bool, string?) r = e switch
-        {
-            ".pdf" => PdfMetadata.Clean(path),
-            _ when OfficeExt.Contains(e) => Rewrite(path, CleanOffice),
-            _ when OdfExt.Contains(e) => Rewrite(path, CleanOdf),
-            _ when OleExt.Contains(e) => OleMetadata.Clean(path),
-            ".jpg" or ".jpeg" => (PhotoMetadata.Apply(path, all: true), null),
-            ".png" => RewriteBytes(path, CleanPng),
-            ".webp" => RewriteBytes(path, CleanWebp),
-            _ => (false, "Not supported."),
-        };
+        (bool, string?) r;
+        try { r = CleanAs(path, e); }
+        catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException) { throw new InvalidDataException("The file is damaged.", ex); }
         if (r.Item1)
         {
             try { File.SetLastWriteTimeUtc(path, modified); } catch (IOException) { }
@@ -100,4 +92,17 @@ public static partial class DocumentMetadata
         }
         return r;
     }
+
+    private static (bool Changed, string? Note) CleanAs(string path, string extension) =>
+        extension switch
+        {
+            ".pdf" => PdfMetadata.Clean(path),
+            _ when OfficeExt.Contains(extension) => Rewrite(path, CleanOffice),
+            _ when OdfExt.Contains(extension) => Rewrite(path, CleanOdf),
+            _ when OleExt.Contains(extension) => OleMetadata.Clean(path),
+            ".jpg" or ".jpeg" => (PhotoMetadata.Apply(path, all: true), null),
+            ".png" => RewriteBytes(path, CleanPng),
+            ".webp" => RewriteBytes(path, CleanWebp),
+            _ => (false, "Not supported."),
+        };
 }

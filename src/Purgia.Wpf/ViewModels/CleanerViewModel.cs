@@ -291,9 +291,8 @@ public sealed class CleanerViewModel : PageViewModel
             {
                 ct.ThrowIfCancellationRequested();
                 item.Status = "Analyzing…";
-                var result = await Task.Run(() => CleanEngine.Scan(item.Category, opt, ct, d => _livePath = d), ct);
-                item.Scan = result;
-                item.Status = "";
+                try { item.Scan = await Task.Run(() => CleanEngine.Scan(item.Category, opt, ct, d => _livePath = d), ct); }
+                finally { item.Status = ""; } // also when it was cancelled
                 _liveProgress = (double)++done / items.Count;
                 RefreshGroups();
             }

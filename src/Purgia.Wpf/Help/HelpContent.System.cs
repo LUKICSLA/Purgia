@@ -81,7 +81,7 @@ It never deletes files or application data. Cleaning only **trims the working se
 ## Quick start
 
 1. On **Overview**, check the memory status at the top right.
-2. Click **Clean RAM**, **Optimize for speed** or [Deep clean](topic:memory#deep-cleaning). This only prepares a selection - nothing is cleaned yet.
+2. Click **Clean RAM**, **Optimize for speed** or [Deep clean](topic:memory#deep-cleaning). This only prepares a selection - nothing is cleaned yet. Right after you open the page, Purgia first watches the programs for a few seconds to find the idle ones.
 3. On **Review and clean**, tick the applications and the data you want to clean.
 4. Click **Confirm and clean**, read the safety checks in the first question and answer **Yes**, then answer the final question *Do you want to clean the RAM memory?* with **Yes**.
 5. **Report and log** shows exactly which processes and data were cleaned.

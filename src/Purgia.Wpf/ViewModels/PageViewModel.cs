@@ -26,6 +26,8 @@ public abstract class PageViewModel : ObservableObject
 
     public abstract string Title { get; }
     public abstract string Glyph { get; }
+    /// <summary>New and not tried by many people yet; shown as BETA in the menu and next to the page title</summary>
+    public virtual bool IsBeta => false;
 
     /// <summary>What the page is for, in one line (menu tooltip, search)</summary>
     public string? Purpose { get; internal set; }
@@ -45,6 +47,7 @@ public abstract class PageViewModel : ObservableObject
         {
             if (SetProperty(ref _isBusy, value))
             {
+                WorkGuard.PageChanged(value);
                 OnPropertyChanged(nameof(IsIdle));
                 CommandManager.InvalidateRequerySuggested();
             }
@@ -144,8 +147,9 @@ public abstract class PageViewModel : ObservableObject
     protected static bool EnsureAdmin(string what)
     {
         if (Admin.IsElevated) return true;
-        if (Dialogs.Confirm($"{what} needs administrator rights.\n\nRestart Purgia as administrator?") && Admin.RestartElevated())
-            System.Windows.Application.Current.Shutdown();
+        if (Dialogs.Confirm($"{what} needs administrator rights.\n\nRestart Purgia as administrator?" +
+                            (App.IsWorking ? "\n\nAn operation is in progress on another page. Restarting will interrupt it." : "")) && Admin.RestartElevated())
+            _ = App.QuitAsync();
         return false;
     }
 

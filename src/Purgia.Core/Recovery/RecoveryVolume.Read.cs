@@ -36,39 +36,56 @@ public partial class RecoveryVolume
         return done == count ? result : result.AsSpan(0, done).ToArray();
     }
 
-    /// <summary>Start of a file (preview)</summary>
     /// <summary>Gives emptied Recycle Bin files ($Rxxxxxx) their original names and folders</summary>
     public int ApplyRecycleBinNames(List<DeletedFile> files) => RecycleBinNames.Apply(files, f => ReadContent(f, (int)f.Size));
 
-    public byte[] ReadContent(DeletedFile file, int maxBytes)
+    /// <summary>Start of a file, places the disk cannot read are zeros</summary>
+    public byte[] ReadContent(DeletedFile file, int maxBytes) => ReadContent(file, maxBytes, out _, default);
+
+    /// <param name="unreadable">Bytes that are zeros because the disk could not read them</param>
+    public byte[] ReadContent(DeletedFile file, int maxBytes, out long unreadable, CancellationToken ct)
     {
+        unreadable = 0;
         if (file.Chance == RecoveryChance.Unsupported) return Array.Empty<byte>();
-        return ReadFileRange(file, 0, (int)Math.Min(maxBytes, file.Size));
+        var content = new byte[(int)Math.Min(maxBytes, file.Size)];
+        var reader = new PatientReader((offset, count) => ReadFileRange(file, offset, count));
+        int done = 0;
+        while (done < content.Length)
+        {
+            var data = reader.Read(done, Math.Min(Chunk, content.Length - done), ct);
+            if (data.Length == 0) break;
+            data.CopyTo(content, done);
+            done += data.Length;
+        }
+        unreadable = reader.Unreadable;
+        if (done > 0 && unreadable == done) throw new IOException(NothingReadable);
+        return done == content.Length ? content : content.AsSpan(0, done).ToArray();
     }
 
+    private const int Chunk = 1 << 20;
+    internal const string NothingReadable = "nothing of the content can be read";
+
     /// <summary>Writes the file to <paramref name="targetPath"/>; a cancelled or failed one is removed again</summary>
-    /// <returns>Bytes missing at the end, because the disk no longer knows where they were</returns>
-    public long Recover(DeletedFile file, string targetPath, CancellationToken ct)
+    public MissingContent Recover(DeletedFile file, string targetPath, CancellationToken ct)
     {
         if (file.Chance == RecoveryChance.Unsupported)
             throw new NotSupportedException("Compressed or encrypted files cannot be recovered.");
 
         long written = 0;
+        var reader = new PatientReader((offset, count) => ReadFileRange(file, offset, count));
         using (var output = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20))
         {
             bool done = false;
             try
             {
-                const int chunk = 1 << 20;
                 while (written < file.Size)
                 {
-                    ct.ThrowIfCancellationRequested();
-                    var data = ReadFileRange(file, written, (int)Math.Min(chunk, file.Size - written));
+                    var data = reader.Read(written, (int)Math.Min(Chunk, file.Size - written), ct);
                     if (data.Length == 0) break;
                     output.Write(data);
                     written += data.Length;
                 }
-                if (written == 0 && file.Size > 0) throw new IOException("nothing of the content can be read");
+                if (written == reader.Unreadable && file.Size > 0) throw new IOException(NothingReadable);
                 output.Flush();
                 done = true;
             }
@@ -81,8 +98,8 @@ public partial class RecoveryVolume
                 }
             }
         }
-        long missing = file.Size - written;
-        Log.Write($"RECOVER {Source}{file.FullPath} -> {targetPath}" + (missing > 0 ? $" (incomplete, {missing} B missing)" : ""));
+        var missing = new MissingContent(file.Size - written, reader.Unreadable);
+        Log.Write($"RECOVER {Source}{file.FullPath} -> {targetPath}" + (missing.Any ? $" (incomplete, {missing.AtEnd} B missing at the end, {missing.Unreadable} B unreadable)" : ""));
         return missing;
     }
 
@@ -98,7 +115,8 @@ public partial class RecoveryVolume
             return file.Integrity = IntegrityState.Damaged;
         }
         var reader = new CarveReader((off, n) => ReadFileRange(file, off, n), 0, file.Size);
-        return file.Integrity = CarveFormats.Verify(reader, file.Extension, file.Size);
+        try { return file.Integrity = CarveFormats.Verify(reader, file.Extension, file.Size); }
+        catch (IOException ex) when (PatientReader.IsBadPlace(ex)) { return file.Integrity = IntegrityState.Damaged; } // must not end the check of the other files
     }
 
     /// <summary>Start, middle and end of the content are zeros - typical for files an SSD erased after deletion (TRIM)</summary>
@@ -108,7 +126,9 @@ public partial class RecoveryVolume
         int block = (int)Math.Min(65536, file.Size);
         foreach (long at in new[] { 0, file.Size / 2 / 4096 * 4096, Math.Max(0, file.Size - block) / 4096 * 4096 })
         {
-            var data = ReadFileRange(file, at, (int)Math.Min(block, file.Size - at));
+            byte[] data;
+            try { data = ReadFileRange(file, at, (int)Math.Min(block, file.Size - at)); }
+            catch (IOException ex) when (PatientReader.IsBadPlace(ex)) { return false; }
             if (data.Length == 0 || data.AsSpan().IndexOfAnyExcept((byte)0) >= 0) return false;
         }
         return true;

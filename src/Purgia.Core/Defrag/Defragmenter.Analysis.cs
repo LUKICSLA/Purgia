@@ -39,13 +39,20 @@ public static partial class Defragmenter
         return GetExtents(h);
     }
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> FatDrives = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (bool Fat, long AskedAt)> FatDrives = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>FAT, FAT32 or exFAT (not NTFS)</summary>
-    public static bool IsFatFamily(string drive) => FatDrives.GetOrAdd(drive[..2], d =>
+    /// <summary>FAT, FAT32 or exFAT (not NTFS). Remembered only for a moment: another stick can get the same letter</summary>
+    public static bool IsFatFamily(string drive)
     {
-        try { return new DriveInfo(d).DriveFormat is "FAT" or "FAT32" or "exFAT"; } catch { return false; }
-    });
+        var letter = drive[..2];
+        long now = Environment.TickCount64;
+        if (FatDrives.TryGetValue(letter, out var known) && now - known.AskedAt < 2000) return known.Fat;
+        bool fat;
+        try { fat = new DriveInfo(letter).DriveFormat is "FAT" or "FAT32" or "exFAT"; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
+        FatDrives[letter] = (fat, now);
+        return fat;
+    }
 
     /// <summary>File systems the defragmenter can work on</summary>
     public static bool IsSupportedFormat(string format) => format is "NTFS" or "FAT" or "FAT32" or "exFAT";

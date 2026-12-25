@@ -30,7 +30,7 @@ public static class AllUsersInstall
 
     // ------------------------------------------------------------ in the window
 
-    /// <summary>Moves this copy to Program Files and starts it there; the caller then closes the application. False = declined in UAC</summary>
+    /// <summary>Moves this copy to Program Files and starts it there; the caller then closes the application. False = declined in UAC, or something is in progress</summary>
     public static async Task<bool> MoveAsync()
     {
         // it may be there already (another user of this PC, the installer); an older version then updates itself
@@ -41,6 +41,8 @@ public static class AllUsersInstall
             exe = Installation.AllUsersExe();
             if (code != Ok || exe is null) throw new InvalidOperationException("Purgia was not installed into Program Files. This copy keeps working, details are in the log.");
         }
+        if (App.IsWorking && !Dialogs.Confirm("Purgia is installed in Program Files. An operation is in progress and the restart will interrupt it. Restart now?\n\n" +
+                                              "Otherwise click “Move and restart” again when it is finished.")) return false;
         Log.Write("INSTALL moved to " + exe);
         Log.Flush();
         DesktopUser.Start(exe);
@@ -139,6 +141,7 @@ public static class AllUsersInstall
         var manager = UpdateService.CreateManager(channel);
         if (await manager.CheckForUpdatesAsync() is not { } update) return NothingNew;
         await manager.DownloadUpdatesAsync(update);
+        await WorkGuard.WaitUntilIdleAsync(); // the updater ends every Purgia that runs from this folder
         Log.Write($"UPDATE to {update.TargetFullRelease.Version} ({channel}) in {root}");
         manager.WaitExitThenApplyUpdates(update.TargetFullRelease, silent: false, restart: true, new[] { NormalRightsArg });
         return Ok;

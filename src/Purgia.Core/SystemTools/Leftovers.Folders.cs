@@ -144,9 +144,30 @@ public static partial class Leftovers
 
     // ------------------------------------------------------------------ shortcuts
 
-    /// <summary>Target of a .lnk file from its LinkInfo (null for advertised or network shortcuts)</summary>
-    public static string? ShortcutTarget(byte[] b)
+    /// <summary>Shortcuts keep a path in the code page of Windows when it fits into it ("C:\Users\Ľubo" on a Slovak PC)</summary>
+    private static readonly Lazy<Encoding> SystemCodePage = new(() =>
     {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        return Encoding.GetEncoding(0);
+    });
+
+    /// <summary>Surely deleted: not on a drive that is unplugged or locked, and not in a folder this user may not open</summary>
+    internal static bool IsGone(string path)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows() && (System.IO.Path.GetPathRoot(path) is not { Length: > 0 } root || new DriveInfo(root) is not { DriveType: DriveType.Fixed, IsReady: true })) return false;
+            File.GetAttributes(path);
+            return false;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
+    }
+
+    /// <summary>Target of a .lnk file from its LinkInfo (null for advertised or network shortcuts and when it cannot be read exactly)</summary>
+    public static string? ShortcutTarget(byte[] b, Encoding? codePage = null)
+    {
+        codePage ??= SystemCodePage.Value;
         try
         {
             if (b.Length < 0x4C || BitConverter.ToUInt32(b, 0) != 0x4C) return null;
@@ -166,20 +187,21 @@ public static partial class Leftovers
             }
             else
             {
-                basePath = AnsiZ(b, li + (int)BitConverter.ToUInt32(b, li + 0x10));
-                suffix = AnsiZ(b, li + (int)BitConverter.ToUInt32(b, li + 0x18));
+                basePath = AnsiZ(b, li + (int)BitConverter.ToUInt32(b, li + 0x10), codePage);
+                suffix = AnsiZ(b, li + (int)BitConverter.ToUInt32(b, li + 0x18), codePage);
             }
             var target = basePath + suffix;
-            return target.Length > 2 ? target : null;
+            // "?" stands for a character the code page does not have, so the real path is not known
+            return target.Length > 2 && !target.Contains('?') && !target.Contains('\uFFFD') ? target : null;
         }
         catch (ArgumentException) { return null; }
         catch (IndexOutOfRangeException) { return null; }
     }
 
-    private static string AnsiZ(byte[] b, int at)
+    private static string AnsiZ(byte[] b, int at, Encoding codePage)
     {
         int end = Array.IndexOf(b, (byte)0, at);
-        return end < 0 ? "" : Encoding.Latin1.GetString(b, at, end - at);
+        return end < 0 ? "" : codePage.GetString(b, at, end - at);
     }
 
     private static string UnicodeZ(byte[] b, int at)
@@ -214,7 +236,7 @@ public static partial class Leftovers
                 try { target = ShortcutTarget(File.ReadAllBytes(lnk)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
                 bool named = keys.Any(k => Normalize(System.IO.Path.GetFileNameWithoutExtension(lnk)).Contains(k));
                 var owner = target is null ? null : folders.FirstOrDefault(f => PathSafety.IsSameOrUnder(target, f.Path));
-                bool missing = target is not null && !File.Exists(target) && !Directory.Exists(target);
+                bool missing = target is not null && IsGone(target);
                 if (owner is not null)
                     result.Add(new Leftover { Kind = LeftoverKind.File, Path = lnk, Confidence = owner.Confidence, Reason = "Shortcut to the program" });
                 else if (missing && named)

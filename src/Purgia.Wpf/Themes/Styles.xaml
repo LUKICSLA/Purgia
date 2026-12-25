@@ -20,6 +20,22 @@
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
     </Style>
+    <!-- "BETA" next to the name of a new page -->
+    <Style x:Key="BetaBadge" TargetType="Label">
+        <Setter Property="Content" Value="BETA" />
+        <Setter Property="ToolTip" Value="New and not tried by many people yet. Be careful with important data" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Label">
+                    <Border Background="#F2B84B" CornerRadius="4" Padding="5,1">
+                        <TextBlock Text="BETA" Foreground="#2B1D00" FontSize="10" FontWeight="Bold" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
     <Style x:Key="PageSubtitle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />

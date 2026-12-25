@@ -45,7 +45,7 @@ public partial class MemoryCleaner
             int fg = MemoryNative.ForegroundPid();
             foreach (var p in targets)
             {
-                if (ct.IsCancellationRequested) { Log("[SWEEP] Cancelled - the rest was skipped."); break; }
+                if (r.Cancelled |= ct.IsCancellationRequested) { Log("[SWEEP] Cancelled - the rest was skipped."); break; }
                 if (DateTime.UtcNow > deadline)
                 {
                     Log($"[WATCHDOG] Time limit of {SweepLimitSeconds} s reached - the rest was skipped.");
@@ -61,7 +61,7 @@ public partial class MemoryCleaner
             }
         }
 
-        if (o.OwnMemory)
+        if (o.OwnMemory && !(r.Cancelled |= ct.IsCancellationRequested))
         {
             using var me = Process.GetCurrentProcess();
             me.Refresh();
@@ -79,40 +79,41 @@ public partial class MemoryCleaner
 
         // deep: the file cache first, then all working sets - their pages land on the lists flushed below
         if (o.FileCache)
-            Deep(r, "System file cache", CanFlushFileCache ? ListInfo(Guarded(MemoryNative.FlushFileCache), win32: true) : NeedsAdmin);
+            Deep(r, "System file cache", Step(r, ct, CanFlushFileCache ? null : NeedsAdmin, () => ListInfo(Guarded(MemoryNative.FlushFileCache), win32: true)));
         if (o.AllWorkingSets)
-            Deep(r, "Working sets of all processes", CanUseSystemLists ? ListInfo(Guarded(() => MemoryNative.MemoryListCommand(MemoryNative.EmptyWorkingSets))) : NeedsAdmin);
+            Deep(r, "Working sets of all processes", ListStep(MemoryNative.EmptyWorkingSets));
 
         if (o.ModifiedList)
         {
-            r.ModifiedInfo = CanUseSystemLists ? ListInfo(Guarded(() => MemoryNative.MemoryListCommand(MemoryNative.FlushModifiedList))) : NeedsAdmin;
+            r.ModifiedInfo = ListStep(MemoryNative.FlushModifiedList);
             Log("[OPTIM] Modified list: " + r.ModifiedInfo);
         }
         if (o.FullStandbyList)
         {
-            r.StandbyInfo = CanUseSystemLists ? ListInfo(Guarded(() => MemoryNative.MemoryListCommand(MemoryNative.PurgeStandbyList))) + " (all priorities)" : NeedsAdmin;
+            r.StandbyInfo = ListStep(MemoryNative.PurgeStandbyList);
             Log("[DEEP] Standby list (all priorities): " + r.StandbyInfo);
         }
         else if (o.StandbyList)
         {
-            r.StandbyInfo = CanUseSystemLists ? ListInfo(Guarded(() => MemoryNative.MemoryListCommand(MemoryNative.PurgeLowPriorityStandbyList))) : NeedsAdmin;
+            r.StandbyInfo = ListStep(MemoryNative.PurgeLowPriorityStandbyList);
             Log("[OPTIM] Standby list (low priority): " + r.StandbyInfo);
         }
 
         if (o.CombinePages)
-        {
-            long pages = 0;
-            string info = CanCombinePages ? ListInfo(Guarded(() => MemoryNative.CombineMemoryPages(out pages)))
-                : CanUseSystemLists ? "skipped (needs Windows 10 or newer)" : NeedsAdmin;
-            if (info == "done") info = $"done, {pages:N0} pages ({(pages * Environment.SystemPageSize) >> 20} MB) combined";
-            Deep(r, "Combine memory pages", info);
-        }
+            Deep(r, "Combine memory pages", Step(r, ct, CanCombinePages ? null : CanUseSystemLists ? "skipped (needs Windows 10 or newer)" : NeedsAdmin, () =>
+            {
+                long pages = 0;
+                string info = ListInfo(Guarded(() => MemoryNative.CombineMemoryPages(out pages)));
+                return info == "done" ? $"done, {pages:N0} pages ({(pages * Environment.SystemPageSize) >> 20} MB) combined" : info;
+            }));
         if (o.RegistryCache)
-            Deep(r, "Registry cache", CanFlushRegistry ? ListInfo(Guarded(MemoryNative.FlushRegistryCache))
-                : IsAdmin ? "skipped (needs Windows 8.1 or newer)" : NeedsAdmin);
+            Deep(r, "Registry cache", Step(r, ct, CanFlushRegistry ? null : IsAdmin ? "skipped (needs Windows 8.1 or newer)" : NeedsAdmin,
+                () => ListInfo(Guarded(MemoryNative.FlushRegistryCache))));
+
+        string ListStep(int command) => Step(r, ct, CanUseSystemLists ? null : NeedsAdmin, () => ListInfo(Guarded(() => MemoryNative.MemoryListCommand(command))));
 
         lock (_sync) _lastCleanUtc = DateTime.UtcNow;
-        Log($"[DONE] {r.Trimmed} process(es) trimmed, about {r.FreedBytes >> 20} MB of working set");
+        Log($"[{(r.Cancelled ? "CANCELLED" : "DONE")}] {r.Trimmed} process(es) trimmed, about {r.FreedBytes >> 20} MB of working set");
         return r;
     }
 
@@ -193,6 +194,13 @@ public partial class MemoryCleaner
 
     private static string ListInfo(int st, bool win32 = false) =>
         st == 0 ? "done" : st == int.MinValue ? "timed out (watchdog)" : win32 ? $"error {st}" : $"error 0x{st:X8}";
+
+    /// <summary>Runs one system operation unless something prevents it or the user cancelled meanwhile</summary>
+    internal static string Step(SweepResult r, CancellationToken ct, string? prevented, Func<string> operation)
+    {
+        if (r.Cancelled |= ct.IsCancellationRequested) return "skipped (cancelled)";
+        return prevented ?? operation();
+    }
 
     private void Deep(SweepResult r, string name, string info)
     {

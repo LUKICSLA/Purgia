@@ -74,6 +74,14 @@ public static partial class RegistryCleaner
     private static bool IsMissingFile(string? path) => path is not null && IsProvablyMissing(path);
     private static bool IsMissingDirectory(string? path) => path is not null && IsProvablyMissing(path);
 
+    /// <summary>Where a 32-bit program finds the same path: Windows shows it other folders under the names System32 and %ProgramFiles%</summary>
+    internal static string? As32BitProgram(string path, string windows, string programFiles, string programFilesX86)
+    {
+        static string? Moved(string path, string from, string to) =>
+            from.Length > 0 && to.Length > 0 && path.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase) ? to + path[from.Length..] : null;
+        return Moved(path, windows + @"\System32", windows + @"\SysWOW64") ?? Moved(path, programFiles, programFilesX86);
+    }
+
     /// <summary>True only if provably missing (File.Exists is false on access denied too)</summary>
     private static bool IsProvablyMissing(string path)
     {
@@ -82,6 +90,8 @@ public static partial class RegistryCleaner
         {
             path = Path.GetFullPath(path).TrimEnd('\\');
             if (File.Exists(path) || Directory.Exists(path)) return false;
+            if (As32BitProgram(path, Environment.GetFolderPath(Environment.SpecialFolder.Windows), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                    Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)) is { } other && (File.Exists(other) || Directory.Exists(other))) return false;
 
             var parent = Path.GetDirectoryName(path);
             while (parent is not null && !Directory.Exists(parent)) parent = Path.GetDirectoryName(parent);

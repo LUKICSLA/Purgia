@@ -126,6 +126,9 @@ static class SystemTests
         Check(upd.Count == 4 && upd[0].Name == "Mozilla Firefox (x64 sk)" && upd[0].Id == "Mozilla.Firefox" && upd[0].Available == "133.0.3", "name with spaces and parentheses");
         Check(upd.Count == 4 && upd[2].Version == "< 1.0.9000" && upd[2].Id == "Discord.Discord", "version “< x”");
         Check(upd.Count == 4 && upd[3].Source == "msstore" && !upd[3].IdTruncated, "zdroj msstore");
+        var odd = SoftwareUpdates.ParseTable("Name      Id        Version          Available  Source\n------------------------------------------------------\n" +
+                                             "Foo App   Foo.App   1.2 (build 4)    1.3        winget\n" + "日本語ツール   Bar.Bar   1.0              2.0        winget\n");
+        Check(odd is [{ Name: "Foo App", Id: "Foo.App", Version: "1.2 (build 4)", Available: "1.3" }, { Id: "Bar.Bar", Version: "1.0", Available: "2.0" }], "winget: a version with spaces, a name in wide characters");
         Check(SoftwareUpdates.ParseTable("No installed package found matching input criteria.").Count == 0, "no updates");
         var updJson = SoftwareUpdates.ParseJson("[{\"Name\":\"7-Zip\",\"Id\":\"7zip.7zip\",\"Version\":\"23.01\",\"Available\":\"24.08\",\"Source\":\"winget\"}]");
         Check(updJson.Count == 1 && updJson[0].Id == "7zip.7zip" && updJson[0].Available == "24.08", "JSON z modulu WinGet");
@@ -177,6 +180,9 @@ static class SystemTests
         Check(RegistryCleaner.ExtractPath(@"\\server\share\a.exe") is null, "network path is ignored");
         Check(RegistryCleaner.ExtractPath("") is null && RegistryCleaner.ExtractPath(null) is null, "empty input");
         Check(RegistryCleaner.MuiCacheValueToPath(@"C:\Apps\x.exe.FriendlyAppName") == @"C:\Apps\x.exe", "MUICache FriendlyAppName");
+        string? Other(string p) => RegistryCleaner.As32BitProgram(p, @"C:\Windows", @"C:\Program Files", @"C:\Program Files (x86)");
+        Check(Other(@"c:\windows\system32\a.dll") == @"C:\Windows\SysWOW64\a.dll" && Other(@"C:\Program Files\X\x.exe") == @"C:\Program Files (x86)\X\x.exe"
+              && Other(@"C:\Program Files (x86)\X\x.exe") is null && Other(@"C:\Windows\System32x\a.dll") is null, "paths of 32-bit programs are looked for where Windows puts them");
         Check(RegistryCleaner.MuiCacheValueToPath("LangID") is null, "MUICache other value");
         var merged = RegistryCleaner.MergeRegExports(new[]
         {
@@ -293,5 +299,14 @@ static class SystemTests
         Check(MemoryCleaner.DetectLeak(leaking.Take(10).ToList(), 30, 40, 3) is null, "too few samples - no verdict");
         var unconfirmed = new MemoryCleaner().Sweep(new MemoryCleanOptions(), new HashSet<string>());
         Check(unconfirmed.Aborted && unconfirmed.Trimmed == 0, "sweep refuses to run without confirmation");
+
+        var swept = new SweepResult();
+        int ran = 0;
+        using var stop = new CancellationTokenSource();
+        string Step(string? prevented = null) => MemoryCleaner.Step(swept, stop.Token, prevented, () => { ran++; return "done"; });
+        bool before = Step() == "done" && Step("no rights") == "no rights" && ran == 1 && !swept.Cancelled;
+        stop.Cancel();
+        Check(before && Step() == "skipped (cancelled)" && ran == 1 && swept.Cancelled && MemoryReport.Result(swept, 0).StartsWith("Cancelled"),
+            "memory: a cancel also stops the deep steps, and the result says so");
     }
 }

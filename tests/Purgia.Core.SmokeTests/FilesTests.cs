@@ -133,6 +133,9 @@ static class FilesTests
         File.SetAttributes(Path.Combine(game, "data", "readme.txt"), FileAttributes.ReadOnly);
         var store = P("mv2");
         Directory.CreateDirectory(store);
+        Directory.CreateDirectory(game + ".purgia-moving");
+        Check(Purgia.Core.IO.FolderMover.Refusal(game, store, allowSameDrive: true) is { } leftover && leftover.Contains(".purgia-moving"), "move: the rest of an earlier move is found before anything is copied");
+        Directory.Delete(game + ".purgia-moving");
         var movedGame = Purgia.Core.IO.FolderMover.Move(game, store, null, null, default, allowSameDrive: true);
         var gameDir = new DirectoryInfo(game);
         Check(movedGame.Size == 170_500 && Directory.Exists(Path.Combine(store, "Game")) && (gameDir.Attributes & FileAttributes.ReparsePoint) != 0
