@@ -68,9 +68,12 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    private bool _finishing;
+
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (DataContext is MainViewModel vm && vm.Pages.Any(p => p.IsBusy))
+        // closed again while it waits: quit at once, what is not back on yet stays saved for Wake up
+        if (!_finishing && DataContext is MainViewModel vm && vm.Pages.Any(p => p.IsBusy))
         {
             if (!Dialogs.Confirm("An operation is in progress. Really quit Purgia?"))
             {
@@ -79,8 +82,22 @@ public partial class MainWindow : Window
             }
             foreach (var p in vm.Pages.Where(p => p.IsBusy))
                 if (p.CancelCommand.CanExecute(null)) p.CancelCommand.Execute(null);
+            if (vm.Pages.Any(p => p.IsBusy && p.FinishBeforeClosing))
+            {
+                e.Cancel = true;
+                _finishing = true;
+                IsEnabled = false; // nothing new may start while it waits
+                _ = CloseWhenFinishedAsync(vm);
+                return;
+            }
         }
         base.OnClosing(e);
+    }
+
+    private async Task CloseWhenFinishedAsync(MainViewModel vm)
+    {
+        while (vm.Pages.Any(p => p.IsBusy && p.FinishBeforeClosing)) await Task.Delay(100);
+        Close();
     }
 
     protected override void OnClosed(EventArgs e)

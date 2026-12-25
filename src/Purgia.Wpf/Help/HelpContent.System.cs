@@ -60,7 +60,7 @@ Puts background apps to sleep, so they stop running and starting by themselves u
 2. Select an app to see what it starts.
 3. Click **Put to sleep**. Optionally **Also its services** (they then start only when needed) and **Close it now**.
 
-**Wake up** restores every item exactly as it was, delayed services included. **Cancel** while an app is being put to sleep switches back on what was already off. Nothing is uninstalled.
+**Wake up** restores every item exactly as it was, delayed services included. **Cancel** while an app is being put to sleep switches back on what was already off, and so does closing Purgia. Nothing is uninstalled.
 
 Some apps switch their startup items back on after an update. With background monitoring on, Purgia puts them back to sleep (Settings › Smart monitoring).
 

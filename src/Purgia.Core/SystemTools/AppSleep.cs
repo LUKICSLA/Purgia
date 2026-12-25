@@ -193,15 +193,19 @@ public static class AppSleep
     }
 
     /// <summary>Disables everything the app starts by itself; returns the record for waking it up</summary>
-    public static async Task<SleepingApp> SleepAsync(BackgroundApp app, bool includeServices, bool stopServices, Action<string>? onLine, CancellationToken ct)
+    /// <param name="onRecord">Called just before each item is switched off, with the item already in the record. Save it there:
+    /// if Purgia ends in the middle, Wake up can still bring everything back.</param>
+    public static async Task<SleepingApp> SleepAsync(BackgroundApp app, bool includeServices, bool stopServices, Action<string>? onLine, CancellationToken ct,
+        Action<SleepingApp>? onRecord = null)
     {
         var record = new SleepingApp { Key = app.Key, Name = app.Name, SinceUtc = DateTime.UtcNow, IncludeServices = includeServices };
-        await SleepCoreAsync(app, record, stopServices, onLine, ct);
+        await SleepCoreAsync(app, record, stopServices, onLine, ct, onRecord);
         return record;
     }
 
     /// <summary>Switches the app's active items off and records them; returns how many were switched off</summary>
-    private static async Task<int> SleepCoreAsync(BackgroundApp app, SleepingApp record, bool stopServices, Action<string>? onLine, CancellationToken ct)
+    private static async Task<int> SleepCoreAsync(BackgroundApp app, SleepingApp record, bool stopServices, Action<string>? onLine, CancellationToken ct,
+        Action<SleepingApp>? onRecord = null)
     {
         int off = 0;
         var startup = StartupManager.List();
@@ -209,6 +213,13 @@ public static class AppSleep
         {
             // stopped only between two items and without an exception: what is already off must stay in the record, or Wake up could not bring it back
             if (ct.IsCancellationRequested) break;
+            int before = off;
+            SleepChange? added = null;
+            void Record(string previous)
+            {
+                added = Add(record, item, previous);
+                if (added is not null) onRecord?.Invoke(record);
+            }
             try
             {
                 switch (item.Kind)
@@ -216,22 +227,23 @@ public static class AppSleep
                     case BackgroundKind.Startup:
                         var s = startup.FirstOrDefault(x => $"{x.Source}|{x.ApprovedValueName}" == item.Id);
                         if (s is null || !s.Enabled) break;
+                        Record("enabled");
                         StartupManager.SetEnabled(s, false);
-                        Add(record, item, "enabled");
                         off++;
                         onLine?.Invoke($"Startup entry off: {item.Name}");
                         break;
                     case BackgroundKind.Task:
                         var (path, name) = SplitTask(item.Id);
+                        Record("enabled");
                         var (ok, err) = await StartupTasks.SetEnabledAsync(new StartupTask { Name = name, Path = path }, false, CancellationToken.None);
-                        if (ok) { Add(record, item, "enabled"); off++; onLine?.Invoke($"Scheduled task off: {name}"); }
+                        if (ok) { off++; onLine?.Invoke($"Scheduled task off: {name}"); }
                         else onLine?.Invoke($"Task {name}: {(err.Length > 0 ? err : "could not be disabled")}");
                         break;
                     case BackgroundKind.Service when record.IncludeServices:
                         var previous = IsDelayed(item.Id) ? "delayed-auto" : "auto";
+                        Record(previous);
                         if (await Sc($"config \"{item.Id}\" start= demand", CancellationToken.None) == 0)
                         {
-                            Add(record, item, previous);
                             off++;
                             onLine?.Invoke($"Service set to start on demand: {item.Name}");
                             if (stopServices) await Sc($"stop \"{item.Id}\"", CancellationToken.None);
@@ -240,10 +252,11 @@ public static class AppSleep
                         break;
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Security.SecurityException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Security.SecurityException or System.ComponentModel.Win32Exception)
             {
                 onLine?.Invoke($"{item.Name}: {ex.Message}");
             }
+            if (off == before && added is not null) record.Changes.Remove(added); // it is still on
         }
         Log.Write($"SLEEP {app.Name}: {off} items off");
         if (off > 0) ActivityStore.Count(ActivityCounter.AppsSlept);
@@ -310,10 +323,13 @@ public static class AppSleep
     public static bool NeedsSleep(BackgroundApp app, SleepingApp record) =>
         app.Items.Any(i => i.Active && (i.Kind is BackgroundKind.Startup or BackgroundKind.Task || (i.Kind == BackgroundKind.Service && record.IncludeServices)));
 
-    private static void Add(SleepingApp record, BackgroundItem item, string previous)
+    /// <summary>Null = the item is in the record already</summary>
+    private static SleepChange? Add(SleepingApp record, BackgroundItem item, string previous)
     {
-        if (record.Changes.Any(c => c.Kind == item.Kind && c.Id == item.Id)) return;
-        record.Changes.Add(new SleepChange { Kind = item.Kind, Id = item.Id, Name = item.Name, Previous = previous });
+        if (record.Changes.Any(c => c.Kind == item.Kind && c.Id == item.Id)) return null;
+        var change = new SleepChange { Kind = item.Kind, Id = item.Id, Name = item.Name, Previous = previous };
+        record.Changes.Add(change);
+        return change;
     }
 
     private static (string Path, string Name) SplitTask(string id)

@@ -255,6 +255,13 @@ static class SystemTests
                 "app sleep: one security item protects the app, whatever comes first");
             var stopped = Purgia.Core.SystemTools.AppSleep.SleepAsync(appsList.First(a => a.Key == "Zoom"), true, true, null, new CancellationToken(true)).GetAwaiter().GetResult();
             Check(stopped is { Key: "Zoom", Changes.Count: 0 }, "app sleep: a cancelled run still returns its record");
+            var missing = new Purgia.Core.SystemTools.BackgroundApp { Key = "PurgiaTest", Name = "PurgiaTest" };
+            missing.Items.Add(new Purgia.Core.SystemTools.BackgroundItem(Purgia.Core.SystemTools.BackgroundKind.Task, "None", "\\PurgiaTest\\|None", @"C:\Program Files\PurgiaTest\x.exe", true));
+            var saved = new List<string>();
+            var failed = Purgia.Core.SystemTools.AppSleep.SleepAsync(missing, true, true, null, CancellationToken.None,
+                r => saved.Add(string.Join(",", r.Changes.Select(c => $"{c.Id}={c.Previous}")))).GetAwaiter().GetResult();
+            Check(saved is ["\\PurgiaTest\\|None=enabled"] && failed.Changes.Count == 0,
+                "app sleep: an item is recorded before it is switched off, and dropped when it stays on");
             var rec = new Purgia.Core.SystemTools.SleepingApp { Key = "zoom", Name = "Zoom", IncludeServices = false };
             var asleep = Purgia.Core.SystemTools.AppSleep.Group(items, roots, new[] { rec });
             var onlySvc = new Purgia.Core.SystemTools.BackgroundApp { Key = "x", Name = "x" };

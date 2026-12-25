@@ -53,6 +53,9 @@ public abstract class PageViewModel : ObservableObject
 
     public bool IsIdle => !IsBusy;
 
+    /// <summary>A cancelled operation of this page still puts things back; the window waits for it before it closes</summary>
+    public virtual bool FinishBeforeClosing => false;
+
     public string StatusText { get => _statusText; set => SetProperty(ref _statusText, value); }
     public string CurrentPath { get => _currentPath; private set => SetProperty(ref _currentPath, value); }
     public double ProgressValue { get => _progressValue; private set => SetProperty(ref _progressValue, value); }

@@ -9,7 +9,14 @@ internal static partial class HelpContent
 
 Purgia frees disk space and keeps Windows tidy: it cleans cache and temporary files, finds large and duplicate files, uninstalls programs completely, recovers deleted files, defragments drives and erases data for good – all in one free tool.
 
-Purgia never sends your data anywhere. The only network requests are the optional check for new Purgia versions and – only when you click **Check** on the Drivers page – Windows Update and NVIDIA's driver lookup.
+Purgia never sends your files or their names anywhere. It goes online only for this:
+
+- **GitHub** – the check for new Purgia versions (you can turn it off in Settings), updating Purgia and moving it to Program Files.
+- **Windows Update and NVIDIA** – when you click **Check** on the Drivers page or install a driver.
+- **winget** – when you check for or install program updates on the Updates page, or click **Check again** on Overview. It uses its own sources and the download server of each program.
+- **PowerShell Gallery** – when you click **Install module** on the Updates page.
+
+Links, such as a manufacturer's page or a photo's place on a map, open in your browser.
 
 ## New here?
 

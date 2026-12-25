@@ -5,6 +5,7 @@ name: Build & test
 on:
   push:
     branches: [main]
+    # the same list is in tools/ci-passed.ps1
     paths-ignore: ["**.md", "LICENSE", "web/**", ".github/workflows/pages.yml"]
   pull_request:
   workflow_dispatch:
