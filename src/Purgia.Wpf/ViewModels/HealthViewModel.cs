@@ -112,6 +112,7 @@ public sealed class DiskHealthVm : ObservableObject
             {
                 var error = await Task.Run(() => DiskSelfTest.Start(disk, Info.BusType));
                 if (error.Length > 0) { TestText = error; return; }
+                ActivityStore.Count(ActivityCounter.DiskTests);
             }
             var until = DateTime.UtcNow.AddMinutes(15);
             do

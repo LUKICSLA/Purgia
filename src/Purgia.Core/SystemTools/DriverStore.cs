@@ -155,6 +155,7 @@ public static class DriverStore
         var (code, output) = await PnpUtil($"/delete-driver {inf}", ct);
         bool ok = code is 0 or 3010;
         Log.Write($"DRIVERSTORE delete {inf} ({c.Package.OriginalName} {c.Package.Version}, {c.Package.Provider}): {code}");
+        if (ok) ActivityStore.Count(ActivityCounter.DriversRemoved);
         return (ok, code == 3010, ok ? "" : (LastLine(output) is { Length: > 0 } l ? l : $"pnputil error {code}"));
     }
 }

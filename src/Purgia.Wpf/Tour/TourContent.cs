@@ -46,7 +46,7 @@ internal static class TourContent
                 new(m.Cleaner, "Cache, temporary files and the Recycle Bin"),
                 new(m.FreeSpace, "Say how much you need, Purgia finds the safest way"),
                 new(m.Registry, "Entries that point to programs that are gone"),
-                new(m.Activity, "Charts of what Purgia deleted and did, day by day"),
+                new(m.Activity, "Charts of what Purgia did on every page, day by day"),
             ],
         },
         new("Find what takes space", "When cleaning up is not enough.")

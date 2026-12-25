@@ -7,17 +7,22 @@ internal static partial class HelpContent
         new("activity", "Activity", "\uE9D2", """
 # Activity
 
-What Purgia did on this PC, as numbers and charts: files deleted, space freed, cleanups, files checked and more.
+What Purgia did on this PC, as numbers and charts: from deleted files and freed space to recovered files, erased data, defragmentation, memory, programs and drivers.
 
 1. Choose the period at the top right – 7, 30 or 90 days, or 12 months.
-2. Click a number to see it in the big chart, day by day.
-3. Point at a column to see the date and the exact value.
+2. Choose an area, for example **Recovery** or **Disks and Windows**. **Overview** has the most common numbers.
+3. Click a number to see it in the big chart. Point at a column to see the date and the exact value.
+4. **Day by day** below the chart lists what was done each day in that area, in **Overview** in all of them.
+
+Point at a number to see what exactly it counts.
 
 - Work done by [automatic cleanup and the monitor](topic:monitoring) is counted too.
 - **Space freed** counts files in the Recycle Bin only when Purgia empties it, because until then they still take up space. Emptying it does not count them as deleted files again.
 - **Files checked** counts every file a scan has looked at. The same file is counted again in the next scan.
-- Days from before Purgia had this page are filled in from its log. The log does not know everything, so those days may show less.
-- Only numbers are stored, without names of files or programs. They stay on this PC for about a year.
+- **Saved by compression** and **Left only in the cloud** are not part of **Space freed**.
+- The weekly defragmentation runs under the account of Windows, so it is not counted.
+- Days from before Purgia counted something are filled in from its log. The log does not know everything, so those days may show less.
+- Only numbers are stored, without names of files, programs or drives, also for [Secure erase](topic:secureerase). They stay on this PC for about a year.
 
 To see which files were deleted, open [Deletion history](topic:deletionhistory) or the log folder in [Settings](topic:settings).
 """),

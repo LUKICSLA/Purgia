@@ -31,6 +31,7 @@ public sealed class StartupRowVm : ObservableObject
             try
             {
                 StartupManager.SetEnabled(Item, value);
+                if (!value) ActivityStore.Count(ActivityCounter.StartupDisabled);
             }
             catch (Exception ex)
             {
@@ -168,6 +169,7 @@ public sealed class StartupViewModel : PageViewModel
         await RunBusyAsync(target ? "Enabling task…" : "Disabling task…", async ct =>
         {
             r = await StartupTasks.SetEnabledAsync(row.Task, target, ct);
+            if (r.Ok && !target) ActivityStore.Count(ActivityCounter.StartupDisabled);
             StatusText = r.Ok ? $"{row.Name}: {(target ? "enabled" : "disabled")}" : "The change failed.";
         });
         row.Refresh();

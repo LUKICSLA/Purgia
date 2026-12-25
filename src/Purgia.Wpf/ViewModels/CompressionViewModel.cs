@@ -120,6 +120,7 @@ public sealed class CompressionViewModel : PageViewModel
             int code = await FolderCompression.CompressAsync(folder, alg, l => _live = l, ct);
             var after = await Task.Run(() => FolderCompression.Estimate(folder, ct), ct);
             _estimate = after;
+            if (before is { } was) ActivityStore.Count(ActivityCounter.BytesCompressed, was - after.OnDisk);
             Result = $"Compressed ({alg}). On disk now {ByteSize.Format(after.OnDisk)} of {ByteSize.Format(after.Size)}" +
                      (before is { } b && b > after.OnDisk ? $" – freed {ByteSize.Format(b - after.OnDisk)}." : ".") +
                      (code != 0 ? $"\nSome files were skipped (in use or protected), exit code {code}." : "");

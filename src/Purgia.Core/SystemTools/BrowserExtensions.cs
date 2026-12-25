@@ -275,6 +275,7 @@ public static class BrowserExtensions
         if (!File.Exists(e.Folder) && !Directory.Exists(e.Folder)) return (false, "The add-on file no longer exists.");
         if (!Deleter.SendToRecycleBin(new[] { e.Folder }, out var error)) return (false, error ?? "The add-on could not be removed.");
         Log.Write($"EXTENSION removed Firefox {e.Name} ({e.Folder})");
+        ActivityStore.Count(ActivityCounter.ExtensionsRemoved);
         return (true, $"{e.Name} was removed - Firefox drops it at the next start.");
     }
 

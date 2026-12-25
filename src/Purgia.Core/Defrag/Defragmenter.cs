@@ -24,7 +24,8 @@ public static partial class Defragmenter
         if (file.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
 
         var extents = GetExtents(file).Where(e => e.Lcn >= 0).ToList();
-        if (CountFragments(extents) < 2) return CountFragments(extents);
+        int before = CountFragments(extents);
+        if (before < 2) return before;
         long needed = extents.Sum(e => e.Length);
 
         using var vol = OpenVolume(drive, Native.GENERIC_READ);
@@ -70,6 +71,11 @@ public static partial class Defragmenter
         Log.Write($"DEFRAG {path} -> {after} fragments" + (lastError != 0 ? $" (last error {lastError})" : ""));
         if (after > 1 && lastError != 0)
             throw new IOException($"Windows refused to move the file: {new Win32Exception(lastError).Message} (code {lastError}).");
+        if (after < before)
+        {
+            ActivityStore.Count(ActivityCounter.FilesDefragmented);
+            ActivityStore.Count(ActivityCounter.FragmentsRemoved, before - after);
+        }
         return after;
     }
 

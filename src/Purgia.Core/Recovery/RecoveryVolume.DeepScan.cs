@@ -233,6 +233,7 @@ public abstract partial class RecoveryVolume
             bad = ImageRescue.Copy(TryReadFully, total, sector, output, progress, ct);
         if (bad.Count > 0) ImageRescue.WriteMap(targetPath, bad, sector);
         Log.Write($"IMAGE {Source} -> {targetPath} ({total} B, bad sectors {progress.BadSectors})");
+        ActivityStore.Count(ActivityCounter.DriveImages);
         LiveLog.Done($"Drive image saved: {targetPath}" + (progress.BadSectors > 0 ? $" · {progress.BadSectors:N0} unreadable sectors filled with zeros (list in .badsectors.txt)" : ""));
     }
 

@@ -97,6 +97,7 @@ public static class ThumbCache
             if (inFile > 0) LiveLog.Done($"{Path.GetFileName(cache)}: {inFile:N0} thumbnails");
         }
         Log.Write($"THUMBCACHE {cacheFolder} -> {targetFolder}: {saved} thumbnails");
+        ActivityStore.Count(ActivityCounter.ThumbnailsSaved, saved);
         return saved;
     }
 }

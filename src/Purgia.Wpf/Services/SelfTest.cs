@@ -102,7 +102,14 @@ internal static class SelfTest
 
         Step("activity");
         vm.Navigate(vm.Activity);
-        foreach (var c in vm.Activity.Cards) { vm.Activity.Selected = c; await Idle(); }
+        foreach (var a in vm.Activity.Areas)
+        {
+            vm.Activity.Area = a;
+            await Idle();
+            Check(a.Cards.Contains(vm.Activity.Selected), $"activity: {a.Name} has a selected number");
+            foreach (var c in a.Cards) { vm.Activity.Selected = c; await Idle(); }
+        }
+        Check(vm.Activity.Cards.Select(c => c.Kind).Order().SequenceEqual(Enum.GetValues<ActivityCounter>()), "activity shows everything that is counted");
         for (int i = 0; i < vm.Activity.Periods.Count; i++) { vm.Activity.PeriodIndex = i; await Idle(); }
         Check(vm.Activity.Chart.Count == 12 && vm.Activity.Cards.All(c => c.Capacity == 12), "activity charts for every period");
 

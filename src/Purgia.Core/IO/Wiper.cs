@@ -204,6 +204,7 @@ public static partial class Wiper
                 return FileWipe.OnlyDeleted;
             }
             if (p is not null) p.Current = path;
+            long size = new FileInfo(path).Length;
 
             bool ok = true;
             if (OperatingSystem.IsWindows())
@@ -231,6 +232,7 @@ public static partial class Wiper
             File.Delete(current);
             Log.Write($"SHRED {path}");
             ActivityStore.Count(ActivityCounter.FilesErased);
+            ActivityStore.Count(ActivityCounter.BytesErased, m.HeadAndTailOnly ? Math.Min(size, 2L * HeadTail) : size);
             return ok ? FileWipe.Done : new FileWipe(true, false, $"{path}: the read-back did not match - the drive may remap writes (SSD or a failing disk)");
         }
         catch (OperationCanceledException) { throw; }

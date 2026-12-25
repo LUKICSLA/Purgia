@@ -159,6 +159,8 @@ public static class FolderMover
             LiveLog.Warn($"The original could not be removed completely ({ex.Message}) - delete “{parked}” later.");
         }
         Log.Write($"MOVED {source} -> {target} ({size} B)");
+        ActivityStore.Count(ActivityCounter.FoldersMoved);
+        ActivityStore.Count(ActivityCounter.BytesMoved, size);
         LiveLog.Done($"Moved {ByteSize.Format(size)} to {target}; {source} now points there");
         return new MovedFolder { Original = source, Target = target, Size = size, MovedUtc = DateTime.UtcNow };
     }

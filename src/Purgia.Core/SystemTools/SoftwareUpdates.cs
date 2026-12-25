@@ -152,7 +152,11 @@ public static class SoftwareUpdates
         var (code, _) = await RunWingetAsync(
             $"upgrade --id \"{item.Id}\" --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity",
             output, CancellationToken.None);
-        if (code == 0) LiveLog.Done($"{item.Name}: updated to {item.Available}");
+        if (code == 0)
+        {
+            LiveLog.Done($"{item.Name}: updated to {item.Available}");
+            ActivityStore.Count(ActivityCounter.ProgramsUpdated);
+        }
         else LiveLog.Warn($"{item.Name}: winget exited with code 0x{code:X8}");
         Log.Flush();
         return code;

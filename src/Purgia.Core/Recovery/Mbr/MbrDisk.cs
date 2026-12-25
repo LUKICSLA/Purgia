@@ -109,6 +109,7 @@ public static class MbrWriter
             var written = Write(h, new Target(h, disk), plan, volumes, backup);
             DiskTestNative.Query(h, DiskTestNative.IOCTL_DISK_UPDATE_PROPERTIES);
             Log.Write($"MBR of disk {disk.Number} ({disk.Model}) written, SHA-256 {written.NewChecksum}; the old one is in {backup}, SHA-256 {written.OldChecksum}");
+            ActivityStore.Count(ActivityCounter.MbrWrites);
             return written;
         }, ct);
     }

@@ -89,6 +89,7 @@ public static partial class DocumentMetadata
         {
             try { File.SetLastWriteTimeUtc(path, modified); } catch (IOException) { }
             Log.Write($"METADATA cleaned {path}");
+            if (e is not (".jpg" or ".jpeg")) ActivityStore.Count(ActivityCounter.MetadataRemoved); // PhotoMetadata counts those
         }
         return r;
     }

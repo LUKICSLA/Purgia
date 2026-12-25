@@ -59,6 +59,7 @@ public partial class MemoryViewModel
             return;
         }
         long freed = await Task.Run(() => _engine.TrimOne(p.Key));
+        ActivityStore.Count(ActivityCounter.MemoryReleased, freed);
         AppendLog(freed < 0
             ? $"[MANUAL] {p.Name} (PID {p.Pid}): blocked (no access, quarantine, changed identity or critical memory pressure)"
             : $"[MANUAL] {p.Name} (PID {p.Pid}): {ByteSize.Format(freed)} freed");

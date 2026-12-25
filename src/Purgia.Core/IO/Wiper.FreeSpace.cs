@@ -136,6 +136,8 @@ public static partial class Wiper
             }
             r.Bytes = files.Sum(f => f.Length);
             Log.Write($"WIPE free space {driveRoot}: {r.Bytes} B, {m.Display}");
+            if (r.Bytes > 0) ActivityStore.Count(ActivityCounter.FreeSpaceErased);
+            ActivityStore.Count(ActivityCounter.BytesErased, r.Bytes);
         }
         finally
         {

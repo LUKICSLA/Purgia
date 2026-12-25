@@ -17,7 +17,12 @@ public static partial class Leftovers
         /// <summary>What is gone, also when the removal was cancelled</summary>
         public HashSet<Leftover> Gone { get; } = new(ReferenceEqualityComparer.Instance);
 
-        internal void Done(Leftover item) { Removed++; Gone.Add(item); }
+        internal void Done(Leftover item)
+        {
+            Removed++;
+            Gone.Add(item);
+            ActivityStore.Count(ActivityCounter.LeftoversRemoved);
+        }
     }
 
     /// <summary>Why the user's exclusions keep the item; null = it may be removed</summary>

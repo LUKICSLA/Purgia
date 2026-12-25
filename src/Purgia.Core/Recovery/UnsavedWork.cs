@@ -187,6 +187,7 @@ public static class UnsavedWork
         }
         try { File.SetLastWriteTimeUtc(target, item.LastWriteUtc); } catch { }
         Log.Write($"UNSAVED {item.Path} -> {target}");
+        ActivityStore.Count(ActivityCounter.UnsavedSaved);
         return target;
     }
 }

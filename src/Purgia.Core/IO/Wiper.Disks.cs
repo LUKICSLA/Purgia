@@ -46,7 +46,9 @@ public static partial class Wiper
             Native.Fsctl(h, Native.FSCTL_ALLOW_EXTENDED_DASD_IO);
             long length = Native.DeviceLength(h);
             Log.Write($"WIPE partition {letter}: {length} B, {m.Display}");
-            return WipeDevice(h, length, m, p, ct);
+            bool ok = WipeDevice(h, length, m, p, ct);
+            CountDrive(length);
+            return ok;
         }
         finally { Native.Fsctl(h, Native.FSCTL_UNLOCK_VOLUME); }
     }
@@ -153,7 +155,16 @@ public static partial class Wiper
         long length = Native.DeviceLength(h);
         Log.Write($"WIPE disk {d.Number} ({d.Name}): {length} B, {m.Display}");
         onLine?.Invoke($"Overwriting disk {d.Number}");
-        return await Task.Run(() => WipeDevice(h, length, m, p, ct), ct);
+        bool ok = await Task.Run(() => WipeDevice(h, length, m, p, ct), ct);
+        CountDrive(length);
+        return ok;
+    }
+
+    /// <summary>For the Activity page; one that failed or was cancelled does not count</summary>
+    private static void CountDrive(long length)
+    {
+        ActivityStore.Count(ActivityCounter.DrivesErased);
+        ActivityStore.Count(ActivityCounter.BytesErased, length);
     }
 
     /// <summary>Makes an erased disk usable again: GPT, one partition, quick format</summary>

@@ -123,6 +123,7 @@ public static class DriverUpdates
         if (code != 0) throw new InvalidOperationException("Windows Update could not install the drivers: " + FirstLine(err));
         var (results, reboot) = ParseInstallResult(output);
         foreach (var r in results) Log.Write($"DRIVER {r.Id}: result {r.ResultCode}");
+        ActivityStore.Count(ActivityCounter.DriversInstalled, results.Count(r => r.Succeeded));
         return (results, reboot, rp);
     }
 

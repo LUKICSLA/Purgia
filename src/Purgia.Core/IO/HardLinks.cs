@@ -129,6 +129,7 @@ public static class HardLinks
             throw;
         }
         Log.Write($"HARDLINK {duplicate} -> {keep}");
+        ActivityStore.Count(ActivityCounter.DuplicatesLinked);
         return size;
     }
 

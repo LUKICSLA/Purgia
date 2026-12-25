@@ -43,6 +43,7 @@ public static class FileRepair
         File.WriteAllBytes(target, result.Data);
         try { File.SetLastWriteTimeUtc(target, info.LastWriteTimeUtc); } catch { }
         Log.Write($"REPAIR {path} -> {target}: {result.Message}");
+        ActivityStore.Count(ActivityCounter.FilesRepaired);
         return new RepairedFile(target, result.Message);
     }
 

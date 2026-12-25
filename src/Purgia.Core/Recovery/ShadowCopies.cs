@@ -144,6 +144,7 @@ public static class ShadowCopies
         File.Copy(file.SnapshotPath, target, overwrite: false);
         try { File.SetLastWriteTimeUtc(target, file.LastWriteUtc); } catch { }
         Log.Write($"SHADOW RESTORE {file.SnapshotPath} -> {target}");
+        ActivityStore.Count(ActivityCounter.VersionsRestored);
         return target;
     }
 }

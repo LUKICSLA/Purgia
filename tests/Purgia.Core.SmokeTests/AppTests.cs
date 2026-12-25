@@ -1,6 +1,7 @@
 using Purgia.Core.Analysis;
 using Purgia.Core.Cleaning;
 using Purgia.Core.IO;
+using Purgia.Core.Memory;
 using Purgia.Core.SystemTools;
 using Purgia.Core.Util;
 using static TestKit;
@@ -30,6 +31,8 @@ static class AppTests
                   && log.Get(d21, ActivityCounter.FilesRecovered) == 1 && log.Get(d21, ActivityCounter.Cleanups) == 1, "activity from the log: past midnight, and nothing this process counts itself");
             Check(ActivityStore.FromLogs(P("no-such-folder"), DateTime.Now) is { Days.Count: 0 }, "activity: no log");
 
+            var oldLogs = ActivityStore.LogFolder;
+            ActivityStore.LogFolder = P("no-such-folder"); // not the real ones of this PC
             ActivityStore.FilePath = P("act", "activity.json");
             ActivityStore.Count(ActivityCounter.FilesDeleted, 5);
             Check(!File.Exists(ActivityStore.FilePath), "activity: nothing is counted until the app turns it on");
@@ -51,8 +54,50 @@ static class AppTests
             Check(act.Get(todayIs, ActivityCounter.FilesDeleted) == 101 && act.Days.Count == 1, "activity: processes add up, old days are forgotten");
             File.WriteAllText(ActivityStore.FilePath, "{ broken");
             Check(ActivityStore.Load().Days.Count == 0, "activity: a damaged file starts again");
+
+            // a file from a version with nine counters: they stay as they are, the others are filled in from the logs once
+            Mk(P("actnew", "purgia_x.log"), 0);
+            var logLines = new[]
+            {
+                @"08:00:00 DEL  C:\a.tmp", "08:00:01 DEFRAG DRIVE C:: 12/15 files, 90 -> 30 fragments", @"08:00:02 DEFRAG C:\a.bin -> 1 fragments",
+                "08:00:03 WIPE free space D:\\: 5000 B, Zeros (1 pass)", "08:00:04 WIPE partition G: 7000 B, Zeros (1 pass)", @"08:00:05 MOVED C:\Games -> D:\Games (4096 B)", @"08:00:06 MOVED C:\Windows\Installer\a.msi",
+                @"08:00:07 PHOTO metadata removed: C:\a.jpg", @"08:00:08 METADATA cleaned C:\a.jpg", @"08:00:09 METADATA cleaned C:\b.pdf", "08:00:10 MBR of disk 2 (USB) written, SHA-256 A; the old one is in B, SHA-256 C",
+                "08:00:11 " + MemoryReport.LogLine(new SweepResult { Trimmed = 4, FreedBytes = 300L << 20, OwnFreed = 20L << 20 }, -5L << 20),
+                "08:00:12 DRIVER abc: result 2", "08:00:13 DRIVER abd: result 4", "08:00:14 DRIVERSTORE delete oem1.inf (a.inf 1, X): 3010", "08:00:15 DRIVERSTORE delete oem2.inf (a.inf 1, X): 5",
+                "08:00:16 Cloud files: 3 files (1.50 KB) set to online-only, 0 errors", @"08:00:17 THUMBCACHE C:\x -> D:\y: 41 thumbnails", "08:00:18 DEFRAG DRIVE D:: 0/0 files, 0 -> 0 fragments",
+            };
+            var yesterday = todayIs.AddDays(-1);
+            File.WriteAllLines(P("actnew", $"purgia_{yesterday:yyyy-MM-dd}_080000.log"), logLines);
+            ActivityStore.LogFolder = P("actnew");
+            ActivityStore.FilePath = P("act2", "activity.json");
+            Mk(ActivityStore.FilePath, 0);
+            File.WriteAllText(ActivityStore.FilePath, "{\"Days\":{\"" + yesterday.ToString("yyyy-MM-dd") + "\":{\"FilesDeleted\":7,\"FromTheFuture\":3}}}");
+            act = ActivityStore.Load();
+            long Y(ActivityCounter k) => act.Get(yesterday, k);
+            Check(Y(ActivityCounter.FilesDeleted) == 7 && act.Days[yesterday.ToString("yyyy-MM-dd")]["FromTheFuture"] == 3, "activity: old numbers stay when new ones are added");
+            Check(Y(ActivityCounter.FilesDefragmented) == 12 && Y(ActivityCounter.FragmentsRemoved) == 60 && Y(ActivityCounter.FreeSpaceErased) == 1 && Y(ActivityCounter.BytesErased) == 5000 && Y(ActivityCounter.DrivesErased) == 0
+                  && Y(ActivityCounter.FoldersMoved) == 1 && Y(ActivityCounter.BytesMoved) == 4096 && Y(ActivityCounter.MetadataRemoved) == 2 && Y(ActivityCounter.MbrWrites) == 1, "activity: new numbers from old logs, disks");
+            Check(Y(ActivityCounter.MemoryCleanings) == 1 && Y(ActivityCounter.MemoryReleased) == 320L << 20 && Y(ActivityCounter.DriversInstalled) == 1 && Y(ActivityCounter.DriversRemoved) == 1
+                  && Y(ActivityCounter.BytesToCloud) == 1536 && Y(ActivityCounter.ThumbnailsSaved) == 41, "activity: new numbers from old logs, memory and drivers");
+            var written = File.ReadAllText(ActivityStore.FilePath);
+            ActivityStore.FilePath = P("act", "activity.json"); // as if Purgia started again
+            ActivityStore.Load();
+            ActivityStore.FilePath = P("act2", "activity.json");
+            act = ActivityStore.Load();
+            Check(File.ReadAllText(ActivityStore.FilePath) == written && Y(ActivityCounter.FilesDefragmented) == 12, "activity: the logs are used only once");
+
+            // the pages themselves count
+            File.WriteAllText(P("act2", "secret.txt"), new string('x', 5000));
+            Check(Wiper.WipeFile(P("act2", "secret.txt"), WipeMethods.Get("random"), null, CancellationToken.None, out _, checkSafety: false), "file erased");
+            act = ActivityStore.Load();
+            Check(act.Get(todayIs, ActivityCounter.FilesErased) == 1 && act.Get(todayIs, ActivityCounter.BytesErased) == 5000 && !File.ReadAllText(ActivityStore.FilePath).Contains("secret"), "activity: erased files with their size, without a name");
+
+            var byDay = ActivityChart.ByDay(act, [ActivityCounter.FilesErased, ActivityCounter.FilesDefragmented, ActivityCounter.AppsSlept], todayIs, 7);
+            Check(byDay.Count == 2 && byDay[0].When.From == todayIs && byDay[0].Counts is [(ActivityCounter.FilesErased, 1)] && byDay[1].Counts is [(ActivityCounter.FilesDefragmented, 12)], "activity day by day: the newest first, only what happened");
+            Check(ActivityChart.ByDay(act, [], todayIs, 7).Count == 0, "activity day by day: no numbers");
             ActivityStore.Enabled = false;
             ActivityStore.FilePath = oldPath;
+            ActivityStore.LogFolder = oldLogs;
 
             var data = new ActivityData { Days = { ["2026-02-28"] = new() { ["Cleanups"] = 1 }, ["2026-03-01"] = new() { ["Cleanups"] = 2 }, ["2026-03-15"] = new() { ["Cleanups"] = 4 }, ["2026-03-16"] = new() { ["Cleanups"] = 8 } } };
             var days = ActivityChart.Columns(data, ActivityCounter.Cleanups, new DateOnly(2026, 3, 15), 30);

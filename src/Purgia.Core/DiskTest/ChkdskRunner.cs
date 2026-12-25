@@ -132,6 +132,7 @@ public static partial class ChkdskRunner
                 3 => repair ? $"{drive}: the check could not finish or some errors could not be fixed." : $"{drive}: errors found – run the repair (chkdsk /r).",
                 _ => $"{drive}: chkdsk ended with code {code}.",
             };
+        if (!scheduled && code is >= 0 and <= 3) ActivityStore.Count(ActivityCounter.DiskTests);
         LiveLog.Add(code == 0 || scheduled ? LiveKind.Done : LiveKind.Warning, summary);
         return new ChkdskResult(code, scheduled, summary, lines);
 

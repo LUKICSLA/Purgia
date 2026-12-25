@@ -258,6 +258,7 @@ public static class SystemToolCatalog
             tool.CleanUp?.Invoke();
             Log.Flush();
         }
+        ActivityStore.Count(ActivityCounter.ToolsRun);
         return last;
     }
 

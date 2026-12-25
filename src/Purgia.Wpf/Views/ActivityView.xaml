@@ -16,11 +16,48 @@
                 </StackPanel>
                 <StackPanel>
                     <TextBlock Text="Activity" Style="{StaticResource PageTitle}" />
-                    <TextBlock Style="{StaticResource PageSubtitle}" Text="What Purgia did on this PC. Click a number to see it day by day." />
+                    <TextBlock Style="{StaticResource PageSubtitle}" Text="What Purgia did on this PC. Choose an area and click a number to see it day by day." />
                 </StackPanel>
             </DockPanel>
 
-            <ListBox ItemsSource="{Binding Cards}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Padding="0"
+            <ListBox ItemsSource="{Binding Areas}" SelectedItem="{Binding Area}" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,10"
+                     AutomationProperties.Name="Area">
+                <ListBox.Template>
+                    <ControlTemplate TargetType="ListBox"><ItemsPresenter /></ControlTemplate>
+                </ListBox.Template>
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Margin" Value="0,0,8,8" />
+                        <Setter Property="Cursor" Value="Hand" />
+                        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                        <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Chip" CornerRadius="14" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}"
+                                            Background="{DynamicResource CardBrush}" Padding="14,5">
+                                        <TextBlock Text="{Binding Name}" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource ControlBorderHoverBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+            </ListBox>
+
+            <ListBox ItemsSource="{Binding Area.Cards}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Padding="0"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="Numbers">
                 <ListBox.Template>
                     <!-- without a scroll viewer of its own the mouse wheel moves the page -->
@@ -75,6 +112,23 @@
                     <TextBlock Text="{Binding Selected.Title}" Style="{StaticResource SectionTitle}" />
                     <TextBlock Text="{Binding Detail}" Style="{StaticResource Muted}" Margin="0,2,0,12" />
                     <controls:ActivityChartControl Columns="{Binding Chart}" IsBytes="{Binding Selected.IsBytes}" Height="240" AutomationProperties.Name="{Binding Detail}" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,16,12,0" Padding="20,16">
+                <StackPanel>
+                    <TextBlock Text="Day by day" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
+                    <TextBlock Text="Nothing in this period." Style="{StaticResource Muted}" Visibility="{Binding NoDays, Converter={StaticResource BoolToVis}}" />
+                    <ItemsControl ItemsSource="{Binding Days}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,5">
+                                    <TextBlock DockPanel.Dock="Left" Text="{Binding Day}" Width="140" Foreground="{DynamicResource MutedBrush}" />
+                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </StackPanel>
             </Border>
 

@@ -3,13 +3,26 @@ using System.Text.Json;
 
 namespace Purgia.Core.Util;
 
-/// <summary>What is counted; the names are stored, do not rename them</summary>
-public enum ActivityCounter { FilesDeleted, BytesFreed, Cleanups, FilesChecked, RegistryFixed, ProgramsRemoved, FilesRecovered, FilesErased, AppsSlept }
+/// <summary>What is counted; the names are stored, do not rename them. Names starting with Bytes, and MemoryReleased, are sizes</summary>
+public enum ActivityCounter
+{
+    FilesDeleted, BytesFreed, Cleanups, FilesChecked, RegistryFixed, ProgramsRemoved, FilesRecovered, FilesErased, AppsSlept,
+    // added later, see ActivityStore.LogVersion
+    DuplicatesLinked, BytesCompressed, BytesToCloud, FoldersMoved, BytesMoved,
+    VersionsRestored, UnsavedSaved, FilesRepaired, ThumbnailsSaved, DriveImages, MbrWrites,
+    BytesErased, FreeSpaceErased, DrivesErased, MetadataRemoved,
+    FilesDefragmented, FragmentsRemoved, DiskTests, BytesTested, ToolsRun,
+    MemoryReleased, MemoryCleanings, StartupDisabled,
+    LeftoversRemoved, ProgramsUpdated, DriversInstalled, DriversRemoved, ExtensionsRemoved,
+}
 
 public sealed class ActivityData
 {
     /// <summary>"yyyy-MM-dd" (local) -> kind -> amount</summary>
     public SortedDictionary<string, Dictionary<string, long>> Days { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Which <see cref="ActivityStore.LogVersion"/> of the counters was filled in from the logs; 0 = only the first nine</summary>
+    public int FromLogs { get; set; }
 
     public long Get(DateOnly day, ActivityCounter kind) =>
         Days.TryGetValue(ActivityStore.Key(day), out var d) && d.TryGetValue(kind.ToString(), out var n) ? n : 0;
@@ -19,6 +32,17 @@ public sealed class ActivityData
         if (!Days.TryGetValue(day, out var d)) Days[day] = d = new();
         d[kind] = d.GetValueOrDefault(kind) + amount;
     }
+
+    /// <summary>Fills in counters this file does not know yet; doing it twice changes nothing</summary>
+    internal void FillIn(ActivityData logs, Func<string, bool> isNew)
+    {
+        foreach (var (day, kinds) in logs.Days)
+            foreach (var (kind, amount) in kinds.Where(k => isNew(k.Key)))
+            {
+                if (!Days.TryGetValue(day, out var d)) Days[day] = d = new();
+                d[kind] = Math.Max(d.GetValueOrDefault(kind), amount);
+            }
+    }
 }
 
 /// <summary>Daily counters of what Purgia did (Activity page). Numbers only, no names, only on this PC.
@@ -26,6 +50,8 @@ public sealed class ActivityData
 public static class ActivityStore
 {
     public const int KeepDays = 400;
+    /// <summary>1 = the counters after <see cref="ActivityCounter.AppsSlept"/> were added</summary>
+    private const int LogVersion = 1;
 
     private static readonly object Gate = new();
     private static readonly ActivityData Pending = new();
@@ -33,8 +59,11 @@ public static class ActivityStore
     private static readonly DateTime Started = DateTime.Now;
     private static long _checked;
     private static bool _enabled;
+    private static string? _filled; // this file has everything the logs know
 
     public static string FilePath { get; set; } = Path.Combine(AppFolders.Data, "activity.json");
+    /// <summary>Where the days before a counter existed are read from</summary>
+    public static string LogFolder { get; set; } = Log.LogDirectory;
 
     /// <summary>Off until the app turns it on, so that tests and tools count nothing</summary>
     public static bool Enabled
@@ -78,17 +107,20 @@ public static class ActivityStore
         lock (Gate)
         {
             if (Interlocked.Exchange(ref _checked, 0) is > 0 and var n) Pending.Add(Key(DateOnly.FromDateTime(DateTime.Now)), nameof(ActivityCounter.FilesChecked), n);
-            bool first = !File.Exists(FilePath);
-            if (Pending.Days.Count == 0 && !first) return;
+            if (Pending.Days.Count == 0 && _filled == FilePath && File.Exists(FilePath)) return;
             bool saved = Locked(() =>
             {
-                var all = File.Exists(FilePath) ? Read() : FromLogs(Log.LogDirectory, Started);
+                bool first = !File.Exists(FilePath);
+                var all = first ? FromLogs(LogFolder, Started) : Read();
+                if (!first && all.FromLogs < LogVersion) all.FillIn(FromLogs(LogFolder, Started), k => Enum.TryParse<ActivityCounter>(k, out var c) && c > ActivityCounter.AppsSlept);
+                else if (!first && Pending.Days.Count == 0) return true;
+                all.FromLogs = LogVersion;
                 foreach (var (day, kinds) in Pending.Days)
                     foreach (var (kind, amount) in kinds) all.Add(day, kind, amount);
                 Write(all);
                 return true;
             });
-            if (saved) Pending.Days.Clear(); // otherwise it is tried again with the next change
+            if (saved) { Pending.Days.Clear(); _filled = FilePath; } // otherwise it is tried again with the next change
         }
     }
 
@@ -181,6 +213,7 @@ public static class ActivityStore
             else if (text.StartsWith("RECOVER ")) Add(ActivityCounter.FilesRecovered, 1);
             else if (text.StartsWith("SHRED ") && !text.StartsWith("SHRED folder ")) Add(ActivityCounter.FilesErased, 1);
             else if (text.StartsWith("SLEEP ") && text.EndsWith(" items off") && !text.EndsWith(": 0 items off")) Add(ActivityCounter.AppsSlept, 1);
+            else if (ReadLater(text, Add)) { }
             else if (text.StartsWith("=== Deleting ") && !text.StartsWith("=== Deleting 0 ")) Cleanup();
             else if (text.StartsWith("--- freed ") && text.IndexOf(", deleted ") is > 10 and var end)
             {
@@ -189,6 +222,44 @@ public static class ActivityStore
                 if (bytes > 0) Cleanup();
             }
         }
+    }
+
+    /// <summary>Lines of the counters added later. An erased partition or disk is not here: its line is written before the work, which may have failed</summary>
+    private static bool ReadLater(ReadOnlySpan<char> text, Action<ActivityCounter, long> add)
+    {
+        // the number in front of the last place where "unit" is
+        static long Before(ReadOnlySpan<char> t, string unit)
+        {
+            int end = t.LastIndexOf(unit), start = end;
+            while (start > 0 && char.IsAsciiDigit(t[start - 1])) start--;
+            return end > start && long.TryParse(t[start..end], NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0;
+        }
+
+        if (text.StartsWith("HARDLINK ")) add(ActivityCounter.DuplicatesLinked, 1);
+        else if (text.StartsWith("MOVED ") && text.EndsWith(" B)")) { add(ActivityCounter.FoldersMoved, 1); add(ActivityCounter.BytesMoved, Before(text, " B)")); }
+        else if (text.StartsWith("Cloud files: ") && text.IndexOf('(') is > 0 and var open && text.IndexOf(')') is var close && close > open)
+            add(ActivityCounter.BytesToCloud, ParseSize(text[(open + 1)..close]));
+        else if (text.StartsWith("SHADOW RESTORE ")) add(ActivityCounter.VersionsRestored, 1);
+        else if (text.StartsWith("UNSAVED ")) add(ActivityCounter.UnsavedSaved, 1);
+        else if (text.StartsWith("REPAIR ")) add(ActivityCounter.FilesRepaired, 1);
+        else if (text.StartsWith("THUMBCACHE ")) add(ActivityCounter.ThumbnailsSaved, Before(text, " thumbnails"));
+        else if (text.StartsWith("IMAGE ")) add(ActivityCounter.DriveImages, 1);
+        else if (text.StartsWith("MBR of disk ")) add(ActivityCounter.MbrWrites, 1);
+        else if (text.StartsWith("WIPE free space ") && Before(text, " B, ") is > 0 and var wiped) { add(ActivityCounter.FreeSpaceErased, 1); add(ActivityCounter.BytesErased, wiped); }
+        else if (text.StartsWith("PHOTO ") || text.StartsWith("METADATA cleaned ") && !text.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) && !text.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase))
+            add(ActivityCounter.MetadataRemoved, 1); // a cleaned JPEG has both lines
+        else if (text.StartsWith("DEFRAG DRIVE "))
+        {
+            add(ActivityCounter.FilesDefragmented, Before(text, "/"));
+            add(ActivityCounter.FragmentsRemoved, Before(text, " -> ") - Before(text, " fragments"));
+        }
+        else if (text.StartsWith("MEMORY clean")) { add(ActivityCounter.MemoryCleanings, 1); add(ActivityCounter.MemoryReleased, (Before(text, " MB, own ") + Before(text, " MB, modified ")) << 20); }
+        else if (text.StartsWith("LEFTOVER service ") || text.StartsWith("LEFTOVER task ") || text.StartsWith("LEFTOVER reg ")) add(ActivityCounter.LeftoversRemoved, 1);
+        else if (text.StartsWith("DRIVER ") && (text.EndsWith(": result 2") || text.EndsWith(": result 3"))) add(ActivityCounter.DriversInstalled, 1);
+        else if (text.StartsWith("DRIVERSTORE delete ") && (text.EndsWith(": 0") || text.EndsWith(": 3010"))) add(ActivityCounter.DriversRemoved, 1);
+        else if (text.StartsWith("EXTENSION removed ")) add(ActivityCounter.ExtensionsRemoved, 1);
+        else return false;
+        return true;
     }
 
     /// <summary>"1.20 GB" or "1,20 GB" as <see cref="ByteSize.Format"/> writes it</summary>
@@ -225,6 +296,22 @@ public static class ActivityChart
             return list;
         }
         for (int i = days - 1; i >= 0; i--) list.Add(new(today.AddDays(-i), today.AddDays(-i), data.Get(today.AddDays(-i), kind)));
+        return list;
+    }
+
+    /// <summary>Days (or months) in which any of the counters moved, the newest first</summary>
+    public static List<(ActivityColumn When, List<(ActivityCounter Kind, long Value)> Counts)> ByDay(
+        ActivityData data, IReadOnlyList<ActivityCounter> kinds, DateOnly today, int days, int months = 0)
+    {
+        var columns = kinds.Select(k => Columns(data, k, today, days, months)).ToList();
+        var list = new List<(ActivityColumn, List<(ActivityCounter, long)>)>();
+        for (int i = columns.Count == 0 ? -1 : columns[0].Count - 1; i >= 0; i--)
+        {
+            var counts = new List<(ActivityCounter, long)>();
+            for (int k = 0; k < kinds.Count; k++)
+                if (columns[k][i].Value > 0) counts.Add((kinds[k], columns[k][i].Value));
+            if (counts.Count > 0) list.Add((columns[0][i], counts));
+        }
         return list;
     }
 

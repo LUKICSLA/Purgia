@@ -170,6 +170,8 @@ public partial class MemoryViewModel
         long gain = (long)after.AvailPhys - (long)before.AvailPhys;
         _sessionFreed += r.FreedBytes + r.OwnFreed;
         _sessionRuns++;
+        ActivityStore.Count(ActivityCounter.MemoryCleanings);
+        ActivityStore.Count(ActivityCounter.MemoryReleased, r.FreedBytes + r.OwnFreed);
         ShowReport(r, before, after, gain);
         string msg = MemoryReport.Result(r, gain);
         StatusText = ReviewHint = msg;

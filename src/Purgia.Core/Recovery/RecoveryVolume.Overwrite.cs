@@ -44,6 +44,8 @@ public partial class RecoveryVolume
                 }
             }
         }
+        if (wiped > 0) ActivityStore.Count(ActivityCounter.FilesErased);
+        ActivityStore.Count(ActivityCounter.BytesErased, wiped * ClusterSize);
         file.Chance = RecoveryChance.Overwritten;
         file.OverwrittenShare = 1;
         file.Integrity = IntegrityState.Damaged;
