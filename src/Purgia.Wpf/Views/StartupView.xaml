@@ -33,7 +33,7 @@
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <CheckBox IsChecked="{Binding IsEnabled, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center"
-                                              IsEnabled="{Binding CanChange}" ToolTip="{Binding StatusText}" />
+                                              IsEnabled="{Binding CanChange}" ToolTip="{Binding StatusText}" AutomationProperties.Name="{Binding Name}" />
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
@@ -76,7 +76,7 @@
                             <DataGridTemplateColumn Header="Enabled" Width="78" SortMemberPath="IsEnabled">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <CheckBox IsChecked="{Binding IsEnabled, Mode=OneWay}" Command="{Binding ToggleCommand}" HorizontalAlignment="Center" />
+                                        <CheckBox IsChecked="{Binding IsEnabled, Mode=OneWay}" Command="{Binding ToggleCommand}" HorizontalAlignment="Center" AutomationProperties.Name="{Binding Name}" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>

@@ -392,6 +392,7 @@ public static class PhotoMetadata
         SafeReplace.Write(path, result);
         try { File.SetCreationTimeUtc(path, created); File.SetLastWriteTimeUtc(path, modified); } catch { }
         Log.Write($"PHOTO {(all ? "metadata" : "location")} removed: {path}");
+        ActivityStore.Count(ActivityCounter.MetadataRemoved);
         return true;
     }
 }

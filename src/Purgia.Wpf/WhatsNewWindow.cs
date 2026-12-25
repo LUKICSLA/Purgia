@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -7,6 +6,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using Purgia.Core.Util;
 using Purgia.Wpf.Services;
 
 namespace Purgia.Wpf;
@@ -183,7 +183,7 @@ internal sealed class WhatsNewWindow : Window
 
     internal static void OpenUrl(string url)
     {
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+        try { ProcessRunner.Open(url); }
         catch { /* no browser */ }
     }
 }

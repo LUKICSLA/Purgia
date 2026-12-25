@@ -82,7 +82,7 @@ public static class PathSafety
     }
 
     /// <summary>For paths longer than 260 characters</summary>
-    private static string LongName(string path) => path.StartsWith(DevicePrefix, StringComparison.Ordinal) ? path
+    internal static string LongName(string path) => path.StartsWith(DevicePrefix, StringComparison.Ordinal) ? path
         : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : DevicePrefix + path;
 
     /// <summary>Opens the file itself, not what it links to</summary>

@@ -39,8 +39,14 @@ public static class FolderMover
             || PathSafety.IsSameOrUnder(dst, src)) return "The target cannot be inside the folder.";
         if (Directory.Exists(Path.Combine(dst, Path.GetFileName(src))) || File.Exists(Path.Combine(dst, Path.GetFileName(src))))
             return $"“{Path.Combine(dst, Path.GetFileName(src))}” already exists.";
+        if (Leftover(src) is { } left) return left;
         return null;
     }
+
+    /// <summary>The rest of an earlier move is where the folder has to be put aside; found out before everything is copied</summary>
+    private static string? Leftover(string folder) => Directory.Exists(folder + ParkedSuffix)
+        ? $"“{folder + ParkedSuffix}” is left over from an earlier move. Check that nothing in it is missing in the folder, delete it and try again."
+        : null;
 
     /// <summary>A program's own folder inside Program Files (not Program Files itself) may be moved</summary>
     public static bool IsProgramFolder(string path)
@@ -153,6 +159,8 @@ public static class FolderMover
             LiveLog.Warn($"The original could not be removed completely ({ex.Message}) - delete “{parked}” later.");
         }
         Log.Write($"MOVED {source} -> {target} ({size} B)");
+        ActivityStore.Count(ActivityCounter.FoldersMoved);
+        ActivityStore.Count(ActivityCounter.BytesMoved, size);
         LiveLog.Done($"Moved {ByteSize.Format(size)} to {target}; {source} now points there");
         return new MovedFolder { Original = source, Target = target, Size = size, MovedUtc = DateTime.UtcNow };
     }
@@ -164,6 +172,7 @@ public static class FolderMover
         if (!link.Exists || link.LinkTarget is null && (link.Attributes & FileAttributes.ReparsePoint) == 0)
             throw new InvalidOperationException($"“{m.Original}” is not a link any more - nothing to move back.");
         if (!Directory.Exists(m.Target)) throw new DirectoryNotFoundException($"The moved folder “{m.Target}” is missing (is the drive connected?).");
+        if (Leftover(m.Target) is { } left) throw new InvalidOperationException(left);
         var (size, files) = Measure(m.Target, ct);
         var free = new DriveInfo(Path.GetPathRoot(m.Original)!).AvailableFreeSpace;
         if (free < size + (512L << 20)) throw new IOException($"Not enough space to move it back: needs {ByteSize.Format(size)}, free {ByteSize.Format(free)}.");

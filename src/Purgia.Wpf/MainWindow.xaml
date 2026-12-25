@@ -54,6 +54,7 @@
         <DataTemplate DataType="{x:Type vm:UnsavedWorkViewModel}"><views:UnsavedWorkView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:DefragViewModel}"><views:DefragView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:SurfaceScanViewModel}"><views:SurfaceScanView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:MbrRescueViewModel}"><views:MbrRescueView /></DataTemplate>
     </Window.Resources>
 
     <Grid x:Name="Root">
@@ -216,6 +217,8 @@
                                         <DockPanel.Tag>
                                             <Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=ListBox}" />
                                         </DockPanel.Tag>
+                                        <Label DockPanel.Dock="Right" Style="{StaticResource BetaBadge}" Margin="6,0,0,0"
+                                               Visibility="{Binding IsBeta, Converter={StaticResource BoolToVis}}" />
                                         <Ellipse DockPanel.Dock="Right" Width="7" Height="7" Fill="{DynamicResource SidebarAccentBrush}" VerticalAlignment="Center"
                                                  Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" ToolTip="Running…" />
                                         <Button x:Name="Star" DockPanel.Dock="Right" Style="{StaticResource NavButton}" Padding="4,0" Visibility="Hidden"

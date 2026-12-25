@@ -5,7 +5,8 @@ name: Promote nightly to stable
 #   It is built again because the version and the update channel are written inside the packages
 #   Version: the nightly's own number without the suffix, 1.0.11-nightly.20261224.15 -> 1.0.11 (<Version> in the project need not be changed)
 #   Published right away: installed stable copies are offered the update immediately
-#   The checks are in tools/find-nightly.ps1, the build in tools/release.ps1
+#   Refused when "Build & test" (ci.yml) did not pass for that commit
+#   The checks are in tools/find-nightly.ps1 and tools/ci-passed.ps1, the build in tools/release.ps1
 
 on:
   workflow_dispatch:
@@ -21,6 +22,7 @@ on:
 
 permissions:
   contents: write # create the release and its tag
+  actions: read # the result of "Build & test"
 
 concurrency:
   group: nightly # never at the same time as a nightly build, which also deletes old nightlies
@@ -56,6 +58,14 @@ jobs:
           "previous=$($n.Previous)" >> $env:GITHUB_OUTPUT
           $later = git rev-list --count "$($n.Commit)..HEAD"
           if ([int]$later -gt 0) { Write-Host "::notice::$later newer commits on main are not in $($n.Tag) and will not be in stable." }
+
+      - name: Did "Build & test" pass?
+        if: ${{ !inputs.dry_run }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT: ${{ steps.pick.outputs.commit }}
+        run: ./tools/ci-passed.ps1 -Commit $env:COMMIT
 
       - name: Switch to the nightly's commit
         shell: pwsh

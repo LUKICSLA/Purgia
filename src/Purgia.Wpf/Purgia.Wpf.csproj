@@ -6,16 +6,11 @@
     <UseWPF>true</UseWPF>
     <!-- WinForms only for the tray icon (NotifyIcon) -->
     <UseWindowsForms>true</UseWindowsForms>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <LangVersion>latest</LangVersion>
     <RootNamespace>Purgia.Wpf</RootNamespace>
     <AssemblyName>Purgia</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\purgia.ico</ApplicationIcon>
     <Version>1.0.10</Version>
-    <Authors>Lukáš "LUKI" Maár</Authors>
-    <Product>Purgia</Product>
     <Description>Disk cleanup and analysis for Windows</Description>
     <Copyright>© Lukáš "LUKI" Maár</Copyright>
     <!-- allows building on other OSes (e.g. CI); the app itself runs on Windows only -->

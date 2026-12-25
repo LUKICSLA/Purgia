@@ -18,7 +18,7 @@
 
         <DockPanel Grid.Row="1" Margin="0,16,0,12" IsEnabled="{Binding IsIdle}">
             <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding FindCommand}" Content="Search" Margin="8,0,0,0" />
-            <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" />
+            <Button DockPanel.Dock="Right" Command="{Binding BrowseCommand}" Content="…" Width="36" Margin="6,0,0,0" ToolTip="Choose folder" AutomationProperties.Name="Choose folder" />
             <TextBox Text="{Binding RootPath, UpdateSourceTrigger=PropertyChanged}" />
         </DockPanel>
 
@@ -28,7 +28,7 @@
                 <DataGridTemplateColumn Width="36" CanUserSort="False">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+                            <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" AutomationProperties.Name="{Binding Name}" />
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>

@@ -4,6 +4,7 @@ name: Release (Velopack)
 # update packages and PUBLISH them as a GitHub release right away - installed copies are offered the update immediately.
 # The release notes are generated from the commits since the previous stable tag (tools/release.ps1); the app shows
 # them in its "What's new" window after updating, and they also become the release text (with SHA-256 checksums).
+# Refused when "Build & test" (ci.yml) did not pass for the commit (tools/ci-passed.ps1); push the tag after it is green
 # Nightly builds for the "nightly" update channel come from nightly.yml
 # Run it manually (Actions › Release › Run workflow) to only build the packages as a workflow artifact
 
@@ -19,6 +20,7 @@ on:
 
 permissions:
   contents: write # create the release and upload its assets
+  actions: read # the result of "Build & test"
 
 concurrency:
   group: release-${{ github.ref }}
@@ -49,6 +51,13 @@ jobs:
           if ($env:TAG -ne "v$version") {
             throw "Tag $env:TAG does not match <Version>$version</Version> in src/Purgia.Wpf/Purgia.Wpf.csproj"
           }
+
+      - name: Did "Build & test" pass?
+        if: github.ref_type == 'tag' || inputs.upload
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./tools/ci-passed.ps1 -Commit (git rev-parse HEAD)
 
       - name: Build and pack
         if: github.ref_type != 'tag' && !inputs.upload

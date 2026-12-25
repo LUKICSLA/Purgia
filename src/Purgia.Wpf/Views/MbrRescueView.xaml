@@ -1,0 +1,100 @@
+<UserControl x:Class="Purgia.Wpf.Views.MbrRescueView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Purgia.Wpf">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <ComboBox ItemsSource="{Binding Disks}" SelectedItem="{Binding Disk}" DisplayMemberPath="Display" Width="330" Margin="0,0,8,0"
+                          IsEnabled="{Binding IsIdle}" AutomationProperties.Name="Disk" />
+                <Button Content="Refresh" Command="{Binding RefreshCommand}" ToolTip="Reads the disks again, for example after plugging in a USB drive" />
+            </StackPanel>
+            <StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="MBR rescue" Style="{StaticResource PageTitle}" />
+                    <Label Style="{StaticResource BetaBadge}" Margin="10,4,0,0" Visibility="{Binding IsBeta, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
+                <TextBlock Style="{StaticResource PageSubtitle}"
+                           Text="Backs up the first sector of a disk, puts it back, and repairs a lost partition table." />
+            </StackPanel>
+        </DockPanel>
+
+        <StackPanel Grid.Row="1">
+        <Border Margin="0,14,0,0" Padding="16,12" CornerRadius="8" Background="{DynamicResource DangerSoftBrush}"
+                Visibility="{Binding IsBeta, Converter={StaticResource BoolToVis}}">
+            <DockPanel>
+                <TextBlock Text="&#xE7BA;" Style="{StaticResource Icon}" FontSize="30" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center" Margin="0,0,16,0" />
+                <StackPanel>
+                    <TextBlock Text="New BETA feature: you can lose data" Foreground="{DynamicResource DangerBrush}" FontSize="18" FontWeight="Bold" TextWrapping="Wrap" />
+                    <TextBlock FontSize="13" TextWrapping="Wrap" Margin="0,3,0,0"
+                               Text="A wrong change can make every file on the disk inaccessible. Copy the files you need to another disk before you change anything here." />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Border Margin="0,12,0,0" Padding="12,8" CornerRadius="8">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource WarningSoftBrush}" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <StackPanel>
+                <TextBlock Text="{Binding StateTitle}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Advice}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="12"
+                           Visibility="{Binding Advice, Converter={StaticResource NullToCollapsed}}" />
+                <TextBlock Text="{Binding Table}" TextWrapping="Wrap" Margin="0,8,0,0" FontSize="12"
+                           Visibility="{Binding Table, Converter={StaticResource NullToCollapsed}}" />
+                <TextBlock Text="{Binding Note}" TextWrapping="Wrap" Margin="0,8,0,0" FontSize="12"
+                           Visibility="{Binding Note, Converter={StaticResource NullToCollapsed}}" />
+            </StackPanel>
+        </Border>
+        </StackPanel>
+
+        <WrapPanel Grid.Row="2" Margin="0,12,0,4">
+            <Button Content="Back up MBR…" Command="{Binding BackupCommand}" Margin="0,0,8,8" ToolTip="Saves the first sector to a file. Nothing on the disk is changed" />
+            <Button Content="Restore from backup…" Command="{Binding RestoreCommand}" Margin="0,0,8,8" ToolTip="Puts back an MBR saved by Purgia. Only for the disk it was made from" />
+            <Button Content="Repair" Command="{Binding FixCommand}" Margin="0,0,8,8" ToolTip="Puts back the missing end mark, or the protective MBR of a GPT disk" />
+            <Button Content="Search for partitions" Command="{Binding SearchCommand}" Margin="0,0,8,8" ToolTip="Looks for NTFS, FAT and exFAT partitions on the whole disk. It only reads" />
+            <Button Content="Open automatic backups" Command="{Binding OpenBackupsCommand}" Margin="0,0,8,8" ToolTip="Copies Purgia made before it changed an MBR" />
+        </WrapPanel>
+
+        <DataGrid Grid.Row="3" ItemsSource="{Binding Partitions}" local:Behaviors.SpaceTogglesCheck="True">
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Width="36" CanUserSort="False">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanChoose}"
+                                      HorizontalAlignment="Center" AutomationProperties.Name="{Binding Name}" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="File system" Binding="{Binding FileSystem}" Width="120" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Start" Binding="{Binding Offset, Converter={StaticResource Bytes}}" SortMemberPath="Offset" Width="100"
+                                    IsReadOnly="True" ElementStyle="{StaticResource RightCell}" />
+                <DataGridTextColumn Header="Size" Binding="{Binding Size, Converter={StaticResource Bytes}}" SortMemberPath="Size" Width="100"
+                                    IsReadOnly="True" ElementStyle="{StaticResource RightCell}" />
+                <DataGridTextColumn Header="State" Binding="{Binding State}" Width="*" IsReadOnly="True" ElementStyle="{StaticResource CellText}" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <DockPanel Grid.Row="4" Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Content="Write to the partition table…" Command="{Binding WriteCommand}"
+                    ToolTip="Shows the new table and asks before anything is written" />
+            <TextBlock Text="Choose only the partitions you know. Older, overwritten ones can be found too." VerticalAlignment="Center"
+                       Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,12,0" />
+        </DockPanel>
+    </Grid>
+</UserControl>

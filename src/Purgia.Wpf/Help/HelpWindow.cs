@@ -1,11 +1,9 @@
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
-
+using Purgia.Core.Util;
 using Purgia.Wpf.Services;
 
 namespace Purgia.Wpf.Help;
@@ -232,7 +230,7 @@ internal sealed class HelpWindow : Window
 
     private void OpenExternal(string url)
     {
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+        try { ProcessRunner.Open(url); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             Dialogs.Error("Could not open the link:\n" + url, "Purgia Help");

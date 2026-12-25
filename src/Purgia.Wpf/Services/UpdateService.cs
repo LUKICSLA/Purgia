@@ -95,7 +95,7 @@ public static class UpdateService
         }
     }
 
-    /// <summary>Downloads the update and restarts. False = the user declined the UAC prompt (Program Files only)</summary>
+    /// <summary>Downloads the update and restarts. False = the user declined the UAC prompt (Program Files only) or the restart</summary>
     public static async Task<bool> DownloadAndRestartAsync(Action<int> progress)
     {
         if (_pending is null || _manager is null) return true;
@@ -105,16 +105,20 @@ public static class UpdateService
             ReleaseNotes.SavePending(_pending);
             Log.Flush();
             if (!await AllUsersInstall.UpdateAsync(_managerChannel ?? Channel)) return false;
-            System.Windows.Application.Current.Shutdown(); // the updater waits for it and starts the new version
+            await App.QuitAsync(); // the updater waits for it and starts the new version
             return true;
         }
         LiveLog.Section($"Downloading Purgia {AvailableVersion}");
         await _manager.DownloadUpdatesAsync(_pending, progress);
+        if (App.IsWorking && !Dialogs.Confirm("The update is downloaded. An operation is in progress and the restart will interrupt it. Restart now?\n\n" +
+                                              "Otherwise click “Update and restart” again when it is finished.")) return false;
         ReleaseNotes.SavePending(_pending); // shown as "What's new" after the restart
         LiveLog.Done("Update downloaded – restarting");
         Log.Write($"UPDATE to {AvailableVersion} ({_managerChannel})");
         Log.Flush();
-        _manager.ApplyUpdatesAndRestart(_pending.TargetFullRelease);
+        await App.StopWorkAsync(); // the next line ends Purgia at once
+        try { _manager.ApplyUpdatesAndRestart(_pending.TargetFullRelease); }
+        catch { App.ResumeWork(); throw; }
         return true;
     }
 }

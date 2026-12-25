@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -130,13 +129,6 @@ public static class FolderCompression
 
     private static async Task<int> RunCompact(string folder, string args, Action<string>? onLine, CancellationToken ct)
     {
-        var psi = new ProcessStartInfo(SystemExe.Find("compact.exe"), args)
-        {
-            WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.GetEncoding(OemCodePage()), StandardErrorEncoding = Encoding.GetEncoding(OemCodePage()),
-        };
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("compact.exe could not be started.");
         LiveLog.Info($"compact.exe {args} ({folder})");
         int shown = 0;
         void Line(string? l)
@@ -145,18 +137,9 @@ public static class FolderCompression
             // one line per file - show only a part so the log stays readable
             if (++shown <= 40 || l.Contains("ratio", StringComparison.OrdinalIgnoreCase) || l.Contains("total", StringComparison.OrdinalIgnoreCase)) onLine?.Invoke(l.Trim());
         }
-        p.OutputDataReceived += (_, e) => Line(e.Data);
-        p.ErrorDataReceived += (_, e) => Line(e.Data);
-        p.BeginOutputReadLine();
-        p.BeginErrorReadLine();
-        try { await p.WaitForExitAsync(ct); }
-        catch (OperationCanceledException)
-        {
-            try { p.Kill(); } catch { }
-            throw;
-        }
-        Log.Write($"COMPACT {args} in {folder}: exit {p.ExitCode}");
-        return p.ExitCode;
+        var (code, _, _) = await ProcessRunner.RunAsync("compact.exe", args, ct, Encoding.GetEncoding(OemCodePage()), folder, Line, Line);
+        Log.Write($"COMPACT {args} in {folder}: exit {code}");
+        return code;
     }
 
     private static int OemCodePage()

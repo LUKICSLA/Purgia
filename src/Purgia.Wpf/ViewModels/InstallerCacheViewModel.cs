@@ -110,12 +110,12 @@ public sealed class InstallerCacheViewModel : PageViewModel
                              "put them back with \"Restore from backup\".", "Move to backup"))
             return;
 
-        (string Folder, long Bytes, List<string> Errors) result = default;
+        (string Folder, long Bytes, List<string> Errors)? done = null;
         await RunBusyAsync("Moving installer files...", async ct =>
         {
-            result = await Task.Run(() => InstallerCache.MoveToBackup(sel.Select(f => f.File).ToList(), root, ct), ct);
+            done = await Task.Run(() => InstallerCache.MoveToBackup(sel.Select(f => f.File).ToList(), root, ct), ct);
         });
-        if (result.Folder is null) return;
+        if (done is not { } result) return;
         Finish($"Moved {ByteSize.Format(result.Bytes)} to {result.Folder}.", result.Errors);
     }
 
@@ -172,7 +172,7 @@ public sealed class InstallerCacheViewModel : PageViewModel
         StatusText = message;
         LiveLog.Done("Installer leftovers: " + message);
         Dialogs.Info(errors.Count == 0 ? message
-            : message + $"\n\nSkipped ({errors.Count}):\n" + string.Join("\n", errors.Take(15)) + (errors.Count > 15 ? "\n..." : ""));
+            : message + $"\n\nSkipped ({errors.Count}):\n" + Dialogs.List(errors, 15));
         if (ScanCommand.CanExecute(null)) ScanCommand.Execute(null);
     }
 }

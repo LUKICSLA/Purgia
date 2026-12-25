@@ -44,11 +44,12 @@ public sealed class MainViewModel : ObservableObject
         UnsavedWork = new UnsavedWorkViewModel();
         Defrag = new DefragViewModel();
         SurfaceScan = new SurfaceScanViewModel();
+        MbrRescue = new MbrRescueViewModel();
         Tools = new ToolsViewModel();
 
         Pages = new ObservableCollection<PageViewModel>
         {
-            Dashboard, Cleaner, FreeSpace, Registry, Activity, Startup, Performance, Memory, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, Compression, InstallerCache, CloudFiles, FolderMover, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, SecureErase, Health, SurfaceScan, Tools,
+            Dashboard, Cleaner, FreeSpace, Registry, Activity, Startup, Performance, Memory, Apps, Updates, Drivers, Analyzer, LargeFiles, Duplicates, DownloadsTidy, Compression, InstallerCache, CloudFiles, FolderMover, PhotoPrivacy, EmptyFolders, Projects, Recovery, PreviousVersions, DeletionHistory, UnsavedWork, Defrag, SecureErase, Health, SurfaceScan, MbrRescue, Tools,
         };
         _currentPage = Dashboard;
 
@@ -106,6 +107,7 @@ public sealed class MainViewModel : ObservableObject
     public UnsavedWorkViewModel UnsavedWork { get; }
     public DefragViewModel Defrag { get; }
     public SurfaceScanViewModel SurfaceScan { get; }
+    public MbrRescueViewModel MbrRescue { get; }
     public ToolsViewModel Tools { get; }
 
     public ObservableCollection<PageViewModel> Pages { get; }
@@ -190,15 +192,13 @@ public sealed class MainViewModel : ObservableObject
     public async Task MoveToProgramFilesAsync()
     {
         if (_updating) return;
-        if (Pages.Any(p => p.IsBusy) && !Dialogs.Confirm("An operation is in progress. The move will interrupt it and restart Purgia. Continue?"))
-            return;
         _updating = true;
         OffersMove = true;
         RefreshBanner();
         AppUpdateText = "Installing Purgia into Program Files… It restarts by itself, this can take a few minutes.";
         try
         {
-            if (await AllUsersInstall.MoveAsync()) { Application.Current.Shutdown(); return; }
+            if (await AllUsersInstall.MoveAsync()) { await App.QuitAsync(); return; }
         }
         catch (Exception ex) { Dialogs.Error("The move failed: " + ex.Message); }
         finally { _updating = false; }
@@ -219,15 +219,13 @@ public sealed class MainViewModel : ObservableObject
     private async Task InstallAppUpdateAsync()
     {
         if (!HasAppUpdate) { await MoveToProgramFilesAsync(); return; }
-        if (Pages.Any(p => p.IsBusy) && !Dialogs.Confirm("An operation is in progress. The update will interrupt it and restart Purgia. Continue?"))
-            return;
         _updating = true;
         try
         {
-            if (AllUsersInstall.InProgramFiles) AppUpdateText = $"Installing Purgia {AppUpdateVersion}… It restarts by itself.";
+            if (AllUsersInstall.InProgramFiles) AppUpdateText = $"Installing Purgia {AppUpdateVersion}… It restarts by itself once nothing is in progress.";
             bool done = await UpdateService.DownloadAndRestartAsync(p => Application.Current.Dispatcher.InvokeAsync(() =>
                 AppUpdateText = $"Downloading Purgia {AppUpdateVersion}… {p} %"));
-            if (!done) AppUpdateText = UpdateBannerText(); // declined in UAC
+            if (!done) AppUpdateText = UpdateBannerText(); // declined in UAC, or the restart
         }
         catch (Exception ex)
         {
@@ -305,7 +303,7 @@ public sealed class MainViewModel : ObservableObject
             return;
 
         if (Admin.RestartElevated())
-            Application.Current.Shutdown();
+            _ = App.QuitAsync();
     }
 
     private void OpenSettings()

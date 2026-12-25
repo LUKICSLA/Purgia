@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using Purgia.Core.Util;
 
@@ -128,15 +127,9 @@ public static class DriverStore
 
     private static async Task<(int Code, string Output)> PnpUtil(string args, CancellationToken ct)
     {
-        var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "pnputil.exe"), args)
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-        };
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("pnputil could not be started.");
-        var outTask = p.StandardOutput.ReadToEndAsync(ct);
-        var errTask = p.StandardError.ReadToEndAsync(ct);
-        await p.WaitForExitAsync(ct);
-        return (p.ExitCode, (await outTask + await errTask).Trim());
+        // never killed: a half-removed driver is worse than waiting
+        var r = await ProcessRunner.RunAsync("pnputil.exe", args, ct, killOnCancel: false);
+        return (r.Code, r.Text);
     }
 
     private static string LastLine(string s) => s.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? "";
@@ -162,6 +155,7 @@ public static class DriverStore
         var (code, output) = await PnpUtil($"/delete-driver {inf}", ct);
         bool ok = code is 0 or 3010;
         Log.Write($"DRIVERSTORE delete {inf} ({c.Package.OriginalName} {c.Package.Version}, {c.Package.Provider}): {code}");
+        if (ok) ActivityStore.Count(ActivityCounter.DriversRemoved);
         return (ok, code == 3010, ok ? "" : (LastLine(output) is { Length: > 0 } l ? l : $"pnputil error {code}"));
     }
 }

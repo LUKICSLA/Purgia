@@ -114,6 +114,8 @@ public sealed class SweepResult
     public MemoryCleanOptions Options = new();
     public bool Aborted;
     public string AbortReason = "";
+    /// <summary>The user cancelled and something of the selection was left out</summary>
+    public bool Cancelled;
     public List<MemoryCleanItem> Items { get; } = new();
     public string ModifiedInfo = "not selected", StandbyInfo = "not selected";
     /// <summary>Result of every deep cleaning operation that ran, in order</summary>

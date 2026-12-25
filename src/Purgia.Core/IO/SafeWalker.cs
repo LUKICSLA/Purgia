@@ -148,6 +148,28 @@ public static class SafeWalker
         }
     }
 
+    /// <summary>Everything in a folder that is going to be deleted: files and links, also in cloud folders (OneDrive...), which the other walks skip.
+    /// Links are returned, never entered</summary>
+    /// <param name="folders">Receives the folder itself and all its real subfolders</param>
+    public static IEnumerable<(FsEntry Entry, ReparseKind Kind)> EnumerateForDeletion(string root, List<string> folders, CancellationToken ct = default)
+    {
+        if (!Directory.Exists(root) || Reparse.IsLinkedDirectory(root)) yield break;
+        var stack = new Stack<string>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            var dir = stack.Pop();
+            folders.Add(dir);
+            foreach (var e in ReadDirectory(dir))
+            {
+                var kind = Reparse.KindOf(e.Path, e.Attributes);
+                if (!e.IsDirectory || kind is ReparseKind.Link or ReparseKind.Other) yield return (e, kind);
+                else if (!ScanTuning.IsSkipped(e.Path)) stack.Push(e.Path);
+            }
+        }
+    }
+
     /// <summary>Total file size of the tree; only folder paths are created</summary>
     public static (long Bytes, long Files, DateTime NewestUtc) MeasureTree(string root, CancellationToken ct = default) =>
         Measure(root, "*", true, null, ct);

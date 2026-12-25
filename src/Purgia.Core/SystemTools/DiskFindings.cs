@@ -1,5 +1,3 @@
-using Purgia.Core.Util;
-
 namespace Purgia.Core.SystemTools;
 
 public enum DiskFindingLevel { Info, Warning, Bad }

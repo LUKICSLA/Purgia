@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.IO.Compression;
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -12,6 +14,29 @@ public static partial class ContentSearch
     [GeneratedRegex("<[^>]+>")]
     private static partial Regex Tags();
 
+    /// <summary>Finds the files that contain the text; what cannot be read or is too large is left out</summary>
+    /// <param name="hits">Filled during the search, so a cancelled one keeps what it found</param>
+    /// <param name="progress">Called before every file: what is read and the share done</param>
+    public static void Find(RecoveryVolume volume, IReadOnlyList<DeletedFile> files, string text, ISet<DeletedFile> hits, Action<string, double?>? progress, CancellationToken ct)
+    {
+        long total = files.Sum(f => f.Size), read = 0;
+        for (int i = 0; i < files.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var f = files[i];
+            progress?.Invoke($"{i + 1:N0} / {files.Count:N0} · {f.Name}", total > 0 ? (double)read / total : null);
+            read += f.Size;
+            if (!CanSearch(f)) continue;
+            try
+            {
+                if (Contains(volume.ReadContent(f, (int)f.Size), text)) hits.Add(f);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException) { }
+        }
+    }
+
+    public static bool CanSearch(DeletedFile f) => f.CanRecover && f.Size is > 0 and <= MaxBytes;
+
     public static bool Contains(byte[] data, string text)
     {
         if (string.IsNullOrWhiteSpace(text) || data.Length == 0) return false;
@@ -21,11 +46,19 @@ public static partial class ContentSearch
         return PlainContains(data, text);
     }
 
+    /// <summary>UTF-8 and what older programs wrote: the code page of this Windows and the Central European one</summary>
+    private static readonly Lazy<Encoding[]> Accented = new(() =>
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        var pages = new[] { CultureInfo.CurrentCulture.TextInfo.ANSICodePage, 1250 }.Where(p => p is > 0 and not (1252 or 65001)).Distinct();
+        return [Encoding.UTF8, .. pages.Select(Encoding.GetEncoding)];
+    });
+
     private static bool PlainContains(byte[] data, string text)
     {
         // Latin1 keeps every byte - finds ASCII text in any 8-bit file; UTF-8 and UTF-16 cover the rest
         if (Encoding.Latin1.GetString(data).Contains(text, StringComparison.OrdinalIgnoreCase)) return true;
-        if (text.Any(c => c > 127) && Encoding.UTF8.GetString(data).Contains(text, StringComparison.OrdinalIgnoreCase)) return true;
+        if (text.Any(c => c > 127) && Accented.Value.Any(e => e.GetString(data).Contains(text, StringComparison.OrdinalIgnoreCase))) return true;
         return Encoding.Unicode.GetString(data).Contains(text, StringComparison.OrdinalIgnoreCase)
             || data.Length > 1 && Encoding.Unicode.GetString(data, 1, data.Length - 1).Contains(text, StringComparison.OrdinalIgnoreCase);
     }
@@ -42,7 +75,7 @@ public static partial class ContentSearch
                 if (e.Length > MaxBytes) continue;
                 using var r = new StreamReader(e.Open(), Encoding.UTF8);
                 var xml = r.ReadToEnd();
-                if (Tags().Replace(xml, "").Contains(text, StringComparison.OrdinalIgnoreCase) || xml.Contains(text, StringComparison.OrdinalIgnoreCase)) return true;
+                if (WebUtility.HtmlDecode(Tags().Replace(xml, "")).Contains(text, StringComparison.OrdinalIgnoreCase) || xml.Contains(text, StringComparison.OrdinalIgnoreCase)) return true;
             }
             return false;
         }

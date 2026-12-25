@@ -52,7 +52,7 @@ public sealed class ToolsViewModel : PageViewModel
         if (IsBusy) return;
         if (tool.Id == "repair.file")
         {
-            RepairFile();
+            await RepairFileAsync();
             return;
         }
         if (tool.Id is "locks.file" or "locks.folder")
@@ -60,14 +60,7 @@ public sealed class ToolsViewModel : PageViewModel
             await WhoLocksAsync(tool.Id == "locks.folder");
             return;
         }
-        if (tool.RequiresAdmin && !Admin.IsElevated)
-        {
-            if (Dialogs.Confirm($"“{tool.Name}” needs administrator rights.\n\nRestart Purgia as administrator?"))
-            {
-                if (Admin.RestartElevated()) Application.Current.Shutdown();
-            }
-            return;
-        }
+        if (tool.RequiresAdmin && !EnsureAdmin($"“{tool.Name}”")) return;
         if (tool.Warning is { } w && !Dialogs.Confirm($"{tool.Name}\n\n{w}\n\nContinue?", "Warning"))
             return;
 
@@ -84,30 +77,34 @@ public sealed class ToolsViewModel : PageViewModel
         }, () => _lastLine);
     }
 
-    private void RepairFile()
+    private async Task RepairFileAsync()
     {
         if (Dialogs.OpenFile("Photos and documents|*.jpg;*.jpeg;*.jfif;*.png;*.docx;*.xlsx;*.pptx;*.docm;*.xlsm;*.pptm;*.odt;*.ods;*.odp;*.epub;*.zip|All files|*.*",
                 "File to repair") is not { } path) return;
         Append($"══ Repair {path} ══");
-        try
+        await RunBusyAsync("Repairing…", async ct =>
         {
-            if (Purgia.Core.Recovery.FileRepair.TryRepairFile(path) is { } r)
+            try
             {
-                Append(r.Message);
-                Append("Saved as " + r.Path);
-                StatusText = "File repaired.";
-                Dialogs.ShowInExplorer(r.Path);
+                if (await Task.Run(() => Purgia.Core.Recovery.FileRepair.TryRepairFile(path), ct) is { } r)
+                {
+                    Append(r.Message);
+                    Append("Saved as " + r.Path);
+                    StatusText = "File repaired.";
+                    Dialogs.ShowInExplorer(r.Path);
+                }
+                else
+                {
+                    Append("Nothing to repair: the file is either complete or too damaged (its header is missing) - try File recovery with a deep scan.");
+                    StatusText = "Nothing to repair.";
+                }
             }
-            else
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Append("Nothing to repair: the file is either complete or too damaged (its header is missing) - try File recovery with a deep scan.");
-                StatusText = "Nothing to repair.";
+                Append("Error: " + ex.Message);
+                StatusText = "The repair failed.";
             }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Append("Error: " + ex.Message);
-        }
+        });
     }
 
     /// <summary>Lists apps holding the file / folder open, offers to close them</summary>

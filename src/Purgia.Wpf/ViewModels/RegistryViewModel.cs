@@ -187,20 +187,31 @@ public sealed class RegistryViewModel : PageViewModel
         {
             var issues = rows.Select(r => r.Issue).ToList();
             result = await Task.Run(() => RegistryCleaner.Fix(issues, s => _live = s, ct), ct);
+            var fixedText = (result.Cancelled ? "Cancelled. " : "") + $"Fixed: {result.Fixed:N0}"
+                + (result.Failed + result.SkippedNoBackup > 0 ? $", not fixed: {result.Failed + result.SkippedNoBackup:N0}" : "");
+            var left = Issues.Where(i => !result.Gone.Contains(i.Issue)).ToList();
+            Issues.Clear();
+            Issues.ReplaceAll(left);
+            foreach (var c in Categories.Where(c => c.Count is not null)) c.Count = left.Count(i => i.Issue.CategoryId == c.Category.Id);
+            LoadBackups();
+            UpdateSelection();
+            StatusText = fixedText;
+            if (result.Cancelled) return;
 
             // check again so the table shows the real state
             var cats = Categories.Where(c => c.IsChecked).ToList();
-            var found = await Task.Run(() => RegistryCleaner.Scan(cats.Select(c => c.Category), n => _live = n, ct), ct);
+            List<RegIssue> found;
+            try { found = await Task.Run(() => RegistryCleaner.Scan(cats.Select(c => c.Category), n => _live = n, ct), ct); }
+            catch (OperationCanceledException) { return; } // the fixed ones are out of the table already
             Issues.Clear();
             Issues.ReplaceAll(found.Select(issue => new RegIssueRowVm(issue, UpdateSelection)));
             foreach (var c in Categories) c.Count = c.IsChecked ? found.Count(f => f.CategoryId == c.Category.Id) : null;
-            LoadBackups();
             UpdateSelection();
-            StatusText = $"Fixed: {result.Fixed:N0}" + (result.Failed + result.SkippedNoBackup > 0 ? $", not fixed: {result.Failed + result.SkippedNoBackup:N0}" : "");
         }, () => _live);
 
         if (result is null) return;
-        var msg = $"Fixed: {result.Fixed:N0} items.";
+        var msg = (result.Cancelled ? "The fix was cancelled. What was fixed until then stays fixed.\n\n" : "") + $"Fixed: {result.Fixed:N0} items.";
+        if (result.AlreadyFine > 0) msg += $"\n\n{result.AlreadyFine} {(result.AlreadyFine == 1 ? "item was" : "items were")} fine again since the check and left alone.";
         if (result.BackupFile is not null) msg += $"\n\nBackup: {result.BackupFile}";
         if (result.SkippedNoBackup > 0) msg += $"\n\n{result.SkippedNoBackup} items could not be backed up and were therefore left unchanged.";
         if (result.Errors.Count > 0) msg += "\n\n" + string.Join("\n", result.Errors.Take(10));
@@ -236,7 +247,7 @@ public sealed class RegistryViewModel : PageViewModel
             var full = (issue.Hive == Microsoft.Win32.RegistryHive.LocalMachine ? "HKEY_LOCAL_MACHINE" : "HKEY_CURRENT_USER") + "\\" + issue.KeyPath;
             using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Applets\Regedit"))
                 k.SetValue("LastKey", "Computer\\" + full);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Purgia.Core.Util.SystemExe.Find("regedit.exe"), "/m") { UseShellExecute = true });
+            ProcessRunner.Open("regedit.exe", "/m");
         }
         catch (Exception ex)
         {

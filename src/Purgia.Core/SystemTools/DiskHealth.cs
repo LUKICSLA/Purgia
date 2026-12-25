@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
 using Purgia.Core.Util;
 
@@ -80,20 +78,8 @@ public static class DiskHealth
     {
         if (!OperatingSystem.IsWindows()) return new List<DiskHealthInfo>();
 
-        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(Script));
-        var psi = new ProcessStartInfo(Util.SystemExe.Find("powershell.exe"), $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}")
-        {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-        };
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("PowerShell could not be started.");
-        var stdout = p.StandardOutput.ReadToEndAsync(ct);
-        _ = p.StandardError.ReadToEndAsync(ct);
-        try { await p.WaitForExitAsync(ct); }
-        catch (OperationCanceledException) { try { p.Kill(true); } catch { } throw; }
-
-        var disks = Parse(await stdout);
+        var (_, output, _) = await PowerShellRunner.RunAsync(Script, ct);
+        var disks = Parse(output);
         disks = await Task.Run(() => disks.Select(d =>
         {
             ct.ThrowIfCancellationRequested();

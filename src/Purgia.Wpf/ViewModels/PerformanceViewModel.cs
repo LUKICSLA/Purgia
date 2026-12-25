@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
-using System.Windows;
 using System.Windows.Input;
 using Purgia.Core.SystemTools;
 using Purgia.Core.Util;
@@ -65,13 +64,13 @@ public sealed class PerformanceViewModel : PageViewModel
         WakeCommand = new AsyncCommand(WakeAsync, () => IsIdle && Selected is { Sleeping: true });
         TaskManagerCommand = new RelayCommand(() =>
         {
-            try { Process.Start(new ProcessStartInfo(SystemExe.Find("taskmgr.exe")) { UseShellExecute = true })?.Dispose(); }
-            catch (Exception ex) { Dialogs.Error(ex.Message); }
+            Dialogs.Open("taskmgr.exe");
         });
     }
 
     public override string Title => "Performance";
     public override string Glyph => "\uE945"; // lightning bolt
+    public override bool FinishBeforeClosing => true; // switches back on what is already off
 
     public ObservableCollection<BackgroundAppRowVm> Apps { get; } = new();
     public BackgroundAppRowVm? Selected { get => _selected; set { if (SetProperty(ref _selected, value)) CommandManager.InvalidateRequerySuggested(); } }
@@ -125,15 +124,22 @@ public sealed class PerformanceViewModel : PageViewModel
         var stillRunning = new List<BackgroundItem>();
         await RunBusyAsync($"Putting {a.Name} to sleep...", async ct =>
         {
-            record = await AppSleep.SleepAsync(a, IncludeServices, stopServices: CloseNow, l => { _live = l; LiveLog.Info(l); }, ct);
+            // saved before each item is switched off: if Purgia ends in the middle, Wake up can still bring the app back
+            record = await AppSleep.SleepAsync(a, IncludeServices, stopServices: CloseNow, l => { _live = l; LiveLog.Info(l); }, ct, SaveRecord);
             if (ct.IsCancellationRequested)
             {
                 // cancelled = as if it was never started; what cannot be switched on again stays in the record for Wake up
                 cancelled = true;
                 _live = "Switching everything back on";
-                if (await AppSleep.WakeAsync(record, l => LiveLog.Info(l), CancellationToken.None) == record.Changes.Count) record = null;
-                ct.ThrowIfCancellationRequested();
+                if (await AppSleep.WakeAsync(record, l => LiveLog.Info(l), CancellationToken.None) == record.Changes.Count)
+                {
+                    RemoveRecord(record.Key);
+                    record = null;
+                }
+                else SaveRecord(record);
+                throw new OperationCanceledException(ct);
             }
+            SaveRecord(record);
             if (CloseNow && a.Running)
             {
                 var names = a.Items.Where(i => i.Kind == BackgroundKind.Process).Select(i => Path.GetFileNameWithoutExtension(i.Name)).ToList();
@@ -144,9 +150,6 @@ public sealed class PerformanceViewModel : PageViewModel
         }, () => _live);
         if (record is null) return;
 
-        App.Settings.SleepingApps.RemoveAll(s => s.Key.Equals(record.Key, StringComparison.OrdinalIgnoreCase));
-        App.Settings.SleepingApps.Add(record);
-        App.SaveSettings();
         row.Record = record;
         row.Refresh();
         UpdateSummary();
@@ -158,6 +161,19 @@ public sealed class PerformanceViewModel : PageViewModel
                      $"{a.Name} is asleep. Some of its processes have no window and keep running until the next restart:\n\n{string.Join(", ", stillRunning.Select(i => i.Name).Distinct(StringComparer.OrdinalIgnoreCase))}\n\n" +
                      "End them now? Unsaved work in these processes is lost.", "End background processes"))
             EndProcesses(a, stillRunning);
+    }
+
+    private static void SaveRecord(SleepingApp record)
+    {
+        App.Settings.SleepingApps.RemoveAll(s => s.Key.Equals(record.Key, StringComparison.OrdinalIgnoreCase));
+        App.Settings.SleepingApps.Add(record);
+        App.SaveSettings();
+    }
+
+    private static void RemoveRecord(string key)
+    {
+        App.Settings.SleepingApps.RemoveAll(s => s.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
+        App.SaveSettings();
     }
 
     /// <summary>The PID still belongs to the same program (PIDs are reused)</summary>
@@ -196,16 +212,18 @@ public sealed class PerformanceViewModel : PageViewModel
     {
         if (Selected is not { Record: { } record } row) return;
         int restored = 0;
+        bool finished = false;
         await RunBusyAsync($"Waking {record.Name} up...", async ct =>
         {
             restored = await AppSleep.WakeAsync(record, l => { _live = l; LiveLog.Info(l); }, ct);
+            finished = true;
         }, () => _live);
+        if (!finished) return; // cancelled: the record stays, Wake up can be used again
         if (restored < record.Changes.Count &&
             !Dialogs.Confirm($"Only {restored} of {record.Changes.Count} items could be restored" +
                              (Admin.IsElevated ? "." : " - the rest need administrator rights.") + "\n\nForget the sleep record anyway?", "Wake up"))
             return;
-        App.Settings.SleepingApps.RemoveAll(s => s.Key.Equals(record.Key, StringComparison.OrdinalIgnoreCase));
-        App.SaveSettings();
+        RemoveRecord(record.Key);
         row.Record = null;
         row.Refresh();
         UpdateSummary();

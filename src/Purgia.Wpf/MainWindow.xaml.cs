@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 using Purgia.Wpf.Services;
 using Purgia.Wpf.ViewModels;
 
@@ -68,19 +69,71 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    private bool _finishing;
+
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (DataContext is MainViewModel vm && vm.Pages.Any(p => p.IsBusy))
+        // closed again while it waits: quit at once, what is not back on yet stays saved for Wake up
+        if (!_finishing && DataContext is MainViewModel vm && vm.Pages.Any(p => p.IsBusy))
         {
             if (!Dialogs.Confirm("An operation is in progress. Really quit Purgia?"))
             {
                 e.Cancel = true;
                 return;
             }
-            foreach (var p in vm.Pages.Where(p => p.IsBusy))
-                if (p.CancelCommand.CanExecute(null)) p.CancelCommand.Execute(null);
+            var stopped = StopWorkAsync();
+            if (!stopped.IsCompleted)
+            {
+                e.Cancel = true;
+                _ = CloseAfterAsync(stopped);
+                return;
+            }
         }
         base.OnClosing(e);
+    }
+
+    private async Task CloseAfterAsync(Task stopped)
+    {
+        await stopped;
+        Close();
+    }
+
+    /// <summary>An operation is in progress on a page</summary>
+    public bool IsWorking => DataContext is MainViewModel vm && vm.Pages.Any(p => p.IsBusy);
+
+    /// <summary>Cancels what is in progress and waits for pages that put things back. The window can be closed afterwards without a question</summary>
+    public async Task StopWorkAsync()
+    {
+        _finishing = true;
+        if (DataContext is not MainViewModel vm) return;
+        foreach (var p in vm.Pages.Where(p => p.IsBusy))
+            if (p.CancelCommand.CanExecute(null)) p.CancelCommand.Execute(null);
+        if (!vm.Pages.Any(p => p.IsBusy && p.FinishBeforeClosing)) return;
+        IsEnabled = false; // nothing new may start while it waits
+        while (vm.Pages.Any(p => p.IsBusy && p.FinishBeforeClosing)) await Task.Delay(100);
+    }
+
+    /// <summary>After <see cref="StopWorkAsync"/>, when Purgia stays open</summary>
+    public void ResumeWork()
+    {
+        _finishing = false;
+        IsEnabled = true;
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        (PresentationSource.FromVisual(this) as HwndSource)?.AddHook(OnWindowMessage);
+    }
+
+    private IntPtr OnWindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int queryEndSession = 0x0011;
+        if (message != queryEndSession) return IntPtr.Zero;
+        var busy = (DataContext as MainViewModel)?.Pages.FirstOrDefault(p => p.IsBusy);
+        WorkGuard.ExplainShutdown(hwnd, busy is null ? null : $"{busy.Title} is still working. Restarting now interrupts it.");
+        handled = busy is not null; // the answer 0 = not now
+        return IntPtr.Zero;
     }
 
     protected override void OnClosed(EventArgs e)

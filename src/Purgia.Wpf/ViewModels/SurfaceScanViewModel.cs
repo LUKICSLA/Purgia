@@ -1,6 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Text;
-using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Purgia.Core.DiskTest;
@@ -258,7 +256,7 @@ public sealed class SurfaceScanViewModel : PageViewModel
                 if (result.BadSectors.Count > 0 && !ct.IsCancellationRequested)
                 {
                     StatusText = "Finding affected files…";
-                    var items = await Task.Run(() => BadSectorMapper.Map(map, result.BadSectors, new SyncProgress(p => _live = p), ct), ct);
+                    var items = await Task.Run(() => BadSectorMapper.Map(map, result.BadSectors, new SyncProgress<string>(p => _live = p), ct), ct);
                     ShowAffected(items, result, map);
                 }
                 StatusText = result.Completed ? "Surface test finished." : result.AbortReason is null ? "Surface test stopped." : "Surface test stopped – " + result.AbortReason;
@@ -353,7 +351,7 @@ public sealed class SurfaceScanViewModel : PageViewModel
             // re-read the layout: a drive letter may have been assigned since the test
             var map = await Task.Run(() => DiskInventory.ReadLayout(oldMap.Disk), ct);
             _resultMap = map;
-            var items = await Task.Run(() => BadSectorMapper.Map(map, r.BadSectors, new SyncProgress(p => _live = p), ct), ct);
+            var items = await Task.Run(() => BadSectorMapper.Map(map, r.BadSectors, new SyncProgress<string>(p => _live = p), ct), ct);
             ShowResult(r, map);
             ShowAffected(items, r, map);
             StatusText = "Affected files found.";
@@ -387,6 +385,11 @@ public sealed class SurfaceScanViewModel : PageViewModel
             return;
         }
         if (!EnsureAdmin("The file system check")) return;
+        if (ChkdskRunner.IsRepairing(drive))
+        {
+            Dialogs.Info($"chkdsk is still repairing {drive}. The live log shows when it ends.");
+            return;
+        }
         bool system = ChkdskRunner.IsSystemDrive(drive);
         if (repair)
         {
@@ -402,7 +405,12 @@ public sealed class SurfaceScanViewModel : PageViewModel
             result = await ChkdskRunner.RunAsync(drive, repair, line => _live = line, ct);
             StatusText = result.Summary;
         }, () => _live);
-        if (result is null) return;
+        if (result is null)
+        {
+            if (repair && ChkdskRunner.IsRepairing(drive))
+                StatusText = $"chkdsk goes on repairing {drive} in the background. Do not disconnect the drive or turn the PC off; the live log shows when it ends.";
+            return;
+        }
         var tail = string.Join("\n", result.Output.TakeLast(14));
         Dialogs.Info(result.Summary + (tail.Length > 0 ? "\n\n" + tail : ""), repair ? "Repair file system" : "File system check");
     }
@@ -414,15 +422,10 @@ public sealed class SurfaceScanViewModel : PageViewModel
         var name = $"surface-test-disk{_resultMap?.Disk.Number ?? _disk?.Info.Number ?? 0}-{DateTime.Now:yyyy-MM-dd}.csv";
         var path = Dialogs.SaveFile(name);
         if (path is null) return;
-        static string Q(string? v) => "\"" + (v ?? "").Replace("\"", "\"\"") + "\"";
-        var sb = new StringBuilder("Kind;Offset;LBA;Size;Error / time;Location;Affected;Impact;Hint\r\n");
-        foreach (var p in Problems)
-            sb.Append(Q(p.KindText)).Append(';').Append(p.Offset).Append(';').Append(p.Lba).Append(';').Append(p.Length).Append(';')
-              .Append(Q(p.Detail)).Append(';').Append(Q(p.Location)).Append(';').Append(Q(p.What)).Append(';').Append(Q(p.ImpactText)).Append(';')
-              .Append(Q(p.Hint)).Append("\r\n");
         try
         {
-            System.IO.File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
+            Csv.Write(path, ["Kind", "Offset", "LBA", "Size", "Error / time", "Location", "Affected", "Impact", "Hint"],
+                Problems.Select(p => new[] { p.KindText, p.Offset.ToString(), p.Lba.ToString(), p.Length.ToString(), p.Detail, p.Location, p.What, p.ImpactText, p.Hint }));
             StatusText = $"Exported {Problems.Count:N0} rows · {path}";
         }
         catch (Exception ex) { Dialogs.Error($"Export failed: {ex.Message}"); }
@@ -443,19 +446,6 @@ public sealed class SurfaceScanViewModel : PageViewModel
     }
 
     private static string Format(TimeSpan t) => t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
-
-    private bool EnsureAdmin(string what)
-    {
-        if (Admin.IsElevated) return true;
-        if (Dialogs.Confirm($"{what} needs administrator rights.\n\nRestart Purgia as administrator?"))
-            if (Admin.RestartElevated()) Application.Current.Shutdown();
-        return false;
-    }
-
-    private sealed class SyncProgress(Action<string> report) : IProgress<string>
-    {
-        public void Report(string value) => report(value);
-    }
 }
 
 public sealed class DiskItemVm(DiskInfo info)

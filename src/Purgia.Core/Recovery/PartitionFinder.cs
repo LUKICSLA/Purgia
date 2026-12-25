@@ -29,15 +29,8 @@ public static class PartitionFinder
         if (b.Length < 512 || b[510] != 0x55 || b[511] != 0xAA) return null;
         var oem = Encoding.ASCII.GetString(b, 3, 8);
         int bps = BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(11));
-        if (oem == "NTFS    ")
-        {
-            int spc = b[13] > 0x80 ? 1 << (256 - b[13]) : b[13];
-            long sectors = BinaryPrimitives.ReadInt64LittleEndian(b.AsSpan(40));
-            long mft = BinaryPrimitives.ReadInt64LittleEndian(b.AsSpan(48));
-            if (bps is not (512 or 1024 or 2048 or 4096) || spc <= 0 || spc > 4096 || (spc & (spc - 1)) != 0
-                || sectors is <= 0 or > MaxSectors || mft <= 0 || mft > sectors / spc) return null;
-            return ("NTFS", sectors * bps, mft, bps * spc);
-        }
+        if (NtfsBoot.IsNtfs(b))
+            return NtfsBoot.Parse(b) is { } n ? ("NTFS", n.Sectors * n.BytesPerSector, n.MftLcn, n.ClusterSize) : null;
         if (oem == "EXFAT   ")
         {
             int shift = b[108];

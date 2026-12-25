@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
 using Purgia.Core.SystemTools;
-using Purgia.Core.Util;
 using Purgia.Wpf.Mvvm;
 using Purgia.Wpf.Services;
 
@@ -65,6 +64,10 @@ public sealed class UpdatesViewModel : PageViewModel
     public ICommand CheckAllCommand { get; }
     public ICommand CheckNoneCommand { get; }
 
+    /// <summary>The running installer is waited for</summary>
+    public override bool FinishBeforeClosing => _updating;
+    private bool _updating;
+
     private void Changed() => CommandManager.InvalidateRequerySuggested();
 
     private async Task CheckAsync()
@@ -98,24 +101,29 @@ public sealed class UpdatesViewModel : PageViewModel
             return;
 
         int ok = 0, fail = 0;
+        _updating = true;
         await RunBusyAsync("Updating…", async ct =>
         {
+            // an installer is never ended in the middle, the program would stay half installed
+            using var stopping = ct.Register(() => StatusText = "Stopping once the program being updated is finished…");
             foreach (var row in rows)
             {
-                ct.ThrowIfCancellationRequested();
+                if (ct.IsCancellationRequested) break;
                 row.State = "Updating…";
                 _live = row.Name;
-                int code = await SoftwareUpdates.UpgradeAsync(row.Item, line => _live = $"{row.Name}: {line}", ct);
+                int code = await SoftwareUpdates.UpgradeAsync(row.Item, line => _live = $"{row.Name}: {line}");
                 if (code == 0) { row.State = "✓ Updated"; row.IsChecked = false; ok++; }
                 else { row.State = $"Error (0x{code:X8})"; fail++; }
             }
-            StatusText = $"Updated: {ok}" + (fail > 0 ? $", failed: {fail}" : "");
+            int left = rows.Count - ok - fail;
+            StatusText = (left > 0 ? "Cancelled. " : "") + $"Updated: {ok}" + (fail > 0 ? $", failed: {fail}" : "") + (left > 0 ? $", not started: {left}" : "");
         }, () => _live);
+        _updating = false;
     }
 
     private async Task InstallModuleAsync()
     {
-        if (!Dialogs.Confirm("Install the PowerShell module Microsoft.WinGet.Client from the PowerShell Gallery (for your account only)?\n\n" +
+        if (!Dialogs.Confirm($"Install the PowerShell module Microsoft.WinGet.Client from the PowerShell Gallery ({(Admin.IsElevated ? "for all users of this PC" : "for your account only")})?\n\n" +
                              "Purgia then gets exact package data – without truncated names and Ids.", "WinGet module"))
             return;
         (bool Ok, string Message) r = default;

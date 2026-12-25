@@ -90,27 +90,29 @@ public static class BrowserExtensions
 
     // ------------------------------------------------------------------ Chromium
 
-    private const int LocationComponent = 5, LocationExternalComponent = 10, LocationPolicy = 6, LocationPolicyDownload = 7;
+    private const int LocationComponent = 5, LocationExternalComponent = 10, LocationPolicy = 9, LocationPolicyDownload = 7,
+        LocationUnpacked = 4, LocationCommandLine = 8;
 
     public static List<BrowserExtension> ReadChromiumProfile(Chromium b, string profile)
     {
         var result = new List<BrowserExtension>();
         var extDir = Path.Combine(profile, "Extensions");
-        if (!Directory.Exists(extDir)) return result;
         var settings = ChromiumSettings(profile);
         var profileName = ProfileDisplayName(profile, b.ProfileIsRoot);
-        foreach (var dir in SafeDirs(extDir))
+        var folders = SafeDirs(extDir).Select(d => (Id: Path.GetFileName(d), Dir: d,
+            VersionDir: SafeDirs(d).OrderByDescending(v => v, StringComparer.OrdinalIgnoreCase).FirstOrDefault(v => File.Exists(Path.Combine(v, "manifest.json"))))).ToList();
+        // loaded in the developer mode or by a program: they stay in a folder of their own, only the settings know where
+        folders.AddRange(settings.Where(s => Location(s.Value) is LocationUnpacked or LocationCommandLine && Path.IsPathFullyQualified(Str(s.Value, "path")))
+            .Select(s => (Id: s.Key, Dir: Str(s.Value, "path"), VersionDir: (string?)Str(s.Value, "path"))));
+        foreach (var (id, dir, versionDir) in folders)
         {
-            var id = Path.GetFileName(dir);
-            if (id.Length != 32 || id == "Temp") continue;
-            var versionDir = SafeDirs(dir).OrderByDescending(d => d, StringComparer.OrdinalIgnoreCase).FirstOrDefault(d => File.Exists(Path.Combine(d, "manifest.json")));
-            if (versionDir is null) continue;
+            if (id.Length != 32 || versionDir is null) continue;
             JsonElement manifest;
             try { manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(versionDir, "manifest.json"))).RootElement; }
             catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { continue; }
 
             settings.TryGetValue(id, out var s);
-            int location = s.ValueKind == JsonValueKind.Object && s.TryGetProperty("location", out var loc) && loc.TryGetInt32(out var l) ? l : 1;
+            int location = Location(s);
             if (location is LocationComponent or LocationExternalComponent) continue;
             if (manifest.TryGetProperty("theme", out _)) continue; // themes are not extensions
             bool enabled = true;
@@ -129,13 +131,17 @@ public static class BrowserExtensions
                 Name = Localize(Str(manifest, "name"), manifest, versionDir) is { Length: > 0 } n ? n : id,
                 Description = Localize(Str(manifest, "description"), manifest, versionDir),
                 Version = Str(manifest, "version"), Enabled = enabled,
-                AllSites = HasAllSites(manifest), OutsideStore = !fromStore, Managed = location is LocationPolicy or LocationPolicyDownload,
+                AllSites = HasAllSites(manifest), OutsideStore = !fromStore || location is LocationUnpacked or LocationCommandLine, Managed = location is LocationPolicy or LocationPolicyDownload,
                 Size = SafeWalker.MeasureTree(dir).Bytes, Folder = dir, BrowserExe = b.Exe,
                 PageUrl = $"{b.Scheme}://extensions/?id={id}",
             });
         }
         return result;
     }
+
+    /// <summary>How the extension got into the browser (ManifestLocation of Chromium)</summary>
+    private static int Location(JsonElement settings) =>
+        settings.ValueKind == JsonValueKind.Object && settings.TryGetProperty("location", out var v) && v.TryGetInt32(out var l) ? l : 1;
 
     /// <summary>extensions.settings from Preferences and Secure Preferences</summary>
     private static Dictionary<string, JsonElement> ChromiumSettings(string profile)
@@ -269,6 +275,7 @@ public static class BrowserExtensions
         if (!File.Exists(e.Folder) && !Directory.Exists(e.Folder)) return (false, "The add-on file no longer exists.");
         if (!Deleter.SendToRecycleBin(new[] { e.Folder }, out var error)) return (false, error ?? "The add-on could not be removed.");
         Log.Write($"EXTENSION removed Firefox {e.Name} ({e.Folder})");
+        ActivityStore.Count(ActivityCounter.ExtensionsRemoved);
         return (true, $"{e.Name} was removed - Firefox drops it at the next start.");
     }
 

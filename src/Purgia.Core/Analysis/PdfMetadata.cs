@@ -1,13 +1,10 @@
-using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Xml.Linq;
-using Purgia.Core.IO;
 
 namespace Purgia.Core.Analysis;
 
 /// <summary>PDF document information (Info dictionary and XMP); cleaned in place without moving a byte, so the file structure stays valid</summary>
-public static class PdfMetadata
+public static partial class PdfMetadata
 {
     private static readonly Regex InfoRef = new(@"/Info\s+(\d{1,9})\s+(\d+)\s+R", RegexOptions.Compiled);
     private static readonly Regex InfoKey = new(@"/(Author|Creator|Producer|Title|Subject|Keywords|CreationDate|ModDate|Company|Manager|SourceModified|Trapped)\b", RegexOptions.Compiled);
@@ -23,6 +20,7 @@ public static class PdfMetadata
         var raw = Raw(d);
         if (!raw.StartsWith("%PDF", StringComparison.Ordinal)) { m.Error = "Not a PDF file."; m.CanClean = false; return; }
         bool encrypted = Regex.IsMatch(raw, @"/Encrypt\s+\d+\s+\d+\s+R");
+        if (Regex.IsMatch(raw, @"/ByteRange\s*\[")) m.MarkSigned();
         if (encrypted) m.Warnings.Add("Encrypted - the document information cannot be read or cleaned");
 
         var seen = new HashSet<string>();
@@ -261,213 +259,5 @@ public static class PdfMetadata
                 }
         }
         return null;
-    }
-
-    // ------------------------------------------------------------------ XMP
-
-    private static List<MetaField> XmpFields(string raw)
-    {
-        var list = new List<MetaField>();
-        foreach (var (start, length) in XmpPackets(raw))
-        {
-            XDocument doc;
-            try { doc = XDocument.Parse(raw.Substring(start, length)); }
-            catch (System.Xml.XmlException) { continue; }
-            void Add(string local, string label, bool personal)
-            {
-                foreach (var el in doc.Descendants().Where(x => x.Name.LocalName == local))
-                {
-                    var v = string.Join(", ", el.DescendantsAndSelf().Where(x => !x.HasElements).Select(x => x.Value.Trim()).Where(x => x.Length > 0));
-                    if (v.Length > 0) list.Add(new MetaField(label, v, personal));
-                }
-                foreach (var at in doc.Descendants().Attributes().Where(a => a.Name.LocalName == local && a.Value.Trim().Length > 0))
-                    list.Add(new MetaField(label, at.Value.Trim(), personal));
-            }
-            Add("creator", "Author (XMP)", true);
-            Add("title", "Title (XMP)", false);
-            Add("CreatorTool", "Created with (XMP)", false);
-            Add("Producer", "PDF made by (XMP)", false);
-            Add("Keywords", "Keywords (XMP)", true);
-            Add("AuthorsPosition", "Author position (XMP)", true);
-            Add("rights", "Rights (XMP)", true);
-            if (doc.Descendants().Any(x => x.Name.LocalName == "History")) list.Add(new MetaField("Edit history (XMP)", "yes", true));
-        }
-        return list;
-    }
-
-    /// <summary>Compressed metadata streams: place of the compressed bytes and what is inside</summary>
-    /// <param name="unreadable">There is one with a filter Purgia does not know</param>
-    private static List<(int Start, int Length, byte[] Content)> PackedXmp(byte[] d, string raw, out bool unreadable)
-    {
-        unreadable = false;
-        var list = new List<(int, int, byte[])>();
-        long unpackedSize = 0;
-        foreach (Match type in Regex.Matches(raw, @"/Type\s*/Metadata\b"))
-        {
-            // the innermost dictionary around it; one that ends before belongs to another value
-            int open = type.Index, close = -1;
-            while (open > 0 && type.Index - open < 2000 && (open = raw.LastIndexOf("<<", open - 1, StringComparison.Ordinal)) >= 0)
-                if ((close = MatchingClose(raw, open)) > type.Index) break;
-            if (open < 0 || close <= type.Index) continue;
-            var dict = raw.Substring(open, close - open);
-            if (!dict.Contains("/Filter", StringComparison.Ordinal)) continue; // read as plain text
-            var start = StreamStart.Match(raw, close + 2);
-            int end = start.Success ? raw.IndexOf("endstream", start.Index + start.Length, StringComparison.Ordinal) : -1;
-            if (end < 0) continue;
-            int from = start.Index + start.Length;
-            if (Regex.IsMatch(dict, @"/Filter\s*(/FlateDecode|\[\s*/FlateDecode\s*\])") && unpackedSize < MaxUnpackedTotal && Inflate(d, from, end - from) is { } content && XmpPackets(Raw(content)).Any())
-            {
-                list.Add((from, end - from, content));
-                unpackedSize += content.Length;
-            }
-            else unreadable = true;
-        }
-        return list;
-    }
-
-    private const long MaxUnpackedTotal = 256L << 20; // of all streams of one file
-
-    private static readonly Regex StreamStart = new(@"\G\s*stream\r?\n", RegexOptions.Compiled);
-
-    private static byte[]? Inflate(byte[] d, int start, int length)
-    {
-        try
-        {
-            using var z = new ZLibStream(new MemoryStream(d, start, length), CompressionMode.Decompress);
-            return DocumentMetadata.ReadLimited(z);
-        }
-        catch (InvalidDataException) { return null; }
-    }
-
-    /// <summary>Blanks a compressed packet and writes it back into the same place; the rest is filled, readers stop at the end of the compressed data</summary>
-    private static bool CleanPacked(byte[] d, (int Start, int Length, byte[] Content) x)
-    {
-        var text = Raw(x.Content);
-        int changed = 0;
-        foreach (var (start, length) in XmpPackets(text)) changed += BlankXmp(x.Content, text, start, length);
-        if (changed == 0) return false;
-        using var ms = new MemoryStream();
-        using (var z = new ZLibStream(ms, CompressionLevel.SmallestSize, leaveOpen: true)) z.Write(x.Content);
-        int room = x.Length - 2; // a line end belongs in front of "endstream"
-        if (ms.Length > room) return false;
-        ms.ToArray().CopyTo(d, x.Start);
-        d.AsSpan(x.Start + (int)ms.Length, room - (int)ms.Length).Fill((byte)'\n');
-        return true;
-    }
-
-    private static IEnumerable<(int Start, int Length)> XmpPackets(string raw)
-    {
-        int pos = 0;
-        while ((pos = raw.IndexOf("<x:xmpmeta", pos, StringComparison.Ordinal)) >= 0)
-        {
-            int end = raw.IndexOf("</x:xmpmeta>", pos, StringComparison.Ordinal);
-            if (end < 0) yield break;
-            end += "</x:xmpmeta>".Length;
-            yield return (pos, end - pos);
-            pos = end;
-        }
-    }
-
-    // ------------------------------------------------------------------ cleaning (same length, in place)
-
-    public static (bool, string?) Clean(string path)
-    {
-        var d = File.ReadAllBytes(path);
-        var raw = Raw(d);
-        if (Regex.IsMatch(raw, @"/Encrypt\s+\d+\s+\d+\s+R")) return (false, "The PDF is encrypted.");
-        int changed = 0;
-        bool compressedLeft = false;
-
-        // every revision of every Info dictionary: values replaced by blanks of the same length
-        foreach (var obj in InfoObjects(raw))
-        {
-            var dicts = FindObjectDicts(raw, obj);
-            if (dicts.Count == 0 && FindInObjectStreams(d, raw, obj) is not null) compressedLeft = true;
-            foreach (var (start, length) in dicts)
-            {
-                changed += BlankDictValues(d, raw, start, length);
-                foreach (var (key, number) in References(raw.Substring(start, length)))
-                {
-                    if (key == "Trapped") continue;
-                    var strings = FindStrings(raw, number);
-                    if (strings.Count == 0 && FindInObjectStreams(d, raw, number) is not null) compressedLeft = true;
-                    foreach (var (at, size) in strings) changed += BlankString(d, raw, at, size);
-                }
-            }
-        }
-        // XMP packets: text and attribute values blanked (PDF/A identification kept)
-        foreach (var (start, length) in XmpPackets(raw)) changed += BlankXmp(d, raw, start, length);
-
-        var packed = PackedXmp(d, raw, out bool unreadable);
-        foreach (var x in packed)
-        {
-            bool personal = XmpFields(Raw(x.Content)).Count > 0; // before it is blanked
-            if (CleanPacked(d, x)) changed++;
-            else if (personal) compressedLeft = true;
-        }
-        if (unreadable) compressedLeft = true;
-
-        if (changed == 0) return (false, compressedLeft ? CompressedNote : null);
-        SafeReplace.Write(path, d);
-        return (true, compressedLeft ? CompressedNote : null);
-    }
-
-    private static int BlankDictValues(byte[] d, string raw, int start, int length)
-    {
-        int n = 0;
-        var dict = raw.Substring(start, length);
-        foreach (Match k in InfoKey.Matches(dict))
-        {
-            if (k.Groups[1].Value == "Trapped") continue;
-            int i = k.Index + k.Length;
-            while (i < dict.Length && char.IsWhiteSpace(dict[i])) i++;
-            if (i >= dict.Length) continue;
-            if (dict[i] == '(' || dict[i] == '<' && i + 1 < dict.Length && dict[i + 1] != '<') n += BlankString(d, raw, start + i, StringLength(dict, i));
-        }
-        return n;
-    }
-
-    /// <summary>Overwrites "(text)" or "&lt;hex&gt;" with spaces of the same length; 1 = there was something</summary>
-    private static int BlankString(byte[] d, string raw, int start, int length)
-    {
-        if (length <= 2 || d.AsSpan(start + 1, length - 2).IndexOfAnyExcept((byte)' ') < 0) return 0;
-        bool hex = raw[start] == '<';
-        // hex of spaces ("20") keeps the length and stays a valid string
-        for (int j = 1; j < length - 1; j++)
-            if (!hex) d[start + j] = (byte)' ';
-            else if (Uri.IsHexDigit(raw[start + j])) d[start + j] = (byte)(j % 2 == 1 ? '2' : '0');
-        return 1;
-    }
-
-    private static readonly Regex XmpText = new(@">([^<]*)<", RegexOptions.Compiled);
-    private static readonly Regex XmpAttr = new(@"\s([A-Za-z][\w.\-]*:[\w.\-]+)\s*=\s*(""[^""]*""|'[^']*')", RegexOptions.Compiled);
-
-    private static int BlankXmp(byte[] d, string raw, int start, int length)
-    {
-        int n = 0;
-        var packet = raw.Substring(start, length);
-        foreach (Match t in XmpText.Matches(packet))
-        {
-            var g = t.Groups[1];
-            if (g.Value.Trim().Length == 0) continue;
-            // PDF/A and PDF/UA identification stays, otherwise the file would no longer claim its standard
-            var before = packet[..t.Index];
-            int lt = before.LastIndexOf('<');
-            var tag = lt >= 0 ? before[lt..] : "";
-            if (tag.StartsWith("<pdfa", StringComparison.Ordinal) || tag.StartsWith("<pdfuaid:", StringComparison.Ordinal)) continue;
-            for (int j = 0; j < g.Length; j++) d[start + g.Index + j] = (byte)' ';
-            n++;
-        }
-        foreach (Match a in XmpAttr.Matches(packet))
-        {
-            var name = a.Groups[1].Value;
-            if (name.StartsWith("xmlns:", StringComparison.Ordinal) || name.StartsWith("xml:", StringComparison.Ordinal) || name.StartsWith("rdf:", StringComparison.Ordinal)
-                || name.StartsWith("pdfa", StringComparison.Ordinal) || name.StartsWith("pdfuaid:", StringComparison.Ordinal) || name.StartsWith("x:", StringComparison.Ordinal)) continue;
-            var v = a.Groups[2];
-            if (v.Length <= 2) continue;
-            for (int j = 1; j < v.Length - 1; j++) d[start + v.Index + j] = (byte)' ';
-            n++;
-        }
-        return n;
     }
 }

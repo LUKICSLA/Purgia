@@ -135,6 +135,7 @@ public static class CloudFiles
             }
         }
         Log.Write($"Cloud files: {done} files ({ByteSize.Format(bytes)}) set to online-only, {errors.Count} errors");
+        ActivityStore.Count(ActivityCounter.BytesToCloud, bytes);
         Log.Flush();
         return (done, bytes, errors);
     }

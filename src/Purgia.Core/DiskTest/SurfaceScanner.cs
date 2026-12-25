@@ -274,6 +274,9 @@ public static unsafe class SurfaceScanner
         result.BadSectors.AddRange(Merge(bad));
         result.SlowBlocks.AddRange(slow.OrderBy(s => s.Offset));
 
+        ActivityStore.Count(ActivityCounter.BytesTested, scanned);
+        if (completed) ActivityStore.Count(ActivityCounter.DiskTests);
+
         var summary = $"{ByteSize.Format(scanned)} in {result.Elapsed:hh\\:mm\\:ss} · {result.AverageMBps:N0} MB/s · " +
                       $"bad: {ByteSize.Format(result.BadSectors.Sum(b => b.Length))} · slow blocks: {result.SlowCount:N0}";
         if (result.BadSectors.Count == 0 && completed) LiveLog.Done("Surface test finished – no bad sectors. " + summary);

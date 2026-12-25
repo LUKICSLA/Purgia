@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Purgia.Core.Util;
@@ -103,6 +102,7 @@ public static class SoftwareUpdates
         int sep = lines.FindIndex(l => l.Trim().Length > 10 && l.Trim().All(c => c == '-'));
         if (sep < 0) return list;
 
+        var columns = sep > 0 ? ColumnStarts(lines[sep - 1]) : [];
         foreach (var raw in lines.Skip(sep + 1))
         {
             var line = raw.TrimEnd();
@@ -112,6 +112,7 @@ public static class SoftwareUpdates
 
             string source = t[^1];
             if (source is not ("winget" or "msstore")) continue;
+            if (ByColumns(line, columns) is { } exact) { list.Add(exact); continue; }
             string available = t[^2];
             int idx = t.Count - 3;
             string version = t[idx];
@@ -124,15 +125,38 @@ public static class SoftwareUpdates
         return list;
     }
 
-    /// <summary>Updates one package (installer asks for UAC)</summary>
-    public static async Task<int> UpgradeAsync(UpdateItem item, Action<string>? output, CancellationToken ct)
+    /// <summary>Where the columns begin; empty when a localized heading has more words and the columns cannot be told</summary>
+    private static int[] ColumnStarts(string header)
+    {
+        var words = Enumerable.Range(0, header.Length).Where(i => header[i] != ' ' && (i == 0 || header[i - 1] == ' ')).ToArray();
+        if (words.Length == 5) return words;
+        // a heading of more words has one space inside, the columns are usually further apart
+        var apart = words.Where(i => i == 0 || i > 1 && header[i - 2] == ' ').ToArray();
+        return apart.Length == 5 ? apart : [];
+    }
+
+    /// <summary>Versions can contain spaces: "1.2 (build 4)". Null when the line does not fit the columns, wide characters shift it</summary>
+    private static UpdateItem? ByColumns(string line, int[] starts)
+    {
+        if (starts.Length != 5 || line.Length <= starts[4] || starts.Skip(1).Any(s => line[s - 1] != ' ' || line[s] == ' ')) return null;
+        string Cell(int i) => (i < 4 ? line[starts[i]..starts[i + 1]] : line[starts[i]..]).Trim();
+        return Cell(1).Contains(' ') ? null
+            : new UpdateItem { Name = Cell(0), Id = Cell(1), Version = Cell(2), Available = Cell(3), Source = Cell(4) };
+    }
+
+    /// <summary>Updates one package (installer asks for UAC). Cannot be cancelled: that would end the installer in the middle of its work</summary>
+    public static async Task<int> UpgradeAsync(UpdateItem item, Action<string>? output)
     {
         LiveLog.Section($"Updating {item.Name} ({item.Version} → {item.Available})");
         Log.Write($"UPDATE {item.Id} {item.Version} -> {item.Available}");
         var (code, _) = await RunWingetAsync(
             $"upgrade --id \"{item.Id}\" --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity",
-            output, ct);
-        if (code == 0) LiveLog.Done($"{item.Name}: updated to {item.Available}");
+            output, CancellationToken.None);
+        if (code == 0)
+        {
+            LiveLog.Done($"{item.Name}: updated to {item.Available}");
+            ActivityStore.Count(ActivityCounter.ProgramsUpdated);
+        }
         else LiveLog.Warn($"{item.Name}: winget exited with code 0x{code:X8}");
         Log.Flush();
         return code;
@@ -160,32 +184,16 @@ public static class SoftwareUpdates
 
     private static async Task<(int Code, string Text)> RunWingetAsync(string args, Action<string>? output, CancellationToken ct)
     {
-        var psi = new ProcessStartInfo("winget.exe", args)
-        {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-        };
-        using var p = new Process { StartInfo = psi };
-        var sb = new StringBuilder();
-        p.OutputDataReceived += (_, e) =>
-        {
-            if (e.Data is null) return;
-            lock (sb) sb.AppendLine(e.Data);
-            var line = e.Data.Contains('\r') ? e.Data[(e.Data.LastIndexOf('\r') + 1)..] : e.Data;
-            line = line.Trim();
-            // progress bars and spinner characters are not printed
-            if (line.Length < 2 || line.Any(c => c is '█' or '▒') || line is "-" or "\\" or "|" or "/") return;
-            output?.Invoke(line);
-            LiveLog.Info(line);
-        };
-        p.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) LiveLog.Warn(e.Data.Trim()); };
-        p.Start();
-        p.BeginOutputReadLine();
-        p.BeginErrorReadLine();
-        try { await p.WaitForExitAsync(ct); }
-        catch (OperationCanceledException) { try { p.Kill(true); } catch { } throw; }
-        p.WaitForExit();
-        return (p.ExitCode, sb.ToString());
+        var r = await ProcessRunner.RunAsync(SystemExe.Winget(), args, ct, Encoding.UTF8,
+            onOut: l =>
+            {
+                var line = l[(l.LastIndexOf('\r') + 1)..].Trim();
+                // progress bars and spinner characters are not printed
+                if (line.Length < 2 || line.Any(c => c is '█' or '▒')) return;
+                output?.Invoke(line);
+                LiveLog.Info(line);
+            },
+            onErr: l => { if (!string.IsNullOrWhiteSpace(l)) LiveLog.Warn(l.Trim()); });
+        return (r.Code, r.Out);
     }
 }

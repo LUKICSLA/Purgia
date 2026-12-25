@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Purgia.Core.SystemTools;
 using Purgia.Core.Util;
 using Purgia.Wpf.Mvvm;
 using Purgia.Wpf.Services;
@@ -25,6 +26,8 @@ public abstract class PageViewModel : ObservableObject
 
     public abstract string Title { get; }
     public abstract string Glyph { get; }
+    /// <summary>New and not tried by many people yet; shown as BETA in the menu and next to the page title</summary>
+    public virtual bool IsBeta => false;
 
     /// <summary>What the page is for, in one line (menu tooltip, search)</summary>
     public string? Purpose { get; internal set; }
@@ -44,6 +47,7 @@ public abstract class PageViewModel : ObservableObject
         {
             if (SetProperty(ref _isBusy, value))
             {
+                WorkGuard.PageChanged(value);
                 OnPropertyChanged(nameof(IsIdle));
                 CommandManager.InvalidateRequerySuggested();
             }
@@ -51,6 +55,9 @@ public abstract class PageViewModel : ObservableObject
     }
 
     public bool IsIdle => !IsBusy;
+
+    /// <summary>A cancelled operation of this page still puts things back; the window waits for it before it closes</summary>
+    public virtual bool FinishBeforeClosing => false;
 
     public string StatusText { get => _statusText; set => SetProperty(ref _statusText, value); }
     public string CurrentPath { get => _currentPath; private set => SetProperty(ref _currentPath, value); }
@@ -134,6 +141,16 @@ public abstract class PageViewModel : ObservableObject
             _cts = null;
             Log.Flush();
         }
+    }
+
+    /// <summary>True as administrator; otherwise offers a restart with the rights and returns false</summary>
+    protected static bool EnsureAdmin(string what)
+    {
+        if (Admin.IsElevated) return true;
+        if (Dialogs.Confirm($"{what} needs administrator rights.\n\nRestart Purgia as administrator?" +
+                            (App.IsWorking ? "\n\nAn operation is in progress on another page. Restarting will interrupt it." : "")) && Admin.RestartElevated())
+            _ = App.QuitAsync();
+        return false;
     }
 
     protected static string Plural(long n, string one, string few, string many) =>

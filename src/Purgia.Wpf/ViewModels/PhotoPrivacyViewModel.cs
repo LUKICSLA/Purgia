@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.Globalization;
 using System.Windows.Input;
 using Purgia.Core.Analysis;
@@ -41,7 +40,7 @@ public sealed class DocMetaRowVm : CheckRowVm
     public DocMetaRowVm(DocMeta meta, Action onChanged) : base(meta.Path, false, meta.Size, meta.LastWriteUtc, onChanged)
     {
         _meta = meta;
-        SetCheckedSilently(meta.HasPersonal && meta.CanClean);
+        SetCheckedSilently(meta.HasPersonal && CanCheck);
     }
 
     public DocMeta Meta
@@ -49,6 +48,8 @@ public sealed class DocMetaRowVm : CheckRowVm
         get => _meta;
         set { _meta = value; OnPropertyChanged(); OnPropertyChanged(nameof(Reveals)); OnPropertyChanged(nameof(Kind)); OnPropertyChanged(nameof(Fields)); OnPropertyChanged(nameof(Warnings)); OnPropertyChanged(nameof(HasWarnings)); }
     }
+    /// <summary>Checked together with others; a signed file only when the user picks it</summary>
+    public bool CanCheck => Meta is { CanClean: true, Signed: false };
     public string Kind => Meta.Kind;
     public string Reveals => Meta.Error is { } e ? "Cannot read: " + e : Meta.Reveals;
     public IReadOnlyList<MetaField> Fields => Meta.Fields;
@@ -85,7 +86,7 @@ public sealed class PhotoPrivacyViewModel : PageViewModel
         DocAddFilesCommand = new AsyncCommand(AddDocFilesAsync, () => IsIdle);
         DocSearchCommand = new AsyncCommand(SearchDocsAsync, () => IsIdle && Directory.Exists(DocFolder));
         DocCleanCommand = new AsyncCommand(CleanDocsAsync, () => IsIdle && DocRows.Any(r => r.IsChecked));
-        DocCheckAllCommand = new RelayCommand(() => { foreach (var r in DocRows) if (r.Meta.CanClean) r.IsChecked = true; });
+        DocCheckAllCommand = new RelayCommand(() => { foreach (var r in DocRows) if (r.CanCheck) r.IsChecked = true; });
         DocCheckNoneCommand = new RelayCommand(() => { foreach (var r in DocRows) r.IsChecked = false; });
     }
 
@@ -180,7 +181,7 @@ public sealed class PhotoPrivacyViewModel : PageViewModel
             StatusText = $"Edited {ok:N0} of {rows.Count:N0} photos.";
             LiveLog.Done(StatusText);
         }, () => _live, () => (double)done / rows.Count);
-        if (errors.Count > 0) Dialogs.Info("Could not edit (read-only or in use):\n\n" + string.Join("\n", errors.Take(10)));
+        if (errors.Count > 0) Dialogs.Info("Could not edit (read-only or in use):\n\n" + Dialogs.List(errors));
     }
 
     private void UpdateDocSummary()
@@ -227,10 +228,12 @@ public sealed class PhotoPrivacyViewModel : PageViewModel
     private async Task CleanDocsAsync()
     {
         var rows = DocRows.Where(r => r.IsChecked).ToList();
+        int signed = rows.Count(r => r.Meta.Signed);
         if (!Dialogs.Confirm($"Remove personal metadata from {rows.Count:N0} files?\n\n" +
                              "Purgia removes author, last saved by, company, manager, comment and change authors, custom fields, embedded previews and picture EXIF/XMP. " +
                              "The text, tables, pictures and formatting stay untouched and the file date is kept. " +
-                             "This changes the original files and cannot be undone - keep a copy if you need the data.",
+                             "This changes the original files and cannot be undone - keep a copy if you need the data." +
+                 (signed == 0 ? "" : $"\n\nDigitally signed files: {signed:N0}. Their signatures will no longer be valid."),
                 "Remove personal metadata"))
             return;
         int ok = 0;
@@ -262,14 +265,13 @@ public sealed class PhotoPrivacyViewModel : PageViewModel
             LiveLog.Done(StatusText);
         }, () => _live, () => (double)done / rows.Count);
         OnPropertyChanged(nameof(SelectedDoc));
-        if (errors.Count > 0) Dialogs.Info("Could not edit (read-only, open in another program or damaged):\n\n" + string.Join("\n", errors.Take(10)));
+        if (errors.Count > 0) Dialogs.Info("Could not edit (read-only, open in another program or damaged):\n\n" + Dialogs.List(errors));
     }
 
     private void ShowOnMap()
     {
         if (Selected?.Info is not { Latitude: { } la, Longitude: { } lo }) return;
         var url = string.Create(CultureInfo.InvariantCulture, $"https://www.openstreetmap.org/?mlat={la:0.000000}&mlon={lo:0.000000}#map=16/{la:0.000000}/{lo:0.000000}");
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
-        catch (Exception ex) { Dialogs.Error(ex.Message); }
+        Dialogs.Open(url);
     }
 }

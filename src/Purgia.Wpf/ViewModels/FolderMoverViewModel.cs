@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Windows;
 using System.Windows.Input;
 using Purgia.Core.IO;
 using Purgia.Core.SystemTools;
@@ -99,12 +98,7 @@ public sealed class FolderMoverViewModel : PageViewModel
         var parent = TargetFor(folder, t);
         if (FolderMover.Refusal(folder, parent) is { } why) { Dialogs.Info(why); return; }
         bool programFolder = FolderMover.IsProgramFolder(folder);
-        if (programFolder && !Admin.IsElevated)
-        {
-            if (Dialogs.Confirm("Moving a program folder needs administrator rights.\n\nRestart Purgia as administrator?"))
-                if (Admin.RestartElevated()) Application.Current.Shutdown();
-            return;
-        }
+        if (programFolder && !EnsureAdmin("Moving a program folder")) return;
         if (!Dialogs.Confirm($"Move\n{folder}\nto\n{parent}?\n\n" +
                              "Purgia copies the folder, checks the copy, and leaves a link (junction) at the old place – programs, shortcuts and games keep working with the old path. " +
                              "Close everything that uses the folder first. Keep the target drive connected; “Move back” returns the folder any time.", "Move to another drive"))
@@ -115,7 +109,7 @@ public sealed class FolderMoverViewModel : PageViewModel
         {
             if (!FolderMover.IsProgramFolder(folder)) Directory.CreateDirectory(parent);
             moved = await Task.Run(() => FolderMover.Move(folder, parent,
-                new PctProgress(ShowCopied), l => _live = l, ct), ct);
+                new SyncProgress<(long Done, long Total)>(ShowCopied), l => _live = l, ct), ct);
         }, () => _live, () => _copied);
         if (moved is null) return;
         App.Settings.MovedFolders.Add(moved);
@@ -133,7 +127,7 @@ public sealed class FolderMoverViewModel : PageViewModel
         _copied = null;
         await RunBusyAsync("Moving the folder back…", async ct =>
         {
-            await Task.Run(() => FolderMover.MoveBack(m, new PctProgress(ShowCopied), ct), ct);
+            await Task.Run(() => FolderMover.MoveBack(m, new SyncProgress<(long Done, long Total)>(ShowCopied), ct), ct);
             done = true;
         }, () => _live, () => _copied);
         if (!done) return;
@@ -151,10 +145,5 @@ public sealed class FolderMoverViewModel : PageViewModel
     {
         _live = $"{ByteSize.Format(p.Done)} of {ByteSize.Format(p.Total)}";
         _copied = p.Done < p.Total ? (double)p.Done / p.Total : null;
-    }
-
-    private sealed class PctProgress(Action<(long Done, long Total)> report) : IProgress<(long Done, long Total)>
-    {
-        public void Report((long Done, long Total) value) => report(value);
     }
 }

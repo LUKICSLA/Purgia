@@ -66,6 +66,7 @@ public sealed class MenuViewModel : ObservableObject
         ["unsavedwork"] = "autosave word excel notepad crash autorecover",
         ["health"] = "smart ssd hdd nvme temperature wear speed test benchmark",
         ["surfacescan"] = "bad sectors chkdsk repair surface",
+        ["mbrrescue"] = "master boot record partition table lost gpt boot sector backup beta",
         ["defrag"] = "fragments optimize trim fragmentation",
         ["tools"] = "dism winsxs hibernation windows.old dns restore point locked file repair",
         ["photoprivacy"] = "exif gps location author metadata",

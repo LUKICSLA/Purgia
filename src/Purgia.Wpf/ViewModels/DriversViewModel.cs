@@ -130,8 +130,7 @@ public sealed class DriversViewModel : PageViewModel
 
     private static void Launch(string target)
     {
-        try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose(); }
-        catch (Exception ex) { Dialogs.Error(ex.Message); }
+        Dialogs.Open(target);
     }
 
     private async Task CheckAsync()
@@ -145,8 +144,9 @@ public sealed class DriversViewModel : PageViewModel
             var installedTask = DriverUpdates.ListInstalledAsync(ct);
             var vendorTask = VendorDrivers.CheckAsync(ct);
             List<DriverUpdate> updates;
+            string? problem = null;
             try { updates = await updatesTask; }
-            catch (InvalidOperationException ex) { updates = new(); Summary = ex.Message; }
+            catch (InvalidOperationException ex) { updates = new(); problem = ex.Message; }
             foreach (var u in updates.OrderBy(u => u.Class)) Updates.Add(new DriverUpdateRowVm(u, CommandManager.InvalidateRequerySuggested));
             var installed = await installedTask;
             foreach (var d in installed) Installed.Add(new InstalledDriverRowVm(d));
@@ -157,8 +157,8 @@ public sealed class DriversViewModel : PageViewModel
             SelectedVendor = Vendor.FirstOrDefault(v => v.UpdateAvailable) ?? Vendor.FirstOrDefault();
             int vendorNew = vendor.Count(v => v.UpdateAvailable);
             int old = Installed.Count(i => i.IsOld), unsigned = installed.Count(d => !d.Signed);
-            if (updates.Count > 0 || Summary.StartsWith("Click"))
-                Summary = (updates.Count == 0 ? "All drivers are up to date according to Windows Update." : $"Windows Update offers {updates.Count} newer {(updates.Count == 1 ? "driver" : "drivers")}.") +
+            Summary = problem ??
+                      (updates.Count == 0 ? "All drivers are up to date according to Windows Update." : $"Windows Update offers {updates.Count} newer {(updates.Count == 1 ? "driver" : "drivers")}.") +
                           $" Installed drivers: {installed.Count:N0}" + (old > 0 ? $", {old} older than 5 years" : "") + (unsigned > 0 ? $", {unsigned} not signed" : "") + "." +
                           (vendorNew > 0 ? $" The manufacturer has a newer graphics driver ({vendorNew}) - see From manufacturer." : "");
             StatusText = "Check finished.";
@@ -167,12 +167,7 @@ public sealed class DriversViewModel : PageViewModel
 
     private async Task InstallAsync()
     {
-        if (!Admin.IsElevated)
-        {
-            if (Dialogs.Confirm("Installing drivers needs administrator rights.\n\nRestart Purgia as administrator?"))
-                if (Admin.RestartElevated()) Application.Current.Shutdown();
-            return;
-        }
+        if (!EnsureAdmin("Installing drivers")) return;
         var rows = Updates.Where(u => u.IsChecked).ToList();
         if (!Dialogs.Confirm($"Install {rows.Count} driver {(rows.Count == 1 ? "update" : "updates")} from Windows Update?\n\n" +
                              "The drivers are signed by Microsoft and offered for exactly this hardware. " +
@@ -255,7 +250,7 @@ public sealed class DriversViewModel : PageViewModel
         }, () => _live);
         using var held = hold;
         if (!verified || file is null) { if (StatusText.Contains("not signed")) Dialogs.Error(StatusText); return; }
-        try { Process.Start(new ProcessStartInfo(file) { UseShellExecute = true })?.Dispose(); }
+        try { ProcessRunner.Open(file); }
         catch (Exception ex) { Dialogs.Error("The installer could not be started: " + ex.Message); }
     }
 
@@ -270,12 +265,7 @@ public sealed class DriversViewModel : PageViewModel
 
     private async Task StoreScanAsync()
     {
-        if (!Admin.IsElevated)
-        {
-            if (Dialogs.Confirm("Reading the Driver Store needs administrator rights.\n\nRestart Purgia as administrator?"))
-                if (Admin.RestartElevated()) Application.Current.Shutdown();
-            return;
-        }
+        if (!EnsureAdmin("Reading the Driver Store")) return;
         Store.Clear();
         await RunBusyAsync("Reading the Driver Store…", async ct =>
         {
